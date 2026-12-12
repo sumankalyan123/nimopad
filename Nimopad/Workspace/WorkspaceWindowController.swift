@@ -10,6 +10,9 @@ import NimoCore
 @MainActor
 final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     static let shared = WorkspaceWindowController()
+    /// `.shared` once it exists (nil while it's being built — code that may run during
+    /// its creation must use this, or it deadlocks).
+    private(set) static weak var sharedIfCreated: WorkspaceWindowController?
 
     let sidebar = SidebarViewController()
     let content = WorkspaceContentViewController()
@@ -59,6 +62,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
         sidebar.workspace = self
         content.tabBar.workspace = self
+
+        Self.sharedIfCreated = self
+    }
+
+    /// Toolbar buttons that depend on the focused view (Save, Undo…) are re-checked as
+    /// things change, like AppKit does for menu items.
+    func windowDidUpdate(_ notification: Notification) {
+        content.toolStrip.refresh()
     }
 
     @available(*, unavailable)
@@ -200,6 +211,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     func reloadTabs() {
         content.tabBar.reload(tabs: tabs, active: activeDocument, preview: previewDocument)
         sidebar.reloadOpenTabs()
+        content.toolStrip.refresh()
         if let active = activeDocument { window?.isDocumentEdited = active.isDocumentEdited }
     }
 
@@ -338,6 +350,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         CommandPalette.shared.show(over: window)
     }
 
+    /// View ▸ Hide Toolbar (⌥⌘T)
+    @objc func toggleToolStrip(_ sender: Any?) {
+        ToolStripConfig.isVisible.toggle()
+    }
+
     @objc func toggleWorkspaceSidebar(_ sender: Any?) {
         sidebarItem.animator().isCollapsed.toggle()
     }
@@ -357,6 +374,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return activeDocument != nil
         case #selector(closeOtherTabs(_:)), #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)):
             return tabs.count > 1
+        case #selector(toggleToolStrip(_:)):
+            item.title = ToolStripConfig.isVisible ? "Hide Toolbar" : "Show Toolbar"
+            return true
         case #selector(toggleWorkspaceSidebar(_:)):
             item.title = sidebarItem.isCollapsed ? "Show Sidebar" : "Hide Sidebar"
             return true

@@ -4,28 +4,40 @@ import SwiftUI
 /// Right side of the workspace: tab bar on top, the active editor, status bar at the bottom.
 @MainActor
 final class WorkspaceContentViewController: NSViewController {
+    let toolStrip = ToolStripView()
     let tabBar = TabBarView()
     let statusBar = StatusBarView()
     private let editorHost = NSView()
     private let welcome = NSHostingView(rootView: WelcomeView(recent: []))
     private(set) weak var visibleEditor: EditorViewController?
+    /// The tool strip sits in the title bar row with the tabs below it; when it's hidden
+    /// (View ▸ Hide Toolbar) the tabs move up into the title bar row.
+    private var toolStripHeight: NSLayoutConstraint!
+    private var tabBarHeight: NSLayoutConstraint!
+    var tabsInTitleBar: Bool { toolStrip.isHidden }
     /// True when no tab is open and the welcome screen is showing.
     var isShowingWelcome: Bool { !welcome.isHidden }
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
-        for subview in [tabBar, editorHost, statusBar] as [NSView] {
+        for subview in [toolStrip, tabBar, editorHost, statusBar] as [NSView] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(subview)
         }
         welcome.translatesAutoresizingMaskIntoConstraints = false
         welcome.isHidden = true
         editorHost.addSubview(welcome)
+        // Visible: the strip's own height (one row, or more in a narrow window). Hidden: 0.
+        toolStripHeight = toolStrip.heightAnchor.constraint(equalToConstant: 0)
+        tabBarHeight = tabBar.heightAnchor.constraint(equalToConstant: TabBarView.belowToolbarHeight)
         NSLayoutConstraint.activate([
-            tabBar.topAnchor.constraint(equalTo: root.topAnchor),
+            toolStrip.topAnchor.constraint(equalTo: root.topAnchor),
+            toolStrip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            toolStrip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            tabBar.topAnchor.constraint(equalTo: toolStrip.bottomAnchor),
+            tabBarHeight,
             tabBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            tabBar.heightAnchor.constraint(equalToConstant: TabBarView.height),
             editorHost.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
             editorHost.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             editorHost.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -40,6 +52,19 @@ final class WorkspaceContentViewController: NSViewController {
             welcome.trailingAnchor.constraint(equalTo: editorHost.trailingAnchor),
         ])
         view = root
+        NotificationCenter.default.addObserver(self, selector: #selector(toolStripConfigDidChange),
+                                               name: ToolStripConfig.didChange, object: nil)
+        applyToolStripVisibility()
+    }
+
+    @objc private func toolStripConfigDidChange() { applyToolStripVisibility() }
+
+    private func applyToolStripVisibility() {
+        let visible = ToolStripConfig.isVisible
+        toolStrip.isHidden = !visible
+        toolStripHeight.isActive = !visible
+        tabBarHeight.constant = visible ? TabBarView.belowToolbarHeight : TabBarView.height
+        tabBar.needsLayout = true
     }
 
     /// Swaps the visible editor (nil = no tabs open).
@@ -82,14 +107,13 @@ final class WorkspaceContentViewController: NSViewController {
 /// is in italics. Unsaved tabs show ● (which turns into × on hover).
 @MainActor
 final class TabBarView: NSView {
+    /// In the title bar row (toolbar hidden) / under the toolbar.
     static let height: CGFloat = 44
+    static let belowToolbarHeight: CGFloat = 36
     weak var workspace: WorkspaceWindowController?
     private let scrollView = NSScrollView()
     private let stack = NSStackView()
     private let addButton = NSButton()
-    let previewButton = TabBarView.toolButton("eye", help: "Markdown Preview (⇧⌘M)", action: #selector(EditorViewController.toggleMarkdownPreview(_:)))
-    let paletteButton = TabBarView.toolButton("command", help: "Command Palette (⇧⌘P)", action: #selector(WorkspaceWindowController.showCommandPalette(_:)))
-    let sidebarButton = TabBarView.toolButton("sidebar.left", help: "Show or Hide Sidebar (⌃⌘S)", action: #selector(WorkspaceWindowController.toggleWorkspaceSidebar(_:)))
     private(set) var tabViews: [TabItemView] = []
 
     override init(frame: NSRect) {
@@ -122,19 +146,17 @@ final class TabBarView: NSView {
         addButton.target = nil
         addButton.action = #selector(NSDocumentController.newDocument(_:))
         addButton.toolTip = "New Tab (⌘N)"
-        let tools = NSStackView(views: [addButton, Self.divider(), previewButton, paletteButton, sidebarButton])
-        tools.orientation = .horizontal
-        tools.spacing = 2
-        tools.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(tools)
+        addButton.contentTintColor = .secondaryLabelColor
+        addButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(addButton)
 
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
             leadingInset,
-            scrollView.trailingAnchor.constraint(equalTo: tools.leadingAnchor, constant: -4),
-            tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            tools.centerYAnchor.constraint(equalTo: centerYAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: addButton.leadingAnchor, constant: -2),
+            addButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            addButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             addButton.widthAnchor.constraint(equalToConstant: 26),
             addButton.heightAnchor.constraint(equalToConstant: 26),
             documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
@@ -160,9 +182,12 @@ final class TabBarView: NSView {
         // When the tab bar reaches the window's left edge (sidebar hidden), keep clear of
         // the close/minimise/zoom buttons.
         guard let window, let zoom = window.standardWindowButton(.zoomButton) else { return }
-        let buttonsEnd = zoom.convert(zoom.bounds, to: self).maxX
-        let inset = max(0, buttonsEnd + 10)
-        if abs(leadingInset.constant - inset) > 0.5 { leadingInset.constant = inset }
+        let buttons = zoom.convert(zoom.bounds, to: self)
+        // Only when the buttons are actually in our row (not when a toolbar sits above us).
+        let sharesRow = buttons.maxY > bounds.minY && buttons.minY < bounds.maxY
+        let inset = sharesRow ? max(0, buttons.maxX + 10) : 0
+        // Constraint changes made during a layout pass are only picked up by the next one.
+        if abs(leadingInset.constant - inset) > 0.5 { DispatchQueue.main.async { [self] in leadingInset.constant = inset } }
     }
 
     // Empty space in the tab bar drags the window (it lives in the title bar row);
@@ -239,47 +264,9 @@ final class TabBarView: NSView {
                 stack.layoutSubtreeIfNeeded()
             }
         }
-        updateToolButtons(active: active)
         if let active, let view = tabViews.first(where: { $0.document === active }) {
             DispatchQueue.main.async { view.scrollToVisible(view.bounds) }
         }
-    }
-
-    /// Enables/highlights the Markdown preview button for the active tab.
-    func updateToolButtons(active: TextDocument?) {
-        let canPreview = active?.language.family == .markdown
-        let showing = active?.editor?.isShowingPreview == true
-        previewButton.isEnabled = canPreview || showing
-        previewButton.contentTintColor = showing ? Theme.current(for: effectiveAppearance).accent : .secondaryLabelColor
-        previewButton.toolTip = canPreview ? "Markdown Preview (⇧⌘M)" : "Markdown Preview — open a Markdown file"
-    }
-
-    private static func toolButton(_ symbol: String, help: String, action: Selector) -> NSButton {
-        let button = NSButton()
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: help)?
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
-        button.isBordered = false
-        button.bezelStyle = .accessoryBarAction
-        button.showsBorderOnlyWhileMouseInside = true
-        button.contentTintColor = .secondaryLabelColor
-        button.toolTip = help
-        button.setAccessibilityLabel(help)
-        button.target = nil
-        button.action = action
-        button.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            button.widthAnchor.constraint(equalToConstant: 28),
-            button.heightAnchor.constraint(equalToConstant: 26),
-        ])
-        return button
-    }
-
-    private static func divider() -> NSView {
-        let line = NSBox()
-        line.boxType = .separator
-        line.translatesAutoresizingMaskIntoConstraints = false
-        line.heightAnchor.constraint(equalToConstant: 16).isActive = true
-        return line
     }
 
     // MARK: Drag to reorder

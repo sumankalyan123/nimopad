@@ -15,11 +15,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The app is running as the host of the unit tests (they must not touch your real tabs).
     static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
+    /// Debug aid: `-NimoScratchSession YES` runs with a throwaway session (and doesn't save
+    /// toolbar changes), so a second copy can be checked while your own copy keeps your tabs.
+    static var usesScratchSession: Bool {
+        #if DEBUG
+        return isRunningTests || UserDefaults.standard.bool(forKey: "NimoScratchSession")
+        #else
+        return isRunningTests
+        #endif
+    }
+
     static func main() {
         EditorSettings.registerDefaults()
         let app = NSApplication.shared
         _ = NimoDocumentController()   // the first one created becomes the shared controller
-        if isRunningTests {
+        if usesScratchSession {
             SessionManager.shared = SessionManager(store: SessionStore(
                 directory: FileManager.default.temporaryDirectory.appendingPathComponent("test-host-session-\(UUID().uuidString)")))
             SessionManager.shared.isEnabled = false
@@ -109,6 +119,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                 replacementRange: controller?.textView.selectedRange() ?? NSRange(location: 0, length: 0))
                 // Close the undo group like the end of a real keystroke (marks the tab edited).
                 if let undo = WorkspaceWindowController.shared.activeDocument?.undoManager, undo.groupingLevel > 0 { undo.endUndoGrouping() }
+            }
+        }
+        // Debug aid: `-NimoWindowWidth 700` resizes the window (e.g. to check toolbar wrapping).
+        let width = UserDefaults.standard.double(forKey: "NimoWindowWidth")
+        if width > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                guard let window = WorkspaceWindowController.shared.window else { return }
+                var frame = window.frame
+                frame.size.width = width
+                window.setFrame(frame, display: true)
             }
         }
         // Debug aid: launch with `-NimoDumpViews YES` to write the on-screen window's view
