@@ -1,0 +1,97 @@
+import Foundation
+import Testing
+@testable import NimoCore
+
+@Suite("SessionStore — forever tabs on disk")
+struct SessionStoreTests {
+    let folder: URL
+    let store: SessionStore
+
+    init() {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("nimo-session-\(UUID().uuidString)")
+        store = SessionStore(directory: folder)
+    }
+
+    // T-S01: tabs, order, text and cursor come back.
+    @Test("Saves and restores 20 tabs with text and cursor")
+    func roundTrip() throws {
+        var tabs: [SessionTab] = []
+        for n in 1...20 {
+            let tab = SessionTab(title: "Untitled \(n)", hasSnapshot: true,
+                                 lineEnding: n.isMultiple(of: 2) ? .crlf : .lf, selectionLocation: n)
+            try store.writeSnapshot("text of tab \(n) — ü 👋", for: tab.id)
+            tabs.append(tab)
+        }
+        let state = SessionState(tabs: tabs, selectedTabID: tabs[7].id)
+        try store.saveState(state)
+
+        let loaded = store.loadState()
+        #expect(!loaded.recoveredFromCorruption)
+        #expect(loaded.state == state)
+        #expect(store.readSnapshot(for: tabs[4].id) == "text of tab 5 — ü 👋")
+    }
+
+    @Test("No session yet → empty state")
+    func empty() {
+        let loaded = store.loadState()
+        #expect(loaded.state.tabs.isEmpty)
+        #expect(!loaded.recoveredFromCorruption)
+    }
+
+    // T-S05: a damaged session.json must not lose the text.
+    @Test("Corrupt session.json → backup kept, tabs rebuilt from snapshots")
+    func corrupt() throws {
+        let a = UUID(), b = UUID()
+        try store.writeSnapshot("alpha", for: a)
+        try store.writeSnapshot("beta", for: b)
+        try Data("{ this is not json".utf8).write(to: folder.appendingPathComponent("session.json"))
+
+        let loaded = store.loadState()
+        #expect(loaded.recoveredFromCorruption)
+        #expect(Set(loaded.state.tabs.map(\.id)) == [a, b])
+        #expect(loaded.state.tabs.allSatisfy { $0.hasSnapshot && $0.title.hasPrefix("Recovered") })
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(files.contains { $0.hasPrefix("session.damaged-") })
+    }
+
+    @Test("Snapshots missing from session.json are recovered, not lost")
+    func orphans() throws {
+        let listed = SessionTab(title: "Listed", hasSnapshot: true)
+        try store.writeSnapshot("listed", for: listed.id)
+        try store.saveState(SessionState(tabs: [listed]))
+        let orphan = UUID()
+        try store.writeSnapshot("crash happened before session.json was updated", for: orphan)
+
+        let tabs = store.loadState().state.tabs
+        #expect(tabs.map(\.id) == [listed.id, orphan])
+    }
+
+    // T-S04: a tab says it has a snapshot but the file is gone → don't pretend.
+    @Test("Missing snapshot file clears the flag")
+    func missingSnapshot() throws {
+        let tab = SessionTab(title: "Gone", hasSnapshot: true)
+        try store.saveState(SessionState(tabs: [tab]))
+        #expect(store.loadState().state.tabs.first?.hasSnapshot == false)
+    }
+
+    // T-S07: the folder never grows forever.
+    @Test("Prune deletes snapshots of closed tabs only")
+    func prune() throws {
+        let keep = UUID(), drop = UUID()
+        try store.writeSnapshot("keep", for: keep)
+        try store.writeSnapshot("drop", for: drop)
+        store.pruneSnapshots(keeping: [keep])
+        #expect(store.snapshotExists(keep))
+        #expect(!store.snapshotExists(drop))
+    }
+
+    @Test("Overwriting a snapshot replaces it completely")
+    func overwrite() throws {
+        let id = UUID()
+        try store.writeSnapshot("a much longer first version", for: id)
+        try store.writeSnapshot("short", for: id)
+        #expect(store.readSnapshot(for: id) == "short")
+        store.deleteSnapshot(for: id)
+        #expect(store.readSnapshot(for: id) == nil)
+    }
+}

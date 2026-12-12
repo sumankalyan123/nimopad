@@ -9,6 +9,7 @@ enum MainMenu {
         main.addItem(submenu(appMenu()))
         main.addItem(submenu(fileMenu()))
         main.addItem(submenu(editMenu()))
+        main.addItem(submenu(formatMenu()))
         main.addItem(submenu(viewMenu()))
         let window = windowMenu()
         main.addItem(submenu(window))
@@ -82,8 +83,30 @@ enum MainMenu {
         return menu
     }
 
+    private static func formatMenu() -> NSMenu {
+        let menu = NSMenu(title: "Format")
+        menu.addItem(FormatMenus.submenu("Line Endings", FormatMenus.lineEndingItems()))
+        FormatMenus.encodingMenuItems().forEach(menu.addItem)
+        menu.addItem(.separator())
+        menu.addItem(FormatMenus.submenu("Indentation", FormatMenus.indentationItems()))
+        menu.addItem(item("Shift Right", #selector(EditorTextView.shiftRight(_:)), "]"))
+        menu.addItem(item("Shift Left", #selector(EditorTextView.shiftLeft(_:)), "["))
+        menu.addItem(.separator())
+        menu.addItem(item("Go to Line…", #selector(EditorWindowController.goToLine(_:)), "l"))
+        return menu
+    }
+
     private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: "View")
+        menu.addItem(item("Word Wrap", #selector(EditorWindowController.toggleWordWrap(_:)), "z", [.option]))
+        menu.addItem(item("Show Invisibles", #selector(EditorWindowController.toggleInvisibles(_:)), "i", [.command, .option]))
+        menu.addItem(item("Line Numbers", #selector(EditorWindowController.toggleLineNumbers(_:))))
+        menu.addItem(item("Highlight Current Line", #selector(EditorWindowController.toggleCurrentLineHighlight(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Bigger", #selector(EditorWindowController.makeTextBigger(_:)), "+"))
+        menu.addItem(item("Smaller", #selector(EditorWindowController.makeTextSmaller(_:)), "-"))
+        menu.addItem(item("Actual Size", #selector(EditorWindowController.makeTextDefaultSize(_:)), "0"))
+        menu.addItem(.separator())
         menu.addItem(item("Show Tab Bar", #selector(NSWindow.toggleTabBar(_:))))
         menu.addItem(item("Show All Tabs", #selector(NSWindow.toggleTabOverview(_:)), "\\", [.command, .shift]))
         menu.addItem(.separator())

@@ -1,5 +1,5 @@
 /// The line-ending style of a text file.
-public enum LineEnding: String, Sendable, CaseIterable {
+public enum LineEnding: String, Sendable, Codable, CaseIterable {
     /// `\n` — macOS, Linux
     case lf
     /// `\r\n` — Windows

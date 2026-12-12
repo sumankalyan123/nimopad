@@ -1,0 +1,83 @@
+import AppKit
+
+/// The bar along the bottom of the window:
+/// `Ln 12, Col 20   5 selected   24 lines            Spaces: 4   UTF-8   LF   Plain Text`
+/// The right-hand items are clickable menus (indentation, encoding, line endings).
+@MainActor
+final class StatusBarView: NSView {
+    let positionLabel = StatusBarView.label()
+    let selectionLabel = StatusBarView.label()
+    let linesLabel = StatusBarView.label()
+    let indentButton = StatusBarView.pullDown(help: "Indentation")
+    let encodingButton = StatusBarView.pullDown(help: "Text encoding")
+    let lineEndingButton = StatusBarView.pullDown(help: "Line endings")
+    let languageLabel = StatusBarView.label()
+
+    init() {
+        super.init(frame: .zero)
+        let left = NSStackView(views: [positionLabel, selectionLabel, linesLabel])
+        left.spacing = 16
+        let right = NSStackView(views: [indentButton, encodingButton, lineEndingButton, languageLabel])
+        right.spacing = 6
+        for stack in [left, right] {
+            stack.orientation = .horizontal
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(stack)
+        }
+        NSLayoutConstraint.activate([
+            left.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            left.centerYAnchor.constraint(equalTo: centerYAnchor),
+            right.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            right.centerYAnchor.constraint(equalTo: centerYAnchor),
+            right.leadingAnchor.constraint(greaterThanOrEqualTo: left.trailingAnchor, constant: 16),
+        ])
+        languageLabel.stringValue = "Plain Text"
+        clipsToBounds = true   // never paint outside the bar (see LineNumberGutter)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Status bar")
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.intersection(bounds).fill()
+        NSColor.separatorColor.setFill()
+        NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
+    }
+
+    override var isFlipped: Bool { false }
+
+    /// Sets the menu of a pull-down button. Item 0 of a pull-down is its visible title.
+    func setMenu(_ items: [NSMenuItem], for button: NSPopUpButton) {
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: button.title, action: nil, keyEquivalent: ""))
+        items.forEach(menu.addItem)
+        button.menu = menu
+    }
+
+    func setTitle(_ title: String, for button: NSPopUpButton) {
+        button.item(at: 0)?.title = title
+        button.setTitle(title)
+    }
+
+    private static func label() -> NSTextField {
+        let field = NSTextField(labelWithString: "")
+        field.font = .systemFont(ofSize: 11)
+        field.textColor = .secondaryLabelColor
+        field.lineBreakMode = .byTruncatingTail
+        return field
+    }
+
+    private static func pullDown(help: String) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: true)
+        button.isBordered = false
+        button.font = .systemFont(ofSize: 11)
+        button.controlSize = .small
+        button.toolTip = help
+        button.setAccessibilityLabel(help)
+        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+        button.contentTintColor = .secondaryLabelColor
+        return button
+    }
+}

@@ -2,35 +2,141 @@ import AppKit
 import NimoCore
 
 /// One open file (or untitled tab). AppKit's document system gives us, for free:
-/// Open/Save panels that work inside the App Sandbox, autosave, Versions, Open Recent,
-/// and "edited" dots on tabs.
-final class TextDocument: NSDocument {
+/// Open/Save panels that work inside the App Sandbox, Open Recent, and "edited" dots on tabs.
+final class TextDocument: NSDocument, NSTextStorageDelegate {
+    /// Posted when encoding, line ending or indentation changes (the status bar listens).
+    static let stateDidChange = Notification.Name("TextDocumentStateDidChange")
+
     /// The text itself. The editor's NSTextView edits this storage directly.
     let textStorage = NSTextStorage()
-    private(set) var lineEnding: LineEnding = .lf
+    /// Where every line starts; kept up to date on each edit (see textStorage delegate below).
+    private(set) var lineIndex = LineIndex()
 
-    override class var autosavesInPlace: Bool { true }
+    private(set) var encoding: TextEncoding = .utf8
+    private(set) var hasBOM = false
+    /// The file had bytes that weren't valid in its encoding. Saving is blocked until the
+    /// user picks an encoding, so we never silently damage a file (test plan T-F06).
+    private(set) var hadInvalidBytes = false
+    var lineEnding: LineEnding = .lf { didSet { notifyStateChange() } }
+    var indentation: Indentation = Indentation(usesTabs: false, width: 4) { didSet { notifyStateChange() } }
+
+    override init() {
+        super.init()
+        textStorage.delegate = self
+        indentation = EditorSettings.defaultIndentation
+    }
+
+    // Unsaved text is kept safe by Nimopad's own "forever tabs" (Part C), not by
+    // macOS writing into your files behind your back — the Notepad++ way.
+    override class var autosavesInPlace: Bool { false }
 
     override func makeWindowControllers() {
         addWindowController(EditorWindowController(document: self))
     }
 
-    // AppKit calls read/data on the main thread (we don't opt in to concurrent
-    // reading or asynchronous saving), so hopping onto the main actor is safe.
+    // MARK: Reading
 
     override nonisolated func read(from data: Data, ofType typeName: String) throws {
-        // Phase 1 will add full encoding detection (UTF-16, Latin-1, Shift-JIS…). For now: UTF-8.
-        guard let text = String(data: data, encoding: .utf8) else {
-            throw CocoaError(.fileReadInapplicableStringEncoding)
-        }
-        let detected = LineEnding.detect(in: text) ?? .lf
-        MainActor.assumeIsolated {
-            lineEnding = detected
-            textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: text)
+        try MainActor.assumeIsolated {
+            let decoded: DecodedText
+            do {
+                decoded = try TextCodec.decode(data)
+            } catch TextCodecError.binaryData {
+                throw Self.error("“\(fileURL?.lastPathComponent ?? "This file")” looks like a binary file.",
+                                 "Nimopad opens text files only.")
+            }
+            apply(decoded)
         }
     }
 
+    /// Format ▸ Reopen with Encoding: read the file's bytes again as `newEncoding`.
+    func reopen(with newEncoding: TextEncoding) throws {
+        guard let url = fileURL else { return }
+        let data = try Data(contentsOf: url)
+        do {
+            apply(try TextCodec.decode(data, as: newEncoding))
+        } catch {
+            throw Self.error("“\(url.lastPathComponent)” can't be read as \(newEncoding.label).",
+                             "Try a different encoding.")
+        }
+        undoManager?.removeAllActions()
+        updateChangeCount(.changeCleared)
+    }
+
+    private func apply(_ decoded: DecodedText) {
+        encoding = decoded.encoding
+        hasBOM = decoded.hasBOM
+        hadInvalidBytes = decoded.hadInvalidBytes
+        lineEnding = LineEnding.detect(in: decoded.text) ?? .lf
+        indentation = Indentation.detect(in: decoded.text) ?? EditorSettings.defaultIndentation
+        textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: decoded.text)
+        notifyStateChange()
+    }
+
+    // MARK: Writing
+
     override nonisolated func data(ofType typeName: String) throws -> Data {
-        MainActor.assumeIsolated { Data(textStorage.string.utf8) }
+        try MainActor.assumeIsolated {
+            if hadInvalidBytes {
+                throw Self.error(
+                    "“\(displayName ?? "This file")” contains bytes that aren't valid \(encoding.label).",
+                    "To protect the original file, Nimopad won't overwrite it. Choose Format ▸ Reopen with Encoding to pick the right encoding, or Format ▸ Convert to Encoding ▸ UTF-8 to keep the text as shown.")
+            }
+            do {
+                return try TextCodec.encode(textStorage.string, as: encoding, includeBOM: hasBOM)
+            } catch {
+                throw Self.error("Some characters can't be saved as \(encoding.label).",
+                                 "Choose Format ▸ Convert to Encoding ▸ UTF-8, then save again.")
+            }
+        }
+    }
+
+    /// Format ▸ Convert to Encoding. Returns false if some characters can't be stored.
+    func convert(to newEncoding: TextEncoding) -> Bool {
+        guard TextCodec.canEncode(textStorage.string, as: newEncoding) else { return false }
+        encoding = newEncoding
+        hasBOM = newEncoding.isUnicode && newEncoding != .utf8
+        hadInvalidBytes = false
+        updateChangeCount(.changeDone)
+        notifyStateChange()
+        return true
+    }
+
+    func setByteOrderMark(_ on: Bool) {
+        guard encoding.isUnicode, on != hasBOM else { return }
+        hasBOM = on
+        updateChangeCount(.changeDone)
+        notifyStateChange()
+    }
+
+    override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
+        // Let people save as notes.md, config.json, script.sh … not just .txt.
+        savePanel.allowsOtherFileTypes = true
+        savePanel.isExtensionHidden = false
+        return true
+    }
+
+    // MARK: Line index upkeep
+
+    nonisolated func textStorage(_ storage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
+                                 range editedRange: NSRange, changeInLength delta: Int) {
+        guard editedMask.contains(.editedCharacters) else { return }
+        MainActor.assumeIsolated {
+            // `storage` is our own `textStorage`; use the property so Swift can verify thread safety.
+            lineIndex.update(textStorage.mutableString, editedRange: editedRange, changeInLength: delta)
+        }
+    }
+
+    // MARK: Helpers
+
+    private func notifyStateChange() {
+        NotificationCenter.default.post(name: Self.stateDidChange, object: self)
+    }
+
+    private static func error(_ description: String, _ suggestion: String) -> NSError {
+        NSError(domain: "app.nimopad", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: description,
+            NSLocalizedRecoverySuggestionErrorKey: suggestion,
+        ])
     }
 }
