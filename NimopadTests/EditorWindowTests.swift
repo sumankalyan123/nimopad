@@ -8,15 +8,16 @@ import XCTest
 @MainActor
 final class EditorWindowTests: XCTestCase {
     private var document: TextDocument!
-    private var controller: EditorWindowController!
+    private var controller: EditorViewController!
 
     override func setUp() async throws {
         document = TextDocument()
+        NSDocumentController.shared.addDocument(document)
         document.makeWindowControllers()
-        controller = try XCTUnwrap(document.windowControllers.first as? EditorWindowController)
-        controller.showWindow(nil)
-        controller.window?.layoutIfNeeded()
-        controller.window?.displayIfNeeded()
+        document.showWindows()
+        controller = document.editor!
+        controller.view.window?.layoutIfNeeded()
+        controller.view.window?.displayIfNeeded()
     }
 
     override func tearDown() async throws {
@@ -114,7 +115,7 @@ final class EditorWindowTests: XCTestCase {
     func testCustomViewsClipTheirDrawing() throws {
         let gutter = try XCTUnwrap(textView.enclosingScrollView?.verticalRulerView)
         XCTAssertTrue(gutter.clipsToBounds, "line-number gutter clips its drawing")
-        let statusBar = try XCTUnwrap(controller.window?.contentView?.subviews.first { $0 is StatusBarView })
+        let statusBar = WorkspaceWindowController.shared.content.statusBar
         XCTAssertTrue(statusBar.clipsToBounds, "status bar clips its drawing")
     }
 

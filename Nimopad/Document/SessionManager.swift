@@ -59,7 +59,9 @@ final class SessionManager {
 
     /// Called when the app is about to quit: write everything now and keep it.
     func prepareForTermination() {
-        guard isEnabled else { return }
+        // Only once: AppKit closes the documents while quitting, and a second write would
+        // record an empty tab list.
+        guard isEnabled, !isTerminating else { return }
         writeNow(synchronously: true)
         isTerminating = true
     }
@@ -96,7 +98,9 @@ final class SessionManager {
                 hasBOM: document.hasBOM,
                 lineEnding: document.lineEnding,
                 selectionLocation: selection.location,
-                selectionLength: selection.length))
+                selectionLength: selection.length,
+                isPinned: document.isPinned ? true : nil,
+                languageID: document.languageIsManual ? document.language.id : nil))
 
             let key = ObjectIdentifier(document)
             if edited && (dirty.contains(key) || hadSnapshot[document.sessionID] != true) {
@@ -108,7 +112,11 @@ final class SessionManager {
         }
         dirty.removeAll()
 
-        let state = SessionState(tabs: tabs, selectedTabID: selectedDocument()?.sessionID)
+        let workspace = WorkspaceWindowController.shared
+        let folderBookmarks = workspace.folders.compactMap(\.bookmark)
+        let state = SessionState(tabs: tabs, selectedTabID: workspace.activeDocument?.sessionID,
+                                 folderBookmarks: folderBookmarks.isEmpty ? nil : folderBookmarks,
+                                 sidebarWidth: Double(workspace.sidebarWidth))
         let keep = Set(tabs.filter(\.hasSnapshot).map(\.id))
         let writes = snapshotWrites   // immutable copy for the background queue
         let work: @Sendable () -> Void = { [store] in
@@ -124,27 +132,15 @@ final class SessionManager {
     /// Waits until queued background writes are done (used by tests).
     func flush() { ioQueue.sync {} }
 
-    /// Documents in on-screen tab order.
+    /// Documents in tab order (documents not yet in a tab come last).
     private func orderedDocuments() -> [TextDocument] {
-        var seen = Set<ObjectIdentifier>()
-        var result: [TextDocument] = []
-        for window in NSApp.windows where window.windowController is EditorWindowController {
-            for tab in window.tabGroup?.windows ?? [window] {
-                guard let document = tab.windowController?.document as? TextDocument,
-                      seen.insert(ObjectIdentifier(document)).inserted else { continue }
-                result.append(document)
-            }
-        }
-        // Documents whose window isn't up yet still count.
+        var result = WorkspaceWindowController.shared.tabs
+        var seen = Set(result.map(ObjectIdentifier.init))
         for case let document as TextDocument in NSDocumentController.shared.documents
         where seen.insert(ObjectIdentifier(document)).inserted {
             result.append(document)
         }
         return result
-    }
-
-    private func selectedDocument() -> TextDocument? {
-        (NSApp.mainWindow ?? NSApp.keyWindow)?.windowController?.document as? TextDocument
     }
 
     // MARK: Restoring
@@ -154,12 +150,20 @@ final class SessionManager {
     func restore() async -> Int {
         guard isEnabled else { return 0 }
         let state = store.loadState().state
+        let workspace = WorkspaceWindowController.shared
+        for bookmark in state.folderBookmarks ?? [] {
+            if let url = Self.resolve(bookmark) { workspace.openFolder(url, bookmark: bookmark) }
+        }
         var restored: [UUID: TextDocument] = [:]
         for tab in state.tabs {
-            if let document = await restore(tab) { restored[tab.id] = document }
+            if let document = await restore(tab) {
+                restored[tab.id] = document
+                if tab.isPinned == true && !document.isPinned { workspace.togglePin(document) }
+                if let id = tab.languageID, let language = Language.with(id: id) { document.setLanguage(language) }
+            }
         }
-        if let id = state.selectedTabID, let window = restored[id]?.windowControllers.first?.window {
-            window.makeKeyAndOrderFront(nil)
+        if let id = state.selectedTabID, let document = restored[id] {
+            workspace.activate(document)
         }
         writeNow(synchronously: false)
         return restored.count
@@ -171,8 +175,8 @@ final class SessionManager {
         // A saved file: reopen it (the bookmark grants sandbox access again).
         if let bookmark = tab.fileBookmark, let url = Self.resolve(bookmark) {
             _ = url.startAccessingSecurityScopedResource()
-            if let (opened, _) = try? await NSDocumentController.shared.openDocument(withContentsOf: url, display: true),
-               let document = opened as? TextDocument {
+            if FileManager.default.fileExists(atPath: url.path),
+               let document = WorkspaceWindowController.shared.openFile(url, preview: false, reportErrors: false) {
                 document.sessionID = tab.id
                 if let snapshot { document.restoreUnsavedText(snapshot) }
                 document.restoreSelection(location: tab.selectionLocation, length: tab.selectionLength)
@@ -205,4 +209,49 @@ final class SessionManager {
 /// Quitting never asks to save: forever tabs keep unsaved text for the next launch.
 final class NimoDocumentController: NSDocumentController {
     override var hasEditedDocuments: Bool { false }
+
+    /// Quitting (or logging out) asks the document controller to review unsaved documents
+    /// — that would show "Do you want to save changes to report.sql?" for every edited
+    /// file. Forever tabs keep the unsaved text instead, so: save the session and tell
+    /// AppKit "all reviewed, go ahead".
+    override func reviewUnsavedDocuments(withAlertTitle title: String?, cancellable: Bool, delegate: Any?,
+                                         didReviewAllSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        SessionManager.shared.prepareForTermination()
+        guard let target = delegate as AnyObject?, let selector = didReviewAllSelector,
+              let implementation = target.method(for: selector) else { return }
+        // - (void)documentController:(NSDocumentController *)c didReviewAll:(BOOL)flag contextInfo:(void *)info
+        typealias DidReviewAll = @convention(c) (AnyObject, Selector, NSDocumentController, ObjCBool, UnsafeMutableRawPointer?) -> Void
+        unsafeBitCast(implementation, to: DidReviewAll.self)(target, selector, self, true, contextInfo)
+    }
+
+    /// Every file opens as text — even ones macOS thinks are something else (a TypeScript
+    /// ".ts" file is "MPEG transport stream video" to macOS).
+    override func typeForContents(of url: URL) throws -> String { TextDocument.typeName }
+
+    /// File ▸ Open…: any file, or a folder (which opens in the sidebar).
+    override func openDocument(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.message = "Choose files to open, or a folder to show in the sidebar."
+        let handle: (NSApplication.ModalResponse) -> Void = { response in
+            MainActor.assumeIsolated {
+                guard response == .OK else { return }
+                for url in panel.urls { WorkspaceWindowController.shared.open(url) }
+            }
+        }
+        if let window = WorkspaceWindowController.shared.window, window.isVisible {
+            panel.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            panel.begin(completionHandler: handle)
+        }
+    }
+
+    /// Open Recent, Finder, Dock: route through the workspace.
+    override func openDocument(withContentsOf url: URL, display displayDocument: Bool,
+                               completionHandler: @escaping (NSDocument?, Bool, (any Error)?) -> Void) {
+        let document = WorkspaceWindowController.shared.open(url)
+        completionHandler(document, false, nil)
+    }
 }

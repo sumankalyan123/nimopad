@@ -32,18 +32,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = EditorSettings.themeChoice.appearance
         restoringSession = SessionManager.shared.isEnabled && SessionManager.shared.hasSavedTabs
     }
 
-    // An empty untitled tab on launch (unless the last session's tabs are coming back)
-    // and when the Dock icon is clicked with no windows open.
-    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { !restoringSession }
+    // No automatic "Untitled": with no tabs, the welcome screen shows instead.
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         SessionManager.shared.prepareForTermination()   // keep every tab, saved or not
+        WorkspaceWindowController.shared.isTerminating = true
         return .terminateNow
+    }
+
+    /// Files and folders from Finder, the Dock, or `open` on the command line.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { WorkspaceWindowController.shared.open(url) }
+    }
+
+    /// Clicking the Dock icon brings the workspace back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { WorkspaceWindowController.shared.showWelcome() }
+        return true
+    }
+
+    /// App ▸ Settings… (⌘,)
+    @objc func showSettings(_ sender: Any?) {
+        SettingsWindowController.shared.showWindow(sender)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -52,11 +69,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let restored = await SessionManager.shared.restore()
                 restoringSession = false
                 if restored == 0 && NSDocumentController.shared.documents.isEmpty {
-                    NSDocumentController.shared.newDocument(nil)
+                    WorkspaceWindowController.shared.showWelcome()
                 }
+            }
+        } else if !Self.isRunningTests {
+            DispatchQueue.main.async {
+                if NSDocumentController.shared.documents.isEmpty { WorkspaceWindowController.shared.showWelcome() }
             }
         }
         #if DEBUG
+        // Debug aid: `-NimoPreview YES` shows the Markdown preview of the front tab.
+        if UserDefaults.standard.bool(forKey: "NimoPreview") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                let workspace = WorkspaceWindowController.shared
+                if let markdown = workspace.tabs.first(where: { $0.language.family == .markdown }) {
+                    workspace.activate(markdown)
+                    markdown.editor?.setPreviewVisible(true)
+                }
+            }
+        }
+        // Debug aid: `-NimoPalette json` opens the command palette filtered by the text.
+        if let query = UserDefaults.standard.string(forKey: "NimoPalette") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                CommandPalette.shared.show(over: WorkspaceWindowController.shared.window)
+                CommandPalette.shared.searchField.stringValue = query
+                CommandPalette.shared.filter(query)
+            }
+        }
         // Debug aid: `-NimoQuitAfter 3` quits through the normal ⌘Q path after 3 s (end-to-end checks).
         let quitAfter = UserDefaults.standard.double(forKey: "NimoQuitAfter")
         if quitAfter > 0 {
@@ -65,22 +104,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Debug aid: `-NimoType "text"` types into the front tab after launch (for end-to-end checks).
         if let text = UserDefaults.standard.string(forKey: "NimoType") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                let controller = NSApp.windows.compactMap { $0.windowController as? EditorWindowController }.first
+                let controller = WorkspaceWindowController.shared.activeDocument?.editor
                 controller?.textView.insertText(text.replacingOccurrences(of: "\\n", with: "\n"),
                                                 replacementRange: controller?.textView.selectedRange() ?? NSRange(location: 0, length: 0))
                 // Close the undo group like the end of a real keystroke (marks the tab edited).
-                if let undo = (controller?.document as? NSDocument)?.undoManager, undo.groupingLevel > 0 { undo.endUndoGrouping() }
+                if let undo = WorkspaceWindowController.shared.activeDocument?.undoManager, undo.groupingLevel > 0 { undo.endUndoGrouping() }
             }
         }
         // Debug aid: launch with `-NimoDumpViews YES` to write the on-screen window's view
         // tree to the app's temp folder (used to diagnose drawing problems).
         if UserDefaults.standard.bool(forKey: "NimoDumpViews") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Self.dumpViews() }
+            let delay = UserDefaults.standard.double(forKey: "NimoDumpAfter")
+            DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 2)) { Self.dumpViews() }
         }
         #endif
     }
 
     #if DEBUG
+    private static func render(_ layer: CALayer, scale: CGFloat, to name: String) {
+        let size = layer.bounds.size
+        guard let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        context.scaleBy(x: scale, y: scale)
+        layer.render(in: context)
+        guard let image = context.makeImage() else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+            .write(to: FileManager.default.temporaryDirectory.appendingPathComponent(name))
+    }
+
     private static func dumpViews() {
         var out = ""
         func dump(_ view: NSView, _ depth: Int) {
@@ -98,15 +150,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let text = document.textStorage.string.replacingOccurrences(of: "\n", with: "⏎")
             out += "DOCUMENT title=\(document.displayName ?? "?") edited=\(document.isDocumentEdited) file=\(document.fileURL?.lastPathComponent ?? "-") selection=\(document.editorSelection.location) text=\(text.prefix(80))\n"
         }
-        for window in NSApp.windows where window.isVisible {
-            out += "WINDOW \(window.title) frame=\(window.frame)\n"
+        for window in NSApp.windows where window.isVisible || window.isSheet {
+            out += "WINDOW \(type(of: window)) title=\(window.title) sheet=\(window.attachedSheet.map { String(describing: type(of: $0)) } ?? "-") modal=\(NSApp.modalWindow === window) frame=\(window.frame)\n"
             if let root = window.contentView?.superview { dump(root, 0) }
+        }
+        // Do clicks on a tab reach it, now that the tab bar sits under the (transparent) title bar?
+        if let window = WorkspaceWindowController.shared.window, let frameView = window.contentView?.superview {
+            for tab in WorkspaceWindowController.shared.content.tabBar.tabViews.prefix(2) {
+                let point = tab.convert(NSPoint(x: tab.bounds.midX, y: tab.bounds.midY), to: nil)
+                let hit = frameView.hitTest(point)
+                var view = hit
+                while let current = view, !(current is TabItemView) { view = current.superview }
+                out += "HITTEST tab '\(tab.title)' -> \(hit.map { String(describing: type(of: $0)) } ?? "nil") reachesTab=\(view != nil)\n"
+            }
         }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("nimo-viewtree.txt")
         try? out.write(to: url, atomically: true, encoding: .utf8)
 
+        // The sidebar list drawn on its own (window-server vibrancy isn't captured below).
+        let outline = WorkspaceWindowController.shared.sidebar.outlineView
+        if let rep = outline.bitmapImageRepForCachingDisplay(in: outline.visibleRect) {
+            outline.cacheDisplay(in: outline.visibleRect, to: rep)
+            try? rep.representation(using: .png, properties: [:])?
+                .write(to: FileManager.default.temporaryDirectory.appendingPathComponent("nimo-sidebar.png"))
+        }
+
+        // The command palette, if open.
+        if CommandPalette.shared.panel.isVisible, let layer = CommandPalette.shared.panel.contentView?.superview?.layer {
+            render(layer, scale: CommandPalette.shared.panel.backingScaleFactor, to: "nimo-palette.png")
+        }
+
         // Render the window's composited layer tree (what the window server shows) to a PNG.
-        if let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+        if let window = WorkspaceWindowController.shared.window,
            let layer = window.contentView?.superview?.layer {
             let scale = window.backingScaleFactor
             let size = layer.bounds.size

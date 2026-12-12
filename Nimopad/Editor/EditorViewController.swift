@@ -1,53 +1,82 @@
 import AppKit
 import NimoCore
 
-/// The window for one document: text view + line-number gutter + status bar.
-/// New documents open as tabs in the same window.
+/// The editor for one document: text view + line-number gutter + syntax colouring.
+/// It lives inside the workspace window; the workspace shows one editor at a time.
 @MainActor
-final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTextViewDelegate, NSMenuItemValidation {
+final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuItemValidation {
     let textView: EditorTextView
+    let highlighter: SyntaxHighlighter
     private let layoutManager = EditorLayoutManager()
     private let scrollView = NSScrollView()
     private let gutter: LineNumberGutter
-    private let statusBar = StatusBarView()
+    let preview = MarkdownPreviewView()
     private weak var textDocument: TextDocument?
+    /// The Markdown preview is visible beside the text.
+    private(set) var isShowingPreview = false
+    /// The status bar to keep up to date (set by the workspace for the active editor only).
+    weak var statusBar: StatusBarView? { didSet { if statusBar != nil { configureStatusMenus(); updateStatus() } } }
     var textDocumentForTesting: TextDocument? { textDocument }
+    private(set) var theme: Theme = .paper
 
     init(document: TextDocument) {
-        // Build the text system by hand so we get TextKit 1 (faster and more predictable
-        // for big files and line-number gutters than TextKit 2).
+        // TextKit 1, built by hand: faster and more predictable than TextKit 2 for big
+        // files and line-number gutters.
         document.textStorage.addLayoutManager(layoutManager)
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
         layoutManager.addTextContainer(container)
-        textView = EditorTextView(frame: .zero, textContainer: container)
+        textView = EditorTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), textContainer: container)
         gutter = LineNumberGutter(scrollView: scrollView, textView: textView,
                                   lineIndex: { [weak document] in document?.lineIndex ?? LineIndex() })
-
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                              backing: .buffered, defer: false)
-        window.minSize = NSSize(width: 420, height: 260)
-        window.tabbingMode = .preferred            // new documents become tabs
-        window.tabbingIdentifier = "NimopadEditor"
-        window.isRestorable = false                // Nimopad restores tabs itself (Part C)
-
-        super.init(window: window)
+        highlighter = SyntaxHighlighter(textView: textView, language: document.language,
+                                        lineIndex: { [weak document] in document?.lineIndex ?? LineIndex() })
         textDocument = document
-        window.delegate = self
-        shouldCascadeWindows = true
-
+        super.init(nibName: nil, bundle: nil)
         configureTextView(document: document)
-        configureLayout(in: window)
-        applySettings()
-        observeChanges(document: document)
-        updateStatus()
-        window.center()
-        window.makeFirstResponder(textView)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func loadView() {
+        let container = AppearanceObservingView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        container.onAppearanceChange = { [weak self] in self?.applyTheme() }
+        // Editor on the left, optional Markdown preview on the right (hidden views take no space).
+        let panes = NSStackView(views: [scrollView, preview])
+        panes.orientation = .horizontal
+        panes.distribution = .fillEqually
+        panes.spacing = 0
+        panes.translatesAutoresizingMaskIntoConstraints = false
+        preview.isHidden = true
+        container.addSubview(panes)
+        NSLayoutConstraint.activate([
+            panes.topAnchor.constraint(equalTo: container.topAnchor),
+            panes.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            panes.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            panes.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+        scrollView.documentView = textView
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        // No scroll-view background: on recent macOS it becomes a glass layer that is drawn
+        // ON TOP of the text and gutter, hiding them. The text view paints its own background.
+        scrollView.drawsBackground = false
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.verticalRulerView = gutter
+        scrollView.hasVerticalRuler = true
+        gutter.clientView = textView
+        view = container
+
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(settingsDidChange), name: EditorSettings.didChange, object: nil)
+        if let document = textDocument {
+            center.addObserver(self, selector: #selector(documentStateDidChange), name: TextDocument.stateDidChange, object: document)
+        }
+        center.addObserver(self, selector: #selector(scrollDidChange), name: NSView.boundsDidChangeNotification,
+                           object: scrollView.contentView)
+        applySettings()
+    }
 
     // MARK: Setup
 
@@ -55,15 +84,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         textView.delegate = self
         textView.lineEnding = { [weak document] in document?.lineEnding ?? .lf }
         textView.indentation = { [weak document] in document?.indentation ?? EditorSettings.defaultIndentation }
+        textView.documentUndoManager = { [weak document] in document?.undoManager }
         textView.isRichText = false
         textView.importsGraphics = false
         textView.allowsUndo = true
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
-        textView.textContainerInset = NSSize(width: 10, height: 10)
+        textView.textContainerInset = NSSize(width: 14, height: 12)
         textView.drawsBackground = true
-        textView.backgroundColor = .textBackgroundColor
-        textView.insertionPointColor = EditorColors.caret
         // A text/code editor must never "fix" what you type.
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
@@ -75,51 +103,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         textView.isVerticallyResizable = true
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.autoresizingMask = [.width]
     }
 
-    private func configureLayout(in window: NSWindow) {
-        scrollView.documentView = textView
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        // No scroll-view background: on recent macOS it becomes a glass layer that is drawn
-        // ON TOP of the text and gutter, hiding them. The text view paints its own background.
-        scrollView.drawsBackground = false
-        scrollView.contentView.postsBoundsChangedNotifications = true
-        scrollView.verticalRulerView = gutter
-        scrollView.hasVerticalRuler = true
-        gutter.clientView = textView
-
-        let content = NSView()
-        for view in [scrollView, statusBar] as [NSView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            content.addSubview(view)
-        }
-        NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: content.topAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
-            statusBar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            statusBar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            statusBar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            statusBar.heightAnchor.constraint(equalToConstant: 26),
-        ])
-        window.contentView = content
-
-        statusBar.setMenu(FormatMenus.indentationItems(), for: statusBar.indentButton)
-        statusBar.setMenu(FormatMenus.encodingMenuItems(), for: statusBar.encodingButton)
-        statusBar.setMenu(FormatMenus.lineEndingItems(), for: statusBar.lineEndingButton)
-    }
-
-    private func observeChanges(document: TextDocument) {
-        let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(settingsDidChange), name: EditorSettings.didChange, object: nil)
-        center.addObserver(self, selector: #selector(documentStateDidChange), name: TextDocument.stateDidChange, object: document)
-        center.addObserver(self, selector: #selector(scrollDidChange), name: NSView.boundsDidChangeNotification,
-                           object: scrollView.contentView)
-    }
-
-    // MARK: Settings
+    // MARK: Settings & theme
 
     @objc private func settingsDidChange() { applySettings() }
 
@@ -130,12 +117,27 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         layoutManager.editorFont = font
         layoutManager.lineHeightMultiple = EditorSettings.lineHeight
         layoutManager.showsInvisibles = EditorSettings.showInvisibles
-        layoutManager.invisiblesColor = EditorColors.invisibles
         textView.highlightsCurrentLine = EditorSettings.highlightCurrentLine
         textView.autoClosesBrackets = EditorSettings.autoCloseBrackets
         scrollView.rulersVisible = EditorSettings.showLineNumbers
         gutter.setFontSize(font.pointSize)
         applyWrap(EditorSettings.wrapLines)
+        applyTheme()
+    }
+
+    func applyTheme() {
+        theme = Theme.current(for: view.effectiveAppearance)
+        textView.backgroundColor = theme.background
+        textView.textColor = theme.text
+        textView.typingAttributes[.foregroundColor] = theme.text
+        textView.insertionPointColor = theme.caret
+        textView.selectedTextAttributes = [.backgroundColor: theme.selection]
+        textView.currentLineColor = theme.currentLine
+        layoutManager.invisiblesColor = theme.invisibles
+        gutter.theme = theme
+        highlighter.theme = theme
+        preview.apply(theme: theme)
+        if isShowingPreview { preview.render(textView.string) }
     }
 
     private func applyWrap(_ wrap: Bool) {
@@ -146,7 +148,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
             textView.isHorizontallyResizable = false
             textView.autoresizingMask = [.width]
             container.widthTracksTextView = true
-            textView.setFrameSize(NSSize(width: scrollView.contentSize.width, height: textView.frame.height))
+            let width = scrollView.contentSize.width
+            if width > 0 { textView.setFrameSize(NSSize(width: width, height: textView.frame.height)) }
         } else {
             scrollView.hasHorizontalScroller = true
             textView.isHorizontallyResizable = true
@@ -158,14 +161,51 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
 
     // MARK: Updates
 
-    @objc private func scrollDidChange() { gutter.needsDisplay = true }
+    @objc private func scrollDidChange() {
+        gutter.needsDisplay = true
+        highlighter.setNeedsHighlight()
+        if isShowingPreview {
+            let height = textView.frame.height - scrollView.contentSize.height
+            if height > 0 { preview.scrollFraction = scrollView.contentView.bounds.origin.y / height }
+        }
+    }
 
-    @objc private func documentStateDidChange() { updateStatus() }
+    /// View ▸ Markdown Preview (⇧⌘M)
+    @objc func toggleMarkdownPreview(_ sender: Any?) {
+        setPreviewVisible(!isShowingPreview)
+    }
+
+    func setPreviewVisible(_ visible: Bool) {
+        isShowingPreview = visible
+        preview.isHidden = !visible
+        WorkspaceWindowController.shared.content.tabBar.updateToolButtons(active: textDocument)
+        if visible {
+            preview.apply(theme: theme)
+            preview.render(textView.string)
+        }
+        if EditorSettings.wrapLines { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.applyWrap(true) } } }
+    }
+
+    @objc private func documentStateDidChange() {
+        if let document = textDocument, highlighter.language != document.language {
+            highlighter.language = document.language
+            // The preview only makes sense for Markdown.
+            if isShowingPreview && document.language.family != .markdown { setPreviewVisible(false) }
+        }
+        updateStatus()
+    }
+
+    /// Called by the document for every text edit.
+    func textStorageDidEdit(at location: Int) {
+        highlighter.textDidChange(at: location)
+    }
 
     func textDidChange(_ notification: Notification) {
+        if isShowingPreview { preview.setNeedsRender { [weak self] in self?.textView.string ?? "" } }
         gutter.updateThickness()
         gutter.needsDisplay = true
         updateStatus()
+        if let document = textDocument { WorkspaceWindowController.shared.documentDidEdit(document) }
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -174,19 +214,29 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         SessionManager.shared.stateDidChange()   // remember the cursor
     }
 
-    /// Use the document's undo manager so edits mark the tab as "edited".
-    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
-        textDocument?.undoManager
+    /// The editor just became the visible one.
+    func didBecomeActive() {
+        applyTheme()
+        if EditorSettings.wrapLines { applyWrap(true) }
+        gutter.updateThickness()
+        highlighter.setNeedsHighlight()
     }
 
-    private func updateStatus() {
-        guard let document = textDocument else { return }
+    private func configureStatusMenus() {
+        guard let statusBar else { return }
+        statusBar.setMenu(FormatMenus.indentationItems(), for: statusBar.indentButton)
+        statusBar.setMenu(FormatMenus.encodingMenuItems(), for: statusBar.encodingButton)
+        statusBar.setMenu(FormatMenus.lineEndingItems(), for: statusBar.lineEndingButton)
+        statusBar.setMenu(FormatMenus.languageItems(), for: statusBar.languageButton)
+    }
+
+    func updateStatus() {
+        guard let document = textDocument, let statusBar else { return }
         let index = document.lineIndex
         let selection = textView.selectedRange()
         let line = index.lineNumber(at: selection.location)
         let column = selection.location - index.startOffset(ofLine: line) + 1
         statusBar.positionLabel.stringValue = "Ln \(line), Col \(column)"
-
         if selection.length > 0 {
             let lastLine = index.lineNumber(at: max(selection.location, NSMaxRange(selection) - 1))
             let lines = lastLine - line + 1
@@ -195,10 +245,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
             statusBar.selectionLabel.stringValue = ""
         }
         statusBar.linesLabel.stringValue = index.lineCount == 1 ? "1 line" : "\(index.lineCount.formatted()) lines"
-
         statusBar.setTitle(document.indentation.label, for: statusBar.indentButton)
         statusBar.setTitle(document.encoding.label + (document.hasBOM ? " with BOM" : ""), for: statusBar.encodingButton)
         statusBar.setTitle(document.lineEnding.label, for: statusBar.lineEndingButton)
+        statusBar.setTitle(document.language.name, for: statusBar.languageButton)
     }
 
     // MARK: Format menu actions
@@ -212,7 +262,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
     }
 
     @objc func reopenWithEncoding(_ sender: NSMenuItem) {
-        guard let document = textDocument, let window,
+        guard let document = textDocument, let window = view.window,
               let raw = sender.representedObject as? String, let encoding = TextEncoding(rawValue: raw) else { return }
         let reopen = {
             do { try document.reopen(with: encoding) } catch { document.presentError(error) }
@@ -229,7 +279,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
     }
 
     @objc func convertToEncoding(_ sender: NSMenuItem) {
-        guard let document = textDocument, let window,
+        guard let document = textDocument, let window = view.window,
               let raw = sender.representedObject as? String, let encoding = TextEncoding(rawValue: raw) else { return }
         if !document.convert(to: encoding) {
             let alert = NSAlert()
@@ -260,9 +310,53 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         if converted != textView.string { replaceAllText(with: converted, actionName: "Convert Indentation") }
     }
 
+    /// Status bar / Format ▸ Language. Tag -1 = detect automatically.
+    @objc func setLanguage(_ sender: NSMenuItem) {
+        guard let document = textDocument else { return }
+        if sender.tag < 0 {
+            document.setLanguage(nil)
+        } else {
+            document.setLanguage(Language.all[sender.tag])
+        }
+    }
+
+    // MARK: Text tools (Tools menu, command palette)
+
+    /// Tools menu item: representedObject is the tool id.
+    @objc func applyTextTool(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let tool = TextTool.with(id: id) else { return }
+        apply(tool)
+    }
+
+    /// Runs a text tool on the selection — or the whole document when nothing is
+    /// selected — as one undoable step. Errors (e.g. invalid JSON) are shown, text unchanged.
+    func apply(_ tool: TextTool) {
+        let text = textView.string as NSString
+        let selection = textView.selectedRange()
+        let range = selection.length > 0 ? selection : NSRange(location: 0, length: text.length)
+        let output: String
+        do {
+            output = try tool.transform(text.substring(with: range))
+        } catch {
+            guard let window = view.window else { return }
+            let alert = NSAlert()
+            alert.messageText = "\(tool.name) didn't work"
+            alert.informativeText = error.localizedDescription
+            alert.beginSheetModal(for: window)
+            return
+        }
+        guard output != text.substring(with: range), textView.shouldChangeText(in: range, replacementString: output) else { return }
+        textView.textStorage?.replaceCharacters(in: range, with: output)
+        textView.didChangeText()
+        textView.undoManager?.setActionName(tool.name)
+        let length = (output as NSString).length
+        textView.setSelectedRange(selection.length > 0 ? NSRange(location: range.location, length: length)
+                                                       : NSRange(location: min(selection.location, length), length: 0))
+    }
+
     /// Format ▸ Go to Line… (⌘L)
     @objc func goToLine(_ sender: Any?) {
-        guard let window, let document = textDocument else { return }
+        guard let window = view.window, let document = textDocument else { return }
         let alert = NSAlert()
         alert.messageText = "Go to Line"
         alert.informativeText = "Enter a line number (1–\(document.lineIndex.lineCount.formatted())), or line:column."
@@ -280,7 +374,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         }
     }
 
-    private func jump(toLine line: Int, column: Int?) {
+    func jump(toLine line: Int, column: Int?) {
         guard let document = textDocument else { return }
         let text = textView.string as NSString
         let start = document.lineIndex.startOffset(ofLine: line)
@@ -293,7 +387,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         textView.setSelectedRange(NSRange(location: lineRange.location + offset, length: 0))
         textView.scrollRangeToVisible(textView.selectedRange())
         if contentLength > 0 { textView.showFindIndicator(for: NSRange(location: lineRange.location, length: contentLength)) }
-        window?.makeFirstResponder(textView)
+        view.window?.makeFirstResponder(textView)
     }
 
     // MARK: View menu actions (app-wide settings)
@@ -323,6 +417,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
             item.state = (item.tag == 1) == document.indentation.usesTabs ? .on : .off
         case #selector(setIndentWidth(_:)):
             item.state = item.tag == document.indentation.width ? .on : .off
+        case #selector(setLanguage(_:)):
+            if item.tag < 0 { item.state = document.languageIsManual ? .off : .on }
+            else { item.state = document.languageIsManual && Language.all[item.tag] == document.language ? .on : .off }
+        case #selector(toggleMarkdownPreview(_:)):
+            item.state = isShowingPreview ? .on : .off
+            return document.language.family == .markdown || isShowingPreview
         case #selector(toggleWordWrap(_:)):
             item.state = EditorSettings.wrapLines ? .on : .off
         case #selector(toggleInvisibles(_:)):
@@ -348,5 +448,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         textView.didChangeText()
         textView.undoManager?.setActionName(actionName)
         textView.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
+    }
+}
+
+/// A view that reports Light/Dark appearance changes (to re-theme the editor).
+final class AppearanceObservingView: NSView {
+    var onAppearanceChange: (() -> Void)?
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChange?()
     }
 }

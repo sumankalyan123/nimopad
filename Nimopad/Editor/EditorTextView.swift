@@ -10,6 +10,11 @@ final class EditorTextView: NSTextView {
     var indentation: () -> Indentation = { Indentation(usesTabs: false, width: 4) }
 
     var highlightsCurrentLine = true { didSet { needsDisplay = true } }
+    var currentLineColor: NSColor = Theme.paper.currentLine { didSet { needsDisplay = true } }
+    /// The document's undo manager, so edits are undoable even when this view isn't in a window.
+    var documentUndoManager: () -> UndoManager? = { nil }
+
+    override var undoManager: UndoManager? { documentUndoManager() ?? super.undoManager }
     var autoClosesBrackets = true
 
     private static let pairs: [Character: Character] = ["(": ")", "[": "]", "{": "}"]
@@ -20,7 +25,7 @@ final class EditorTextView: NSTextView {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         guard highlightsCurrentLine, let lineRect = currentLineRect() else { return }
-        EditorColors.currentLine.setFill()
+        currentLineColor.setFill()
         lineRect.intersection(rect).fill()
     }
 

@@ -8,6 +8,7 @@ final class LineNumberGutter: NSRulerView {
     private weak var textView: NSTextView?
     private let lineIndex: () -> LineIndex
     private var numberFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    var theme: Theme = .paper { didSet { needsDisplay = true } }
     /// Vertical centre (gutter coordinates) of each line number drawn last time — used by tests.
     private(set) var lastDrawnLabels: [Int: CGFloat] = [:]
 
@@ -43,9 +44,9 @@ final class LineNumberGutter: NSRulerView {
 
     override func draw(_ dirtyRect: NSRect) {
         let area = dirtyRect.intersection(bounds)
-        EditorColors.gutterBackground.setFill()
+        theme.gutterBackground.setFill()
         area.fill()
-        EditorColors.gutterSeparator.setFill()
+        theme.separator.setFill()
         NSRect(x: bounds.maxX - 1, y: area.minY, width: 1, height: area.height).fill()
         drawHashMarksAndLabels(in: area)
     }
@@ -88,7 +89,7 @@ final class LineNumberGutter: NSRulerView {
                 let isCurrent = line == currentLine && selection.length == 0
                 let attributes: [NSAttributedString.Key: Any] = [
                     .font: numberFont,
-                    .foregroundColor: isCurrent ? EditorColors.gutterCurrentText : EditorColors.gutterText,
+                    .foregroundColor: isCurrent ? theme.gutterCurrentText : theme.gutterText,
                 ]
                 let label = String(line) as NSString
                 let size = label.size(withAttributes: attributes)

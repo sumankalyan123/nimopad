@@ -17,6 +17,9 @@ enum EditorSettings {
         static let lineHeight = "lineHeight"
         static let indentUsesTabs = "indentUsesTabs"
         static let indentWidth = "indentWidth"
+        static let theme = "theme"
+        static let fontName = "fontName"
+        static let restoreSession = "restoreSession"
     }
 
     static func registerDefaults() {
@@ -30,6 +33,9 @@ enum EditorSettings {
             Key.lineHeight: 1.35,
             Key.indentUsesTabs: false,
             Key.indentWidth: 4,
+            Key.theme: ThemeChoice.automatic.rawValue,
+            Key.fontName: "",
+            Key.restoreSession: true,
         ])
     }
 
@@ -72,27 +78,35 @@ enum EditorSettings {
         }
     }
 
-    static var editorFont: NSFont { .monospacedSystemFont(ofSize: fontSize, weight: .regular) }
+    static var themeChoice: ThemeChoice {
+        get { ThemeChoice(rawValue: UserDefaults.standard.string(forKey: Key.theme) ?? "") ?? .automatic }
+        set {
+            NSApp.appearance = newValue.appearance
+            set(newValue.rawValue, Key.theme)
+        }
+    }
+    /// Editor font family; empty = the system monospaced font (SF Mono).
+    static var fontName: String {
+        get { UserDefaults.standard.string(forKey: Key.fontName) ?? "" }
+        set { set(newValue, Key.fontName) }
+    }
+
+    static var editorFont: NSFont {
+        if !fontName.isEmpty, let font = NSFont(name: fontName, size: fontSize) { return font }
+        return .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+    }
+
+    /// Monospaced font families installed on this Mac (for the Settings font picker).
+    static var monospacedFontFamilies: [String] {
+        NSFontManager.shared.availableFontFamilies.filter { family in
+            guard let font = NSFont(name: family, size: 12) else { return false }
+            return font.isFixedPitch || family.localizedCaseInsensitiveContains("mono") || family == "Menlo" || family == "Courier New"
+        }.sorted()
+    }
 
     private static func set(_ value: Any, _ key: String) {
         UserDefaults.standard.set(value, forKey: key)
         NotificationCenter.default.post(name: didChange, object: nil)
-    }
-}
-
-/// Editor colours. They follow Light/Dark mode automatically. (Part D turns these into
-/// the full Paper and Ink themes from the design.)
-enum EditorColors {
-    static let currentLine = NSColor(name: "nimoCurrentLine") { appearance in
-        appearance.isDark ? NSColor(srgbHex: 0x1F242B) : NSColor(srgbHex: 0xEEF5F3)
-    }
-    static let gutterBackground = NSColor.textBackgroundColor
-    static let gutterText = NSColor.tertiaryLabelColor
-    static let gutterCurrentText = NSColor.secondaryLabelColor
-    static let gutterSeparator = NSColor.separatorColor
-    static let invisibles = NSColor.tertiaryLabelColor
-    static let caret = NSColor(name: "nimoCaret") { appearance in
-        appearance.isDark ? NSColor(srgbHex: 0x2DD4B0) : NSColor(srgbHex: 0x0B7D69)
     }
 }
 

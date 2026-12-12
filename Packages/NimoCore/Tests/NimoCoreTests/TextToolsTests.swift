@@ -1,0 +1,95 @@
+import Foundation
+import Testing
+@testable import NimoCore
+
+@Suite("Text tools")
+struct TextToolsTests {
+    private func run(_ id: String, _ input: String) throws -> String {
+        try #require(TextTool.with(id: id)).transform(input)
+    }
+
+    @Test("Format and minify JSON")
+    func json() throws {
+        let formatted = try run("json.format", "{\"b\":1,\"a\":[true,null]}")
+        #expect(formatted.contains("\"b\": 1"))
+        #expect(formatted.contains("\n"))
+        #expect(try run("json.minify", formatted) == "{\"b\":1,\"a\":[true,null]}")
+        let sorted = try run("json.sortKeys", "{\"b\":1,\"a\":2}")
+        #expect(sorted.range(of: "\"a\"")!.lowerBound < sorted.range(of: "\"b\"")!.lowerBound)
+        #expect(try run("json.minify", "{\"url\":\"https://x.com/a\"}") == "{\"url\":\"https://x.com/a\"}", "slashes are not escaped")
+    }
+
+    // T-T03: invalid JSON → error with a line number, text unchanged.
+    @Test("Invalid JSON reports where")
+    func invalidJSON() {
+        #expect(throws: TextToolError.self) { try run("json.format", "{\n  \"a\": 1,\n  oops\n}") }
+        do { _ = try run("json.format", "{\n  \"a\": 1,\n  oops\n}") } catch let error as TextToolError {
+            #expect(error.message.contains("line"))
+        } catch {}
+    }
+
+    // T-T01
+    @Test("Natural sort, reverse, unique, empty lines — keeping CRLF and trailing newline")
+    func lines() throws {
+        #expect(try run("lines.sort", "file10\nfile2\nfile1\n") == "file1\nfile2\nfile10\n")
+        #expect(try run("lines.sortDesc", "a\nc\nb") == "c\nb\na")
+        #expect(try run("lines.reverse", "1\r\n2\r\n3\r\n") == "3\r\n2\r\n1\r\n")
+        // T-T02: first occurrence kept, order preserved.
+        #expect(try run("lines.unique", "b\na\nb\nc\na") == "b\na\nc")
+        #expect(try run("lines.removeEmpty", "a\n\n  \nb\n") == "a\nb\n")
+        #expect(try run("lines.trimTrailing", "a  \nb\t\n") == "a\nb\n")
+        #expect(try run("lines.join", "one\n  two\n\nthree") == "one two three")
+        #expect(try run("lines.number", "x\ny") == "1. x\n2. y")
+    }
+
+    // T-T05
+    @Test("Identifier case conversions round-trip")
+    func cases() throws {
+        #expect(try run("case.snake", "userAccountID") == "user_account_id")
+        #expect(try run("case.camel", "user_account_id") == "userAccountId")
+        #expect(try run("case.kebab", "UserAccount") == "user-account")
+        #expect(try run("case.camel", "  max-retry-count") == "  maxRetryCount", "indentation kept")
+        #expect(try run("case.upper", "abc") == "ABC")
+        #expect(try run("case.title", "hello world") == "Hello World")
+    }
+
+    // T-T04
+    @Test("Base64 round trip, including Unicode and base64url")
+    func base64() throws {
+        for text in ["", "hello", "Grüße 👋", String(repeating: "x", count: 1000)] {
+            #expect(try run("decode.base64", try run("encode.base64", text)) == text)
+        }
+        #expect(try run("decode.base64", "aGk") == "hi", "missing padding is fine")
+        #expect(throws: TextToolError.self) { try run("decode.base64", "!!!") }
+    }
+
+    @Test("URL and HTML encoding")
+    func encodings() throws {
+        #expect(try run("encode.url", "a b&c=d") == "a%20b%26c%3Dd")
+        #expect(try run("decode.url", "a%20b%26c") == "a b&c")
+        #expect(try run("encode.html", "<a href=\"x\">&</a>") == "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;")
+        #expect(try run("decode.html", "&lt;b&gt; &amp;amp;") == "<b> &amp;")
+    }
+
+    @Test("Hashes")
+    func hashes() throws {
+        #expect(try run("hash.md5", "abc") == "900150983cd24fb0d6963f7d28e17f72")
+        #expect(try run("hash.sha1", "abc") == "a9993e364706816aba3e25717850c26c9cd0d89d")
+        #expect(try run("hash.sha256", "abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+
+    // T-T06-ish: timestamps both ways.
+    @Test("Unix timestamps ↔ dates")
+    func time() throws {
+        #expect(try run("time.fromUnix", "0") == "1970-01-01T00:00:00Z")
+        #expect(try run("time.fromUnix", "1765536000000") == "2025-12-12T10:40:00Z", "milliseconds detected")
+        #expect(try run("time.toUnix", "1970-01-01T00:01:00Z") == "60")
+        #expect(throws: TextToolError.self) { try run("time.toUnix", "yesterday") }
+    }
+
+    @Test("Every tool has a unique id")
+    func registry() {
+        #expect(Set(TextTool.all.map(\.id)).count == TextTool.all.count)
+        #expect(TextTool.all.count >= 25)
+    }
+}

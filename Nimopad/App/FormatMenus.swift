@@ -2,13 +2,13 @@ import AppKit
 import NimoCore
 
 /// Menu items shared by the Format menu and the status bar.
-/// Actions go to the active window's EditorWindowController via the responder chain.
+/// Actions go to the active window's EditorViewController via the responder chain.
 @MainActor
 enum FormatMenus {
     static func lineEndingItems() -> [NSMenuItem] {
         let titles: [LineEnding: String] = [.lf: "LF — macOS, Linux", .crlf: "CRLF — Windows", .cr: "CR — Classic Mac OS"]
         return LineEnding.allCases.enumerated().map { index, ending in
-            let item = NSMenuItem(title: titles[ending]!, action: #selector(EditorWindowController.setLineEnding(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: titles[ending]!, action: #selector(EditorViewController.setLineEnding(_:)), keyEquivalent: "")
             item.tag = index
             return item
         }
@@ -25,28 +25,41 @@ enum FormatMenus {
     /// "Reopen with Encoding ▸", "Convert to Encoding ▸", "Byte Order Mark".
     static func encodingMenuItems() -> [NSMenuItem] {
         [
-            submenu("Reopen with Encoding", encodingItems(action: #selector(EditorWindowController.reopenWithEncoding(_:)))),
-            submenu("Convert to Encoding", encodingItems(action: #selector(EditorWindowController.convertToEncoding(_:)))),
-            NSMenuItem(title: "Byte Order Mark", action: #selector(EditorWindowController.toggleByteOrderMark(_:)), keyEquivalent: ""),
+            submenu("Reopen with Encoding", encodingItems(action: #selector(EditorViewController.reopenWithEncoding(_:)))),
+            submenu("Convert to Encoding", encodingItems(action: #selector(EditorViewController.convertToEncoding(_:)))),
+            NSMenuItem(title: "Byte Order Mark", action: #selector(EditorViewController.toggleByteOrderMark(_:)), keyEquivalent: ""),
         ]
     }
 
     static func indentationItems() -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         for (title, tag) in [("Indent Using Spaces", 0), ("Indent Using Tabs", 1)] {
-            let item = NSMenuItem(title: title, action: #selector(EditorWindowController.setIndentStyle(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: title, action: #selector(EditorViewController.setIndentStyle(_:)), keyEquivalent: "")
             item.tag = tag
             items.append(item)
         }
         items.append(.separator())
         for width in [2, 3, 4, 8] {
-            let item = NSMenuItem(title: "Width: \(width)", action: #selector(EditorWindowController.setIndentWidth(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: "Width: \(width)", action: #selector(EditorViewController.setIndentWidth(_:)), keyEquivalent: "")
             item.tag = width
             items.append(item)
         }
         items.append(.separator())
         items.append(NSMenuItem(title: "Convert Indentation to Current Setting",
-                                action: #selector(EditorWindowController.convertIndentation(_:)), keyEquivalent: ""))
+                                action: #selector(EditorViewController.convertIndentation(_:)), keyEquivalent: ""))
+        return items
+    }
+
+    /// "Auto Detect" + every language.
+    static func languageItems() -> [NSMenuItem] {
+        let auto = NSMenuItem(title: "Auto Detect", action: #selector(EditorViewController.setLanguage(_:)), keyEquivalent: "")
+        auto.tag = -1
+        var items = [auto, .separator()]
+        for (index, language) in Language.all.enumerated() {
+            let item = NSMenuItem(title: language.name, action: #selector(EditorViewController.setLanguage(_:)), keyEquivalent: "")
+            item.tag = index
+            items.append(item)
+        }
         return items
     }
 

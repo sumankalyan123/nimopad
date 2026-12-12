@@ -4,6 +4,16 @@ The fast, beautiful notepad for Mac. Never lose a tab.
 
 Native macOS app (Swift 6, AppKit + SwiftUI), built for the Mac App Store. macOS 15 or newer.
 
+## Features (so far)
+- **Workspace window** — sidebar with *Open Tabs* and folder trees (File ▸ Open Folder… ⇧⌘O), horizontal tab bar, **pin tabs** (⌥⌘P), preview tabs (single-click a file), drag to reorder, ⌃Tab / ⌘1…9
+- **Forever tabs** — every tab, saved or not, comes back after quit or crash; quitting never asks to save
+- **Syntax colours** for 32 languages (SQL, Python, JS/TS, JSON, YAML, Markdown, HTML, CSS, Swift, Go, Rust, C/C++, Java, Kotlin, shell, logs, diff…), auto-detected, changeable from the status bar
+- **Markdown preview** beside the editor (⇧⌘M)
+- **Command palette** (⇧⌘P) and **Tools** menu: format/minify JSON, sort/dedupe lines, case conversion, Base64/URL/HTML, hashes, timestamps — all offline
+- Encodings (UTF-8/16/32, Windows, Japanese, Chinese…), line endings, indentation detect & convert
+- Line numbers, current-line highlight, invisibles, auto-indent, auto-closing brackets, Go to Line (⌘L)
+- **Paper** (light) and **Ink** (dark) themes, Settings window (⌘,)
+
 ## Docs
 - [Research](docs/01-research.md) — competitors, gaps, what we build
 - [Product spec & roadmap](docs/02-product-spec.md) — features and phases
@@ -17,5 +27,11 @@ Native macOS app (Swift 6, AppKit + SwiftUI), built for the Mac App Store. macOS
 3. Open `Nimopad.xcodeproj` and press **▶ Run** (⌘R)
 
 Run the core tests: `cd Packages/NimoCore && swift test`
+
+Run the app tests from Terminal — keep the build **outside `~/Documents`** (macOS privacy protection makes a sandboxed test app wait on a permission prompt otherwise):
+```
+xcodebuild -project Nimopad.xcodeproj -scheme Nimopad -derivedDataPath /tmp/NimopadDerivedData test \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 60
+```
 
 > `Nimopad.xcodeproj` is generated and not committed. Change project settings in `project.yml`, then run `xcodegen` again.

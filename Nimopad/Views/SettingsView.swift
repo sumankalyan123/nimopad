@@ -1,0 +1,111 @@
+import AppKit
+import NimoCore
+import SwiftUI
+
+/// Nimopad ▸ Settings… (⌘,). Changes apply instantly to every open tab.
+/// Tip: open this file in Xcode and use the canvas (⌥⌘↩) to see it live.
+struct SettingsView: View {
+    @State private var theme = EditorSettings.themeChoice
+    @State private var fontName = EditorSettings.fontName
+    @State private var fontSize = Double(EditorSettings.fontSize)
+    @State private var lineHeight = Double(EditorSettings.lineHeight)
+    @State private var wrapLines = EditorSettings.wrapLines
+    @State private var showLineNumbers = EditorSettings.showLineNumbers
+    @State private var showInvisibles = EditorSettings.showInvisibles
+    @State private var highlightCurrentLine = EditorSettings.highlightCurrentLine
+    @State private var autoCloseBrackets = EditorSettings.autoCloseBrackets
+    @State private var indentUsesTabs = EditorSettings.defaultIndentation.usesTabs
+    @State private var indentWidth = EditorSettings.defaultIndentation.width
+    private let fonts = EditorSettings.monospacedFontFamilies
+
+    var body: some View {
+        Form {
+            Section("Appearance") {
+                Picker("Theme", selection: $theme) {
+                    ForEach(ThemeChoice.allCases) { Text($0.label).tag($0) }
+                }
+                .onChange(of: theme) { _, value in EditorSettings.themeChoice = value }
+
+                Picker("Font", selection: $fontName) {
+                    Text("SF Mono (system)").tag("")
+                    ForEach(fonts, id: \.self) { Text($0).tag($0) }
+                }
+                .onChange(of: fontName) { _, value in EditorSettings.fontName = value }
+
+                LabeledContent("Size") {
+                    Stepper("\(Int(fontSize)) pt", value: $fontSize, in: 8...48, step: 1)
+                        .onChange(of: fontSize) { _, value in EditorSettings.fontSize = CGFloat(value) }
+                }
+                LabeledContent("Line spacing") {
+                    Slider(value: $lineHeight, in: 1.0...2.0, step: 0.05) {
+                        Text(String(format: "%.2f×", lineHeight))
+                    }
+                    .onChange(of: lineHeight) { _, value in EditorSettings.lineHeight = CGFloat(value) }
+                }
+            }
+
+            Section("Editor") {
+                Toggle("Wrap long lines", isOn: $wrapLines)
+                    .onChange(of: wrapLines) { _, value in EditorSettings.wrapLines = value }
+                Toggle("Show line numbers", isOn: $showLineNumbers)
+                    .onChange(of: showLineNumbers) { _, value in EditorSettings.showLineNumbers = value }
+                Toggle("Highlight the current line", isOn: $highlightCurrentLine)
+                    .onChange(of: highlightCurrentLine) { _, value in EditorSettings.highlightCurrentLine = value }
+                Toggle("Show invisible characters (· → ¬)", isOn: $showInvisibles)
+                    .onChange(of: showInvisibles) { _, value in EditorSettings.showInvisibles = value }
+                Toggle("Close brackets automatically", isOn: $autoCloseBrackets)
+                    .onChange(of: autoCloseBrackets) { _, value in EditorSettings.autoCloseBrackets = value }
+            }
+
+            Section {
+                Picker("Indent using", selection: $indentUsesTabs) {
+                    Text("Spaces").tag(false)
+                    Text("Tabs").tag(true)
+                }
+                .onChange(of: indentUsesTabs) { _, value in
+                    EditorSettings.defaultIndentation = Indentation(usesTabs: value, width: indentWidth)
+                }
+                Picker("Width", selection: $indentWidth) {
+                    ForEach([2, 3, 4, 8], id: \.self) { Text("\($0)").tag($0) }
+                }
+                .onChange(of: indentWidth) { _, value in
+                    EditorSettings.defaultIndentation = Indentation(usesTabs: indentUsesTabs, width: value)
+                }
+            } header: {
+                Text("Indentation for new tabs")
+            } footer: {
+                Text("Files you open keep their own indentation — Nimopad detects it.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Privacy") {
+                Label("Nimopad never connects to the internet. Your text stays on this Mac.", systemImage: "lock.shield")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+@MainActor
+final class SettingsWindowController: NSWindowController {
+    static let shared = SettingsWindowController()
+
+    private init() {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
+        window.title = "Settings"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.center()
+        super.init(window: window)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Not used") }
+}
+
+#Preview("Settings") {
+    SettingsView()
+}
