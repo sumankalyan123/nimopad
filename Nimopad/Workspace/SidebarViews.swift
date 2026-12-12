@@ -64,8 +64,29 @@ struct SidebarPalette {
 // MARK: - Background and bars
 
 /// The sidebar's root view: an opaque, flat panel in the chrome colour.
+///
+/// The split view puts sidebars inside a blur view, whose "vibrant" appearance blends
+/// every label with what's behind it — our light names came out dim and the dimmed ones
+/// bright. We draw our own solid background, so the whole sidebar is pinned to the plain
+/// (non-vibrant) light or dark appearance, following the app's.
 final class SidebarRootView: NSView {
     var onAppearanceChange: (() -> Void)?
+    private var appObservation: NSKeyValueObservation?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        pinAppearance()
+        appObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.pinAppearance() }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    private func pinAppearance() {
+        let name: NSAppearance.Name = NSApp.effectiveAppearance.isDark ? .darkAqua : .aqua
+        if appearance?.name != name { appearance = NSAppearance(named: name) }
+    }
 
     override var isOpaque: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }

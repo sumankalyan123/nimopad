@@ -183,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         func dump(_ view: NSView, _ depth: Int) {
             let layer = view.layer.map { "layer(frame=\($0.frame) contents=\($0.contents != nil) sublayers=\($0.sublayers?.count ?? 0) super=\($0.superlayer === view.superview?.layer) hidden=\($0.isHidden) opacity=\($0.opacity))" } ?? "no-layer"
             out += String(repeating: "  ", count: depth) +
-                "\(type(of: view)) frame=\(view.frame) hidden=\(view.isHidden) alpha=\(view.alphaValue) wantsLayer=\(view.wantsLayer) \(layer)\n"
+                "\(type(of: view)) frame=\(view.frame) hidden=\(view.isHidden) alpha=\(view.alphaValue) wantsLayer=\(view.wantsLayer) appearance=\(view.effectiveAppearance.name.rawValue) vibrancy=\(view.allowsVibrancy)/\(view.effectiveAppearance.allowsVibrancy) \(layer)\n"
             for sub in view.layer?.sublayers ?? [] where !view.subviews.contains(where: { $0.layer === sub }) {
                 let bg = sub.backgroundColor.map { "\($0.components ?? [])" } ?? "nil"
                 out += String(repeating: "  ", count: depth + 1) +
