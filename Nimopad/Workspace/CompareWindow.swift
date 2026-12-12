@@ -445,6 +445,8 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { true }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { DiffRowView() }
+
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard let first = tableView.selectedRowIndexes.first else { return }
         if let index = result.hunks.firstIndex(where: { $0.contains(first) }) {
@@ -470,6 +472,18 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
     }
+}
+
+/// A selected row keeps its red/green/amber colours: just a soft accent frame and tint.
+final class DiffRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        let theme = Theme.current(for: effectiveAppearance)
+        theme.accent.withAlphaComponent(theme.isDark ? 0.16 : 0.10).setFill()
+        bounds.fill()
+        theme.accent.withAlphaComponent(0.7).setFill()
+        NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
+    }
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 }
 
 /// One cell of the comparison: tinted background, one line of text, no wrapping.

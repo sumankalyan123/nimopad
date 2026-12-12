@@ -113,7 +113,7 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
             right.trailingAnchor.constraint(equalTo: banner.trailingAnchor, constant: -10),
             right.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
             left.trailingAnchor.constraint(lessThanOrEqualTo: right.leadingAnchor, constant: -12),
-            findField.widthAnchor.constraint(equalToConstant: 200),
+            findField.widthAnchor.constraint(equalToConstant: 180),
             textView.topAnchor.constraint(equalTo: banner.bottomAnchor),
             textView.leadingAnchor.constraint(equalTo: leadingAnchor),
             textView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -173,10 +173,11 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         let size = ByteCountFormatter.string(fromByteCount: Int64(file.byteCount), countStyle: .file)
         let lines = file.lineCount.formatted()
         if file.isIndexed {
-            infoLabel.stringValue = "Large file · read-only · \(size) · \(lines) lines · \(file.encoding.label)"
+            infoLabel.stringValue = "Large file, read-only · \(size) · \(lines) lines"
         } else {
-            infoLabel.stringValue = "Large file · read-only · \(size) · counting lines… \(Int(file.indexProgress * 100))% (\(lines) so far)"
+            infoLabel.stringValue = "Large file, read-only · \(size) · counting lines \(Int(file.indexProgress * 100))%"
         }
+        infoLabel.toolTip = "Opened in large-file mode for speed: lines load as you scroll. \(file.encoding.label)."
     }
 
     // MARK: Scrolling

@@ -131,6 +131,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 window.setFrame(frame, display: true)
             }
         }
+        // Debug aids for checking the Phase 2 features on screen:
+        // -NimoFilter q (sidebar filter), -NimoFindInFiles q, -NimoCompare YES, -NimoCursors YES.
+        let defaults = UserDefaults.standard
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            let workspace = WorkspaceWindowController.shared
+            if let query = defaults.string(forKey: "NimoFilter") { workspace.sidebar.applyFilter(query) }
+            if let query = defaults.string(forKey: "NimoFindInFiles") {
+                workspace.showFindInFiles(nil)
+                workspace.content.findPanel.findField.stringValue = query
+                workspace.content.findPanel.startSearch()
+            }
+            if defaults.bool(forKey: "NimoCursors"), let text = workspace.activeDocument?.editor?.textView {
+                text.setSelectedRange(NSRange(location: 0, length: 0))
+                text.selectNextOccurrence(nil)
+                text.selectAllOccurrences(nil)
+            }
+            if defaults.bool(forKey: "NimoCompare") {
+                CompareWindowController.shared.compareActiveTab()
+            }
+        }
         // Debug aid: launch with `-NimoDumpViews YES` to write the on-screen window's view
         // tree to the app's temp folder (used to diagnose drawing problems).
         if UserDefaults.standard.bool(forKey: "NimoDumpViews") {
@@ -193,6 +213,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             outline.cacheDisplay(in: outline.visibleRect, to: rep)
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: FileManager.default.temporaryDirectory.appendingPathComponent("nimo-sidebar.png"))
+        }
+
+        // The Compare window, if open.
+        if CompareWindowController.shared.window?.isVisible == true,
+           let layer = CompareWindowController.shared.window?.contentView?.superview?.layer {
+            render(layer, scale: CompareWindowController.shared.window?.backingScaleFactor ?? 2, to: "nimo-compare.png")
         }
 
         // The command palette, if open.

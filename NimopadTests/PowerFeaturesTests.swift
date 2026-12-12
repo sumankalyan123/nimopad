@@ -332,7 +332,7 @@ final class PowerFeaturesTests: XCTestCase {
         let viewer = try XCTUnwrap(document.largeViewer)
         await viewer.waitUntilIndexed()
         XCTAssertEqual(viewer.file.lineCount, 5_000)
-        XCTAssertTrue(viewer.infoLabel.stringValue.contains("read-only"))
+        XCTAssertTrue(viewer.infoLabel.stringValue.contains("read-only"), viewer.infoLabel.stringValue)
         XCTAssertEqual(workspace.content.statusBar.selectionLabel.stringValue, "Read-only")
 
         viewer.goTo(line: 4_000)

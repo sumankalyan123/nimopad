@@ -346,7 +346,12 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         searchTask = Task { [weak self] in
             var summary = FileSearchSummary()
             let files: [URL] = await Task.detached(priority: .userInitiated) {
-                roots.isEmpty ? tabList : roots.flatMap { FolderScanner.files(in: $0, filter: filter) }
+                // Folder by folder, files in path order (like the sidebar), so results read top-down.
+                (roots.isEmpty ? tabList : roots.flatMap { root in
+                    FolderScanner.files(in: root, filter: filter).sorted {
+                        FolderScanner.relativePath(of: $0, in: root).localizedStandardCompare(FolderScanner.relativePath(of: $1, in: root)) == .orderedAscending
+                    }
+                })
             }.value
             var index = 0
             let batchSize = 150
