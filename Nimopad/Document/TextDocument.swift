@@ -20,6 +20,67 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     var lineEnding: LineEnding = .lf { didSet { notifyStateChange() } }
     var indentation: Indentation = Indentation(usesTabs: false, width: 4) { didSet { notifyStateChange() } }
 
+    // MARK: Forever tabs
+
+    /// Stable identity of this tab across launches.
+    var sessionID = UUID()
+    /// Title of a restored untitled tab ("Untitled 3"), kept instead of renumbering.
+    var restoredTitle: String? {
+        didSet { windowControllers.forEach { $0.synchronizeWindowTitleWithDocumentName() } }
+    }
+    private var cachedBookmark: (url: URL, data: Data)?
+
+    override var displayName: String! {
+        get { fileURL == nil ? (restoredTitle ?? super.displayName) : super.displayName }
+        set { super.displayName = newValue }
+    }
+
+    /// Security-scoped bookmark of the file, so the sandboxed app may reopen it next launch.
+    func sessionBookmark() -> Data? {
+        guard let url = fileURL else { return nil }
+        if let cached = cachedBookmark, cached.url == url { return cached.data }
+        guard let data = try? url.bookmarkData(options: [.withSecurityScope],
+                                               includingResourceValuesForKeys: nil, relativeTo: nil) else { return nil }
+        cachedBookmark = (url, data)
+        return data
+    }
+
+    /// Cursor/selection of the editor showing this document.
+    var editorSelection: NSRange {
+        (windowControllers.first as? EditorWindowController)?.textView.selectedRange() ?? NSRange(location: 0, length: 0)
+    }
+
+    /// Puts back unsaved text from the session and marks the tab as edited.
+    func restoreUnsavedText(_ text: String) {
+        textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: text)
+        if fileURL == nil, let detected = Indentation.detect(in: text) { indentation = detected }
+        updateChangeCount(.changeDone)
+    }
+
+    func restoreSelection(location: Int, length: Int) {
+        guard let textView = (windowControllers.first as? EditorWindowController)?.textView else { return }
+        let textLength = textStorage.length
+        let start = min(max(0, location), textLength)
+        textView.setSelectedRange(NSRange(location: start, length: min(max(0, length), textLength - start)))
+        textView.scrollRangeToVisible(textView.selectedRange())
+    }
+
+    override func close() {
+        SessionManager.shared.documentWillClose(self)
+        super.close()
+    }
+
+    override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+                       completionHandler: @escaping (Error?) -> Void) {
+        super.save(to: url, ofType: typeName, for: saveOperation) { error in
+            MainActor.assumeIsolated {
+                // Saved: the kept copy is no longer needed; a new path needs a new bookmark.
+                SessionManager.shared.stateDidChange()
+            }
+            completionHandler(error)
+        }
+    }
+
     override init() {
         super.init()
         textStorage.delegate = self
@@ -124,6 +185,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         MainActor.assumeIsolated {
             // `storage` is our own `textStorage`; use the property so Swift can verify thread safety.
             lineIndex.update(textStorage.mutableString, editedRange: editedRange, changeInLength: delta)
+            SessionManager.shared.textDidChange(in: self)
         }
     }
 
@@ -131,6 +193,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     private func notifyStateChange() {
         NotificationCenter.default.post(name: Self.stateDidChange, object: self)
+        SessionManager.shared.stateDidChange()
     }
 
     private static func error(_ description: String, _ suggestion: String) -> NSError {

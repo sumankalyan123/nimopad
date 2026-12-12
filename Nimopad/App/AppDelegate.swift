@@ -1,4 +1,5 @@
 import AppKit
+import NimoCore
 import SwiftUI
 
 /// The app's entry point. `main()` starts AppKit, installs our menus and runs the event loop.
@@ -8,10 +9,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// NSApplication holds its delegate weakly, so we keep a strong reference here.
     private static var instance: AppDelegate?
     private var aboutWindow: NSWindow?
+    /// True while the previous session is being brought back at launch.
+    private var restoringSession = false
+
+    /// The app is running as the host of the unit tests (they must not touch your real tabs).
+    static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     static func main() {
         EditorSettings.registerDefaults()
         let app = NSApplication.shared
+        _ = NimoDocumentController()   // the first one created becomes the shared controller
+        if isRunningTests {
+            SessionManager.shared = SessionManager(store: SessionStore(
+                directory: FileManager.default.temporaryDirectory.appendingPathComponent("test-host-session-\(UUID().uuidString)")))
+            SessionManager.shared.isEnabled = false
+        }
         let delegate = AppDelegate()
         instance = delegate
         app.delegate = delegate
@@ -19,13 +31,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.run()
     }
 
-    // Open an empty untitled tab on launch and when the Dock icon is clicked with no windows.
-    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        restoringSession = SessionManager.shared.isEnabled && SessionManager.shared.hasSavedTabs
+    }
+
+    // An empty untitled tab on launch (unless the last session's tabs are coming back)
+    // and when the Dock icon is clicked with no windows open.
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { !restoringSession }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        SessionManager.shared.prepareForTermination()   // keep every tab, saved or not
+        return .terminateNow
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if restoringSession {
+            Task { @MainActor in
+                let restored = await SessionManager.shared.restore()
+                restoringSession = false
+                if restored == 0 && NSDocumentController.shared.documents.isEmpty {
+                    NSDocumentController.shared.newDocument(nil)
+                }
+            }
+        }
         #if DEBUG
+        // Debug aid: `-NimoQuitAfter 3` quits through the normal ⌘Q path after 3 s (end-to-end checks).
+        let quitAfter = UserDefaults.standard.double(forKey: "NimoQuitAfter")
+        if quitAfter > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + quitAfter) { NSApp.terminate(nil) }
+        }
+        // Debug aid: `-NimoType "text"` types into the front tab after launch (for end-to-end checks).
+        if let text = UserDefaults.standard.string(forKey: "NimoType") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let controller = NSApp.windows.compactMap { $0.windowController as? EditorWindowController }.first
+                controller?.textView.insertText(text.replacingOccurrences(of: "\\n", with: "\n"),
+                                                replacementRange: controller?.textView.selectedRange() ?? NSRange(location: 0, length: 0))
+                // Close the undo group like the end of a real keystroke (marks the tab edited).
+                if let undo = (controller?.document as? NSDocument)?.undoManager, undo.groupingLevel > 0 { undo.endUndoGrouping() }
+            }
+        }
         // Debug aid: launch with `-NimoDumpViews YES` to write the on-screen window's view
         // tree to the app's temp folder (used to diagnose drawing problems).
         if UserDefaults.standard.bool(forKey: "NimoDumpViews") {
@@ -47,6 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     "  ·sublayer \(type(of: sub)) name=\(sub.name ?? "-") frame=\(sub.frame) contents=\(sub.contents != nil) bg=\(bg) opaque=\(sub.isOpaque) opacity=\(sub.opacity) hidden=\(sub.isHidden) z=\(sub.zPosition) delegate=\(sub.delegate.map { String(describing: type(of: $0)) } ?? "nil")\n"
             }
             view.subviews.forEach { dump($0, depth + 1) }
+        }
+        for case let document as TextDocument in NSDocumentController.shared.documents {
+            let text = document.textStorage.string.replacingOccurrences(of: "\n", with: "⏎")
+            out += "DOCUMENT title=\(document.displayName ?? "?") edited=\(document.isDocumentEdited) file=\(document.fileURL?.lastPathComponent ?? "-") selection=\(document.editorSelection.location) text=\(text.prefix(80))\n"
         }
         for window in NSApp.windows where window.isVisible {
             out += "WINDOW \(window.title) frame=\(window.frame)\n"
