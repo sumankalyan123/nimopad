@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Nimopad</title>
+    <link>https://sumankalyan123.github.io/nimopad-releases</link>
+    <description>Updates for Nimopad</description>
+    <language>en</language>
+    <item>
+      <title>Nimopad 0.1.0</title>
+      <pubDate>Sat, 12 Dec 2026 17:13:52 GMT</pubDate>
+      <sparkle:version>27</sparkle:version>
+      <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>First build for the website.</p>
+<h3>Editing</h3>
+<ul>
+<li>Forever tabs: every tab, saved or not, comes back after you quit or restart</li>
+<li>Syntax colours for 32 languages, Paper (light) and Ink (dark) themes</li>
+<li>Multiple cursors: ⌥-click, ⌘D (next match), ⇧⌘L (all matches), ⌥⌘↑/↓</li>
+<li>Markdown preview (⇧⌘M), command palette (⇧⌘P) and 28 offline text tools</li>
+</ul>
+<h3>Finding and comparing</h3>
+<ul>
+<li>Find in Files (⇧⌘F) with Replace All and Save All (⌥⌘S)</li>
+<li>Compare two tabs, a file, the clipboard or the saved version (⌥⌘C)</li>
+<li>Files over 50 MB open instantly in a read-only viewer</li>
+</ul>
+<h3>Window</h3>
+<ul>
+<li>Slim toolbar that wraps onto more rows in narrow windows</li>
+<li>Redesigned sidebar: filter files (⌥⌘O), New File / Rename / Move to Trash, drag to move, follows the tab you&#x27;re on</li>
+</ul>
+<h3>Updates</h3>
+<ul>
+<li>Help ▸ Check for Updates…, automatic checks in Settings ▸ Updates</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://sumankalyan123.github.io/nimopad-releases/downloads/Nimopad-0.1.0.dmg" type="application/octet-stream" sparkle:edSignature="LLeLI6KS97xw14C9hz9HbrVsq6ZQzh6HfPjkmLFlbq7J/04kPSovJF/gO3PubP0evxccxb+n7lWaPygqnUszDw==" length="3471904" />
+    </item>
+  </channel>
+</rss>
