@@ -27,13 +27,13 @@ final class WorkspaceContentViewController: NSViewController {
         welcome.translatesAutoresizingMaskIntoConstraints = false
         welcome.isHidden = true
         editorHost.addSubview(welcome)
-        toolStripHeight = toolStrip.heightAnchor.constraint(equalToConstant: ToolStripView.height)
+        // Visible: the strip's own height (one row, or more in a narrow window). Hidden: 0.
+        toolStripHeight = toolStrip.heightAnchor.constraint(equalToConstant: 0)
         tabBarHeight = tabBar.heightAnchor.constraint(equalToConstant: TabBarView.belowToolbarHeight)
         NSLayoutConstraint.activate([
             toolStrip.topAnchor.constraint(equalTo: root.topAnchor),
             toolStrip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             toolStrip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            toolStripHeight,
             tabBar.topAnchor.constraint(equalTo: toolStrip.bottomAnchor),
             tabBarHeight,
             tabBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -62,7 +62,7 @@ final class WorkspaceContentViewController: NSViewController {
     private func applyToolStripVisibility() {
         let visible = ToolStripConfig.isVisible
         toolStrip.isHidden = !visible
-        toolStripHeight.constant = visible ? ToolStripView.height : 0
+        toolStripHeight.isActive = !visible
         tabBarHeight.constant = visible ? TabBarView.belowToolbarHeight : TabBarView.height
         tabBar.needsLayout = true
     }

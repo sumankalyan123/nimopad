@@ -121,6 +121,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let undo = WorkspaceWindowController.shared.activeDocument?.undoManager, undo.groupingLevel > 0 { undo.endUndoGrouping() }
             }
         }
+        // Debug aid: `-NimoWindowWidth 700` resizes the window (e.g. to check toolbar wrapping).
+        let width = UserDefaults.standard.double(forKey: "NimoWindowWidth")
+        if width > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                guard let window = WorkspaceWindowController.shared.window else { return }
+                var frame = window.frame
+                frame.size.width = width
+                window.setFrame(frame, display: true)
+            }
+        }
         // Debug aid: launch with `-NimoDumpViews YES` to write the on-screen window's view
         // tree to the app's temp folder (used to diagnose drawing problems).
         if UserDefaults.standard.bool(forKey: "NimoDumpViews") {

@@ -36,7 +36,7 @@ struct StripTool {
             .init(id: "open", title: "Open", symbol: "folder", help: "Open a File or Folder (⌘O)", group: "file",
                   kind: .action(#selector(NSDocumentController.openDocument(_:))), isDefault: true),
             .init(id: "openFolder", title: "Open Folder", symbol: "folder.badge.plus", help: "Open Folder… (⇧⌘O)", group: "file",
-                  kind: .action(#selector(WorkspaceWindowController.openFolderPanel(_:))), isDefault: false),
+                  kind: .action(#selector(WorkspaceWindowController.openFolderPanel(_:))), isDefault: true),
             .init(id: "save", title: "Save", symbol: "square.and.arrow.down", help: "Save (⌘S)", group: "file",
                   kind: .action(#selector(NSDocument.save(_:))), isDefault: true),
             .init(id: "saveAs", title: "Save As", symbol: "square.and.arrow.down.on.square", help: "Save As… (⇧⌘S)", group: "file",
@@ -44,23 +44,23 @@ struct StripTool {
             .init(id: "closeTab", title: "Close Tab", symbol: "xmark.square", help: "Close Tab (⌘W)", group: "file",
                   kind: .action(#selector(WorkspaceWindowController.closeTab(_:))), isDefault: false),
             .init(id: "print", title: "Print", symbol: "printer", help: "Print… (⌘P)", group: "file",
-                  kind: .action(#selector(NSDocument.printDocument(_:))), isDefault: false),
+                  kind: .action(#selector(NSDocument.printDocument(_:))), isDefault: true),
 
             .init(id: "undo", title: "Undo", symbol: "arrow.uturn.backward", help: "Undo (⌘Z)", group: "edit",
-                  kind: .action(Selector(("undo:"))), isDefault: false),
+                  kind: .action(Selector(("undo:"))), isDefault: true),
             .init(id: "redo", title: "Redo", symbol: "arrow.uturn.forward", help: "Redo (⇧⌘Z)", group: "edit",
-                  kind: .action(Selector(("redo:"))), isDefault: false),
+                  kind: .action(Selector(("redo:"))), isDefault: true),
             .init(id: "cut", title: "Cut", symbol: "scissors", help: "Cut (⌘X)", group: "edit",
-                  kind: .action(#selector(NSText.cut(_:))), isDefault: false),
+                  kind: .action(#selector(NSText.cut(_:))), isDefault: true),
             .init(id: "copy", title: "Copy", symbol: "doc.on.doc", help: "Copy (⌘C)", group: "edit",
-                  kind: .action(#selector(NSText.copy(_:))), isDefault: false),
+                  kind: .action(#selector(NSText.copy(_:))), isDefault: true),
             .init(id: "paste", title: "Paste", symbol: "doc.on.clipboard", help: "Paste (⌘V)", group: "edit",
-                  kind: .action(#selector(NSText.paste(_:))), isDefault: false),
+                  kind: .action(#selector(NSText.paste(_:))), isDefault: true),
 
             .init(id: "find", title: "Find", symbol: "magnifyingglass", help: "Find and Replace (⌘F)", group: "find",
                   kind: .action(#selector(EditorViewController.showFindBar(_:))), isDefault: true),
             .init(id: "goToLine", title: "Go to Line", symbol: "arrow.right.to.line", help: "Go to Line… (⌘L)", group: "find",
-                  kind: .action(#selector(EditorViewController.goToLine(_:))), isDefault: false),
+                  kind: .action(#selector(EditorViewController.goToLine(_:))), isDefault: true),
 
             .init(id: "wordWrap", title: "Word Wrap", symbol: "return", help: "Word Wrap (⌥Z)", group: "view",
                   kind: .toggle(isOn: { EditorSettings.wrapLines }, isEnabled: { true }, run: { EditorSettings.wrapLines.toggle() }),
@@ -70,7 +70,7 @@ struct StripTool {
                   isDefault: true),
             .init(id: "lineNumbers", title: "Line Numbers", symbol: "list.number", help: "Line Numbers", group: "view",
                   kind: .toggle(isOn: { EditorSettings.showLineNumbers }, isEnabled: { true }, run: { EditorSettings.showLineNumbers.toggle() }),
-                  isDefault: false),
+                  isDefault: true),
             .init(id: "preview", title: "Markdown Preview", symbol: "eye", help: "Markdown Preview (⇧⌘M)", group: "view",
                   kind: .toggle(isOn: { workspace()?.activeDocument?.editor?.isShowingPreview == true },
                                 isEnabled: {
@@ -81,11 +81,11 @@ struct StripTool {
                   isDefault: true),
 
             .init(id: "shiftLeft", title: "Outdent", symbol: "decrease.indent", help: "Shift Left (⌘[)", group: "format",
-                  kind: .action(#selector(EditorTextView.shiftLeft(_:))), isDefault: false),
+                  kind: .action(#selector(EditorTextView.shiftLeft(_:))), isDefault: true),
             .init(id: "shiftRight", title: "Indent", symbol: "increase.indent", help: "Shift Right (⌘])", group: "format",
-                  kind: .action(#selector(EditorTextView.shiftRight(_:))), isDefault: false),
+                  kind: .action(#selector(EditorTextView.shiftRight(_:))), isDefault: true),
             .init(id: "language", title: "Language", symbol: "chevron.left.forwardslash.chevron.right", help: "Syntax Language", group: "format",
-                  kind: .language, isDefault: false),
+                  kind: .language, isDefault: true),
 
             .init(id: "smaller", title: "Smaller Text", symbol: "textformat.size.smaller", help: "Smaller Text (⌘−)", group: "size",
                   kind: .local({ EditorSettings.fontSize -= 1 }), isDefault: true),
@@ -93,16 +93,16 @@ struct StripTool {
                   kind: .local({ EditorSettings.fontSize += 1 }), isDefault: true),
 
             .init(id: "pinTab", title: "Pin Tab", symbol: "pin", help: "Pin or Unpin Tab (⌥⌘P)", group: "tools",
-                  kind: .action(#selector(WorkspaceWindowController.togglePinTab(_:))), isDefault: false),
+                  kind: .action(#selector(WorkspaceWindowController.togglePinTab(_:))), isDefault: true),
         ]
         let textTools: [(String, String)] = [
             ("json.format", "curlybraces"), ("lines.sort", "arrow.up.arrow.down"),
-            ("case.upper", "textformat.abc"), ("case.lower", "textformat.abc.dottedunderline"),
+            ("case.upper", "characters.uppercase"), ("case.lower", "characters.lowercase"),
         ]
         for (id, symbol) in textTools {
             guard let tool = TextTool.with(id: id) else { continue }
             tools.append(.init(id: "tool." + id, title: tool.name, symbol: symbol, help: tool.name, group: "tools",
-                               kind: .textTool(id), isDefault: false))
+                               kind: .textTool(id), isDefault: true))
         }
         tools.append(.init(id: "palette", title: "Command Palette", symbol: "command", help: "Command Palette (⇧⌘P)", group: "end",
                            kind: .action(#selector(WorkspaceWindowController.showCommandPalette(_:))), isDefault: true))
@@ -187,32 +187,36 @@ final class ToolStripMenu: NSObject, NSMenuDelegate {
 }
 
 /// The slim tool strip above the tabs: flat icons, no bubbles, same colour as the tab row.
-/// It sits in the title bar row (next to the traffic lights when the sidebar is hidden).
+/// The first row sits in the title bar row (in line with the traffic lights). When the
+/// window is too narrow for every button, whole groups move down to a second (third…) row
+/// and the strip grows taller — the tabs simply move down with it.
 @MainActor
 final class ToolStripView: NSView {
+    static let buttonSize: CGFloat = 26
+    static let dividerWidth: CGFloat = 9
+    static let spacing: CGFloat = 2
+    static let rowPitch: CGFloat = 32
+    private static let margin: CGFloat = 10
+    private static let gapBeforeTrailing: CGFloat = 8
+    private static let bottomPadding: CGFloat = 22
+    /// Height of a one-row strip (first row centred in a 32-point title bar).
     static let height: CGFloat = 38
-    private let leading = NSStackView()
-    private let trailing = NSStackView()
+
     private(set) var buttons: [String: StripButton] = [:]
-    private lazy var leadingInset = leading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10)
-    private lazy var rowCenter = leading.centerYAnchor.constraint(equalTo: topAnchor, constant: Self.height / 2)
+    /// Left-side buttons in their groups, in order; `dividers[i]` sits before `groups[i + 1]`.
+    private var groups: [[StripButton]] = []
+    private var dividers: [StripDivider] = []
+    /// Buttons kept at the right end of the first row (the command palette).
+    private var trailingButtons: [StripButton] = []
+    /// Button ids on each row, as last laid out.
+    private(set) var rows: [[String]] = [[]]
+    private var firstRowCenter: CGFloat = 16
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         clipsToBounds = true
-        for stack in [leading, trailing] {
-            stack.orientation = .horizontal
-            stack.spacing = 2
-            stack.alignment = .centerY
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(stack)
-        }
-        NSLayoutConstraint.activate([
-            leadingInset, rowCenter,
-            trailing.centerYAnchor.constraint(equalTo: leading.centerYAnchor),
-            trailing.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            leading.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -8),
-        ])
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .vertical)
         NotificationCenter.default.addObserver(self, selector: #selector(rebuild), name: ToolStripConfig.didChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshFromNotification), name: EditorSettings.didChange, object: nil)
         setAccessibilityRole(.toolbar)
@@ -222,9 +226,14 @@ final class ToolStripView: NSView {
 
     required init?(coder: NSCoder) { fatalError("Not used") }
 
+    override var isFlipped: Bool { true }
+
     @objc func rebuild() {
-        for view in leading.arrangedSubviews + trailing.arrangedSubviews { view.removeFromSuperview() }
+        subviews.forEach { $0.removeFromSuperview() }
         buttons = [:]
+        groups = []
+        dividers = []
+        trailingButtons = []
         var lastGroup: String?
         for id in ToolStripConfig.itemIDs {
             guard let tool = StripTool.with(id: id) else { continue }
@@ -232,18 +241,132 @@ final class ToolStripView: NSView {
             button.target = self
             button.action = #selector(buttonClicked(_:))
             buttons[id] = button
+            addSubview(button)
             if tool.group == "end" {
-                trailing.addArrangedSubview(button)
-                continue
+                trailingButtons.append(button)
+            } else if tool.group == lastGroup {
+                groups[groups.count - 1].append(button)
+            } else {
+                if lastGroup != nil {
+                    let divider = StripDivider(frame: NSRect(x: 0, y: 0, width: Self.dividerWidth, height: 16))
+                    dividers.append(divider)
+                    addSubview(divider)
+                }
+                groups.append([button])
+                lastGroup = tool.group
             }
-            if let lastGroup, lastGroup != tool.group { leading.addArrangedSubview(Self.divider()) }
-            lastGroup = tool.group
-            leading.addArrangedSubview(button)
         }
         refresh()
+        needsLayout = true
+        invalidateIntrinsicContentSize()
     }
 
-    @objc private func buttonClicked(_ sender: StripButton) {
+    // MARK: Rows
+
+    private struct Slot {
+        let view: NSView
+        let row: Int
+        let x: CGFloat
+    }
+
+    /// Where every button and divider goes for a strip `width` wide whose first row starts
+    /// at `startX`. Groups stay together; a group only splits if it's wider than a row.
+    private func arrange(width: CGFloat, startX: CGFloat) -> (slots: [Slot], rowCount: Int) {
+        let size = Self.buttonSize, gap = Self.spacing
+        let trailingWidth = trailingButtons.isEmpty ? 0
+            : CGFloat(trailingButtons.count) * (size + gap) - gap + Self.gapBeforeTrailing
+        func limit(_ row: Int) -> CGFloat { width - Self.margin - (row == 0 ? trailingWidth : 0) }
+        let separator = gap + Self.dividerWidth + gap
+
+        var slots: [Slot] = []
+        var row = 0
+        var x = startX
+        var rowIsEmpty = true
+        for (index, group) in groups.enumerated() {
+            let groupWidth = CGFloat(group.count) * (size + gap) - gap
+            let lead = rowIsEmpty ? 0 : separator
+            if !rowIsEmpty && x + lead + groupWidth > limit(row) {
+                row += 1; x = startX; rowIsEmpty = true
+            }
+            if !rowIsEmpty, index > 0 {
+                slots.append(Slot(view: dividers[index - 1], row: row, x: x + gap))
+                x += separator
+            }
+            for button in group {
+                if !rowIsEmpty && x + (slots.last?.view is StripDivider ? 0 : gap) + size > limit(row) {
+                    row += 1; x = startX; rowIsEmpty = true        // group wider than a whole row
+                }
+                if !rowIsEmpty && !(slots.last?.view is StripDivider) { x += gap }
+                slots.append(Slot(view: button, row: row, x: x))
+                x += size
+                rowIsEmpty = false
+            }
+        }
+        return (slots, row + 1)
+    }
+
+    /// Button ids per row for a strip `width` wide (first row starting at the left margin).
+    func rows(forWidth width: CGFloat) -> [[String]] {
+        let result = arrange(width: width, startX: Self.margin)
+        var rows = Array(repeating: [String](), count: result.rowCount)
+        for slot in result.slots { if let button = slot.view as? StripButton { rows[slot.row].append(button.tool.id) } }
+        return rows
+    }
+
+    static func height(rows: Int, firstRowCenter: CGFloat = 16) -> CGFloat {
+        firstRowCenter + CGFloat(max(rows, 1) - 1) * rowPitch + bottomPadding
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: Self.height(rows: rows.count, firstRowCenter: firstRowCenter))
+    }
+
+    override func layout() {
+        super.layout()
+        // First row: centred on the traffic lights (the middle of the title bar), and clear
+        // of them when the strip reaches the window's left edge (sidebar hidden).
+        var startX = Self.margin
+        if let window, let zoom = window.standardWindowButton(.zoomButton) {
+            let titleBarHeight = window.frame.height - window.contentLayoutRect.maxY
+            if titleBarHeight > 0 { firstRowCenter = (titleBarHeight / 2).rounded() }
+            let lights = zoom.convert(zoom.bounds, to: self)
+            if lights.maxX > 0 { startX = lights.maxX + 12 }
+        }
+        let result = arrange(width: bounds.width, startX: startX)
+        let size = Self.buttonSize
+        var placed = Set<ObjectIdentifier>()
+        var newRows = Array(repeating: [String](), count: result.rowCount)
+        for slot in result.slots {
+            let center = firstRowCenter + CGFloat(slot.row) * Self.rowPitch
+            let height = slot.view is StripDivider ? 16 : size
+            slot.view.frame = NSRect(x: slot.x, y: (center - height / 2).rounded(), width: slot.view is StripDivider ? Self.dividerWidth : size, height: height)
+            slot.view.isHidden = false
+            placed.insert(ObjectIdentifier(slot.view))
+            if let button = slot.view as? StripButton { newRows[slot.row].append(button.tool.id) }
+        }
+        for divider in dividers where !placed.contains(ObjectIdentifier(divider)) { divider.isHidden = true }
+        var x = bounds.width - Self.margin
+        for button in trailingButtons.reversed() {
+            x -= size
+            button.frame = NSRect(x: x, y: (firstRowCenter - size / 2).rounded(), width: size, height: size)
+            x -= Self.spacing
+        }
+        if newRows != rows {
+            let heightChanged = newRows.count != rows.count
+            rows = newRows
+            // A size change made during a layout pass is only picked up by the next one.
+            if heightChanged { DispatchQueue.main.async { [self] in invalidateIntrinsicContentSize() } }
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsLayout = true
+    }
+
+    // MARK: Actions
+
+    @objc func buttonClicked(_ sender: StripButton) {
         switch sender.tool.kind {
         case .action(let action):
             NSApp.sendAction(action, to: nil, from: sender)
@@ -282,29 +405,6 @@ final class ToolStripView: NSView {
         }
     }
 
-    override func layout() {
-        super.layout()
-        // In the title bar row: line the icons up with the traffic lights (they sit in the
-        // middle of the title bar), and keep clear of them when the strip reaches the
-        // window's left edge (sidebar hidden).
-        guard let window, let zoom = window.standardWindowButton(.zoomButton) else { return }
-        let titleBarHeight = window.frame.height - window.contentLayoutRect.maxY
-        let center = titleBarHeight > 0 ? (titleBarHeight / 2).rounded() : Self.height / 2
-        let lights = zoom.convert(zoom.bounds, to: self)
-        let inset = lights.maxX > 0 ? lights.maxX + 12 : 10
-        guard abs(rowCenter.constant - center) > 0.5 || abs(leadingInset.constant - inset) > 0.5 else { return }
-        // Constraint changes made during a layout pass are only picked up by the next one.
-        DispatchQueue.main.async { [self] in
-            rowCenter.constant = center
-            leadingInset.constant = inset
-        }
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        needsLayout = true
-    }
-
     override var mouseDownCanMoveWindow: Bool { true }
 
     override func mouseUp(with event: NSEvent) {
@@ -322,16 +422,6 @@ final class ToolStripView: NSView {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
         buttons.values.forEach { $0.updateLook() }
-    }
-
-    private static func divider() -> NSView {
-        let line = StripDivider()
-        line.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            line.widthAnchor.constraint(equalToConstant: 9),
-            line.heightAnchor.constraint(equalToConstant: 16),
-        ])
-        return line
     }
 }
 
@@ -361,11 +451,7 @@ final class StripButton: NSButton {
             .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
         toolTip = tool.help
         setAccessibilityLabel(tool.title)
-        translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 28),
-            heightAnchor.constraint(equalToConstant: 26),
-        ])
+        frame = NSRect(x: 0, y: 0, width: ToolStripView.buttonSize, height: ToolStripView.buttonSize)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
                                        owner: self, userInfo: nil))
         updateLook()

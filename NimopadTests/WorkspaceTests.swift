@@ -267,7 +267,11 @@ final class WelcomeAndToolbarTests: XCTestCase {
 
     func testDefaultToolbarHasTheAgreedButtons() {
         XCTAssertEqual(ToolStripConfig.itemIDs,
-                       ["sidebar", "newTab", "open", "save", "find", "wordWrap", "invisibles", "preview", "smaller", "bigger", "palette"])
+                       ["sidebar", "newTab", "open", "openFolder", "save", "print",
+                        "undo", "redo", "cut", "copy", "paste", "find", "goToLine",
+                        "wordWrap", "invisibles", "lineNumbers", "preview", "shiftLeft", "shiftRight", "language",
+                        "smaller", "bigger", "pinTab", "tool.json.format", "tool.lines.sort", "tool.case.upper", "tool.case.lower",
+                        "palette"])
         XCTAssertEqual(Set(strip.buttons.keys), Set(ToolStripConfig.itemIDs))
         for (id, button) in strip.buttons {
             XCTAssertNotNil(button.image, "\(id) has no icon (bad SF Symbol name?)")
@@ -292,8 +296,50 @@ final class WelcomeAndToolbarTests: XCTestCase {
         let menu = ToolStripMenu.shared.makeMenu()
         let save = menu.items.first { $0.title == "Save" }
         XCTAssertEqual(save?.state, .on)
-        XCTAssertEqual(menu.items.first { $0.title == "Undo" }?.state, .off)
+        XCTAssertEqual(menu.items.first { $0.title == "Save As" }?.state, .off)
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.count, StripTool.all.count + 2)
+    }
+
+    func testNarrowWindowWrapsWholeGroupsOntoMoreRows() {
+        XCTAssertEqual(strip.rows(forWidth: 2000).count, 1, "everything fits on one row in a wide window")
+        let rows = strip.rows(forWidth: 420)
+        XCTAssertGreaterThan(rows.count, 1)
+        XCTAssertEqual(rows.flatMap { $0 }, ToolStripConfig.itemIDs.filter { $0 != "palette" },
+                       "every button is still there, in order — nothing hidden")
+        for (index, row) in rows.enumerated() {
+            let width = CGFloat(row.count) * (ToolStripView.buttonSize + ToolStripView.spacing)
+            XCTAssertLessThanOrEqual(width, 420, "row \(index) is too wide")
+        }
+        // Groups (e.g. undo…paste) are never split between rows when they fit on one.
+        let groupOf = Dictionary(uniqueKeysWithValues: StripTool.all.map { ($0.id, $0.group) })
+        let rowOf = Dictionary(uniqueKeysWithValues: rows.enumerated().flatMap { index, row in row.map { ($0, index) } })
+        for group in Set(groupOf.values) where group != "end" {
+            let rowsUsed = Set(ToolStripConfig.itemIDs.filter { groupOf[$0] == group }.compactMap { rowOf[$0] })
+            XCTAssertLessThanOrEqual(rowsUsed.count, 1, "group \(group) split across rows")
+        }
+        XCTAssertGreaterThan(ToolStripView.height(rows: 2), ToolStripView.height(rows: 1))
+        XCTAssertEqual(ToolStripView.height(rows: 1), ToolStripView.height)
+    }
+
+    func testStripGetsTallerWhenItWraps() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
+        let strip = ToolStripView()
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        window.contentView?.addSubview(strip)
+        NSLayoutConstraint.activate([
+            strip.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor),
+            strip.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor),
+            strip.topAnchor.constraint(equalTo: window.contentView!.topAnchor),
+        ])
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(strip.rows.count, 1)
+        let expectation = expectation(description: "height updates")
+        DispatchQueue.main.async {
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(strip.frame.height, ToolStripView.height)
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 2)
     }
 
     func testWordWrapButtonFollowsTheSetting() throws {
@@ -331,7 +377,7 @@ final class WelcomeAndToolbarTests: XCTestCase {
         defer { ToolStripConfig.reset() }
         let document = newTab()
         document.editor?.textView.string = "hello"
-        ToolStripConfig.toggle("tool.case.upper")
+        if !ToolStripConfig.itemIDs.contains("tool.case.upper") { ToolStripConfig.toggle("tool.case.upper") }
         try XCTUnwrap(strip.buttons["tool.case.upper"]).performClick(nil)
         XCTAssertEqual(document.editor?.textView.string, "HELLO")
     }
