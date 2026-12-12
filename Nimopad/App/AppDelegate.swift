@@ -75,6 +75,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         #if DEBUG
+        // Debug aid: `-NimoPreview YES` shows the Markdown preview of the front tab.
+        if UserDefaults.standard.bool(forKey: "NimoPreview") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                let workspace = WorkspaceWindowController.shared
+                if let markdown = workspace.tabs.first(where: { $0.language.family == .markdown }) {
+                    workspace.activate(markdown)
+                    markdown.editor?.setPreviewVisible(true)
+                }
+            }
+        }
         // Debug aid: `-NimoQuitAfter 3` quits through the normal ⌘Q path after 3 s (end-to-end checks).
         let quitAfter = UserDefaults.standard.double(forKey: "NimoQuitAfter")
         if quitAfter > 0 {

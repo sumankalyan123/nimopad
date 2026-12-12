@@ -10,7 +10,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     private let layoutManager = EditorLayoutManager()
     private let scrollView = NSScrollView()
     private let gutter: LineNumberGutter
+    let preview = MarkdownPreviewView()
     private weak var textDocument: TextDocument?
+    /// The Markdown preview is visible beside the text.
+    private(set) var isShowingPreview = false
     /// The status bar to keep up to date (set by the workspace for the active editor only).
     weak var statusBar: StatusBarView? { didSet { if statusBar != nil { configureStatusMenus(); updateStatus() } } }
     var textDocumentForTesting: TextDocument? { textDocument }
@@ -39,13 +42,19 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     override func loadView() {
         let container = AppearanceObservingView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         container.onAppearanceChange = { [weak self] in self?.applyTheme() }
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(scrollView)
+        // Editor on the left, optional Markdown preview on the right (hidden views take no space).
+        let panes = NSStackView(views: [scrollView, preview])
+        panes.orientation = .horizontal
+        panes.distribution = .fillEqually
+        panes.spacing = 0
+        panes.translatesAutoresizingMaskIntoConstraints = false
+        preview.isHidden = true
+        container.addSubview(panes)
         NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: container.topAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            panes.topAnchor.constraint(equalTo: container.topAnchor),
+            panes.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            panes.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            panes.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
@@ -127,6 +136,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         layoutManager.invisiblesColor = theme.invisibles
         gutter.theme = theme
         highlighter.theme = theme
+        preview.apply(theme: theme)
+        if isShowingPreview { preview.render(textView.string) }
     }
 
     private func applyWrap(_ wrap: Bool) {
@@ -153,10 +164,33 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     @objc private func scrollDidChange() {
         gutter.needsDisplay = true
         highlighter.setNeedsHighlight()
+        if isShowingPreview {
+            let height = textView.frame.height - scrollView.contentSize.height
+            if height > 0 { preview.scrollFraction = scrollView.contentView.bounds.origin.y / height }
+        }
+    }
+
+    /// View ▸ Markdown Preview (⇧⌘M)
+    @objc func toggleMarkdownPreview(_ sender: Any?) {
+        setPreviewVisible(!isShowingPreview)
+    }
+
+    func setPreviewVisible(_ visible: Bool) {
+        isShowingPreview = visible
+        preview.isHidden = !visible
+        if visible {
+            preview.apply(theme: theme)
+            preview.render(textView.string)
+        }
+        if EditorSettings.wrapLines { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.applyWrap(true) } } }
     }
 
     @objc private func documentStateDidChange() {
-        if let document = textDocument, highlighter.language != document.language { highlighter.language = document.language }
+        if let document = textDocument, highlighter.language != document.language {
+            highlighter.language = document.language
+            // The preview only makes sense for Markdown.
+            if isShowingPreview && document.language.family != .markdown { setPreviewVisible(false) }
+        }
         updateStatus()
     }
 
@@ -166,6 +200,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     }
 
     func textDidChange(_ notification: Notification) {
+        if isShowingPreview { preview.setNeedsRender { [weak self] in self?.textView.string ?? "" } }
         gutter.updateThickness()
         gutter.needsDisplay = true
         updateStatus()
@@ -350,6 +385,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         case #selector(setLanguage(_:)):
             if item.tag < 0 { item.state = document.languageIsManual ? .off : .on }
             else { item.state = document.languageIsManual && Language.all[item.tag] == document.language ? .on : .off }
+        case #selector(toggleMarkdownPreview(_:)):
+            item.state = isShowingPreview ? .on : .off
+            return document.language.family == .markdown || isShowingPreview
         case #selector(toggleWordWrap(_:)):
             item.state = EditorSettings.wrapLines ? .on : .off
         case #selector(toggleInvisibles(_:)):

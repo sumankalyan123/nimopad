@@ -121,6 +121,8 @@ enum MainMenu {
         tabsItem.submenu = tabs
         menu.addItem(tabsItem)
         menu.addItem(.separator())
+        menu.addItem(item("Markdown Preview", #selector(EditorViewController.toggleMarkdownPreview(_:)), "m", [.command, .shift]))
+        menu.addItem(.separator())
         menu.addItem(item("Word Wrap", #selector(EditorViewController.toggleWordWrap(_:)), "z", [.option]))
         menu.addItem(item("Show Invisibles", #selector(EditorViewController.toggleInvisibles(_:)), "i", [.command, .option]))
         menu.addItem(item("Line Numbers", #selector(EditorViewController.toggleLineNumbers(_:))))
