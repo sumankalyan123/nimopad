@@ -23,4 +23,19 @@ public enum FuzzyMatch {
         if candidate.lowercased().hasPrefix(query.lowercased()) { score += 20 }
         return score
     }
+
+    /// Character offsets in `candidate` that `query` matched (for highlighting), or nil.
+    /// Uses the same left-to-right rule as `score`.
+    public static func matchedOffsets(_ query: String, _ candidate: String) -> [Int]? {
+        let q = Array(query.lowercased().filter { !$0.isWhitespace })
+        guard !q.isEmpty else { return [] }
+        var offsets: [Int] = []
+        var qi = 0
+        // Walk the original characters so offsets line up with what is drawn.
+        for (ci, char) in candidate.enumerated() where qi < q.count && char.lowercased() == String(q[qi]) {
+            offsets.append(ci)
+            qi += 1
+        }
+        return qi == q.count ? offsets : nil
+    }
 }

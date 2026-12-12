@@ -9,6 +9,10 @@ final class WorkspaceContentViewController: NSViewController {
     let findPanel = FindInFilesPanel()
     private let findPanelHandle = PanelResizeHandle()
     private var findPanelHeight: NSLayoutConstraint!
+    /// The editor ends at the panel while it shows, at the status bar while it's hidden.
+    /// (Squeezing the hidden panel to 0 pt broke its own constraints — 14 Xcode warnings.)
+    private var editorAbovePanel: NSLayoutConstraint!
+    private var editorAboveStatusBar: NSLayoutConstraint!
     var isShowingFindPanel: Bool { !findPanel.isHidden }
     let tabBar = TabBarView()
     let statusBar = StatusBarView()
@@ -46,7 +50,6 @@ final class WorkspaceContentViewController: NSViewController {
             editorHost.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
             editorHost.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             editorHost.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            editorHost.bottomAnchor.constraint(equalTo: findPanel.topAnchor),
             findPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             findPanel.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             findPanel.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
@@ -63,8 +66,11 @@ final class WorkspaceContentViewController: NSViewController {
             welcome.leadingAnchor.constraint(equalTo: editorHost.leadingAnchor),
             welcome.trailingAnchor.constraint(equalTo: editorHost.trailingAnchor),
         ])
-        findPanelHeight = findPanel.heightAnchor.constraint(equalToConstant: 0)
+        findPanelHeight = findPanel.heightAnchor.constraint(equalToConstant: 260)
         findPanelHeight.isActive = true
+        editorAbovePanel = editorHost.bottomAnchor.constraint(equalTo: findPanel.topAnchor)
+        editorAboveStatusBar = editorHost.bottomAnchor.constraint(equalTo: statusBar.topAnchor)
+        editorAboveStatusBar.isActive = true
         findPanel.isHidden = true
         findPanelHandle.isHidden = true
         findPanelHandle.onDrag = { [weak self] delta in
@@ -82,13 +88,31 @@ final class WorkspaceContentViewController: NSViewController {
 
     @objc private func toolStripConfigDidChange() { applyToolStripVisibility() }
 
+    /// Where the tab bar is (bottom edge measured from the window top, its height, and
+    /// whether it's up in the title bar), so the sidebar can line its filter box up with it.
+    var onTabBarLayout: ((CGFloat, CGFloat, Bool) -> Void)?
+    private var lastTabBarLayout: (CGFloat, CGFloat, Bool)?
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard let window = view.window, let contentHeight = window.contentView?.bounds.height else { return }
+        let frame = tabBar.convert(tabBar.bounds, to: nil)
+        let layout = (contentHeight - frame.minY, frame.height, tabsInTitleBar)
+        if let last = lastTabBarLayout, abs(last.0 - layout.0) < 0.5, abs(last.1 - layout.1) < 0.5, last.2 == layout.2 { return }
+        lastTabBarLayout = layout
+        onTabBarLayout?(layout.0, layout.1, layout.2)
+    }
+
     /// Shows or hides the Find in Files panel (its height is remembered).
     func setFindPanelVisible(_ visible: Bool) {
         _ = view
         findPanel.isHidden = !visible
         findPanelHandle.isHidden = !visible
         let saved = UserDefaults.standard.double(forKey: "findPanelHeight")
-        findPanelHeight.constant = visible ? (saved >= 120 ? saved : 260) : 0
+        if visible { findPanelHeight.constant = saved >= 120 ? saved : 260 }
+        // Deactivate first so the two never fight.
+        (visible ? editorAboveStatusBar : editorAbovePanel).isActive = false
+        (visible ? editorAbovePanel : editorAboveStatusBar).isActive = true
     }
 
     private func applyToolStripVisibility() {

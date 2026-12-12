@@ -147,6 +147,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 text.selectNextOccurrence(nil)
                 text.selectAllOccurrences(nil)
             }
+            // -NimoRename README.md: start renaming that file in the sidebar.
+            if let name = defaults.string(forKey: "NimoRename"), let root = workspace.folders.first?.root,
+               let node = root.child(named: name) {
+                workspace.sidebar.beginRename(node)
+            }
             if defaults.bool(forKey: "NimoCompare") {
                 CompareWindowController.shared.compareActiveTab()
             }
@@ -236,6 +241,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
                 context.scaleBy(x: scale, y: scale)
                 layer.render(in: context)
+                // The sidebar sits in a window-server blended layer that render(in:) skips:
+                // draw it on top from its own view.
+                let sidebar = WorkspaceWindowController.shared.sidebar.view
+                if sidebar.window != nil, !sidebar.isHiddenOrHasHiddenAncestor,
+                   let rep = sidebar.bitmapImageRepForCachingDisplay(in: sidebar.bounds) {
+                    sidebar.cacheDisplay(in: sidebar.bounds, to: rep)
+                    if let cgImage = rep.cgImage {
+                        let frame = sidebar.convert(sidebar.bounds, to: nil)
+                        context.draw(cgImage, in: frame)
+                    }
+                }
                 if let image = context.makeImage() {
                     let rep = NSBitmapImageRep(cgImage: image)
                     try? rep.representation(using: .png, properties: [:])?

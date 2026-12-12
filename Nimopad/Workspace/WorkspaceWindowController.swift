@@ -43,6 +43,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         super.init(window: window)
         window.delegate = self
 
+        // Our own split view, so the line between sidebar and editor is the theme's.
+        splitViewController.splitView = WorkspaceSplitView()
         sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
         sidebarItem.minimumThickness = 170
         sidebarItem.maximumThickness = 460
@@ -63,6 +65,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         sidebar.workspace = self
         content.tabBar.workspace = self
         content.findPanel.workspace = self
+        content.onTabBarLayout = { [weak self] bottom, height, inTitleBar in
+            self?.sidebar.alignWithTabBar(bottom: bottom, height: height, inTitleBar: inTitleBar)
+        }
 
         Self.sharedIfCreated = self
     }
@@ -391,6 +396,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         panel.focus(prefill: selected)
     }
 
+    /// Sidebar ▸ Find in Folder…: Find in Files, searching just that folder.
+    func findInFolder(_ url: URL) {
+        showFindInFiles(nil)
+        content.findPanel.searchIn(folder: url)
+    }
+
     func hideFindInFiles() {
         content.setFindPanelVisible(false)
         if let editor = activeDocument?.editor { window?.makeFirstResponder(editor.focusView) }
@@ -495,5 +506,23 @@ final class WorkspaceFolder {
 
     func stopAccessing() {
         if accessing { url.stopAccessingSecurityScopedResource(); accessing = false }
+    }
+}
+
+/// The split view between sidebar and editor, with a divider in the theme's line colour.
+final class WorkspaceSplitView: NSSplitView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isVertical = true
+        dividerStyle = .thin
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override var dividerColor: NSColor { Theme.current(for: effectiveAppearance).separator }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }

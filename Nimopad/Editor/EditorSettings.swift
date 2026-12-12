@@ -21,6 +21,8 @@ enum EditorSettings {
         static let fontName = "fontName"
         static let restoreSession = "restoreSession"
         static let largeFileMB = "largeFileThresholdMB"
+        static let sidebarShowsOpenTabs = "sidebarShowsOpenTabs"
+        static let sidebarFollowsActiveFile = "sidebarFollowsActiveFile"
     }
 
     static func registerDefaults() {
@@ -38,6 +40,8 @@ enum EditorSettings {
             Key.fontName: "",
             Key.restoreSession: true,
             Key.largeFileMB: 50,
+            Key.sidebarShowsOpenTabs: true,
+            Key.sidebarFollowsActiveFile: true,
         ])
     }
 
@@ -88,6 +92,17 @@ enum EditorSettings {
     /// Tests use a tiny limit without touching your settings.
     static var largeFileThresholdOverride: Int?
     static var largeFileThreshold: Int { largeFileThresholdOverride ?? largeFileThresholdMB * 1024 * 1024 }
+
+    /// The sidebar lists the open tabs above the folders (Settings ▸ Sidebar).
+    static var sidebarShowsOpenTabs: Bool {
+        get { UserDefaults.standard.bool(forKey: Key.sidebarShowsOpenTabs) }
+        set { set(newValue, Key.sidebarShowsOpenTabs) }
+    }
+    /// Switching tabs expands the folder tree to the file and highlights it.
+    static var sidebarFollowsActiveFile: Bool {
+        get { UserDefaults.standard.bool(forKey: Key.sidebarFollowsActiveFile) }
+        set { set(newValue, Key.sidebarFollowsActiveFile) }
+    }
 
     static var themeChoice: ThemeChoice {
         get { ThemeChoice(rawValue: UserDefaults.standard.string(forKey: Key.theme) ?? "") ?? .automatic }
