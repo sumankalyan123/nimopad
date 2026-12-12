@@ -1,0 +1,77 @@
+# XcodeGen project description.
+# Run `xcodegen` in this folder to (re)create Nimopad.xcodeproj — never edit the .xcodeproj by hand.
+name: Nimopad
+options:
+  bundleIdPrefix: app.nimopad
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # "Sign to Run Locally" for now. We switch to your Apple team before TestFlight / App Store.
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+
+packages:
+  NimoCore:
+    path: Packages/NimoCore
+
+targets:
+  Nimopad:
+    type: application
+    platform: macOS
+    sources:
+      - path: Nimopad
+    dependencies:
+      - package: NimoCore
+    entitlements:
+      path: Nimopad/Resources/Nimopad.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.bookmarks.app-scope: true
+    info:
+      path: Nimopad/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Nimopad
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSPrincipalClass: NSApplication
+        NSHumanReadableCopyright: "© 2026 Nimopad"
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Plain Text
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            NSDocumentClass: $(PRODUCT_MODULE_NAME).TextDocument
+            LSItemContentTypes:
+              - public.plain-text
+              - public.text
+              - public.source-code
+              - public.json
+              - public.xml
+              - public.log
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.nimopad.Nimopad
+        PRODUCT_NAME: Nimopad
+        GENERATE_INFOPLIST_FILE: NO
+
+schemes:
+  Nimopad:
+    build:
+      targets:
+        Nimopad: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - package: NimoCore/NimoCoreTests
