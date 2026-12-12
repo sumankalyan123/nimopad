@@ -17,6 +17,8 @@ struct SettingsView: View {
     @State private var indentUsesTabs = EditorSettings.defaultIndentation.usesTabs
     @State private var indentWidth = EditorSettings.defaultIndentation.width
     @State private var largeFileMB = EditorSettings.largeFileThresholdMB
+    @State private var sidebarShowsOpenTabs = EditorSettings.sidebarShowsOpenTabs
+    @State private var sidebarFollowsActiveFile = EditorSettings.sidebarFollowsActiveFile
     private let fonts = EditorSettings.monospacedFontFamilies
 
     var body: some View {
@@ -88,6 +90,18 @@ struct SettingsView: View {
                 Text("Large files")
             } footer: {
                 Text("Big files open instantly in a fast read-only viewer with Find and Go to Line. Click “Open as Text” there to edit one anyway.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Show open tabs above the folders", isOn: $sidebarShowsOpenTabs)
+                    .onChange(of: sidebarShowsOpenTabs) { _, value in EditorSettings.sidebarShowsOpenTabs = value }
+                Toggle("Highlight the current file in the folder tree", isOn: $sidebarFollowsActiveFile)
+                    .onChange(of: sidebarFollowsActiveFile) { _, value in EditorSettings.sidebarFollowsActiveFile = value }
+            } header: {
+                Text("Sidebar")
+            } footer: {
+                Text("When switching tabs, the folder tree opens to the file you're looking at.")
                     .foregroundStyle(.secondary)
             }
 

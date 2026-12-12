@@ -252,6 +252,14 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         }
     }
 
+    /// Search just `url` (e.g. a subfolder picked in the sidebar).
+    func searchIn(folder url: URL) {
+        let open = workspace?.folders.map(\.url.standardizedFileURL) ?? []
+        if !open.contains(url.standardizedFileURL) && !chosenFolders.contains(url) { chosenFolders.append(url) }
+        reloadScopes()
+        select(scope: .folder(url))
+    }
+
     @objc private func scopeChanged(_ sender: NSPopUpButton) {
         guard sender.selectedItem?.representedObject as? String == "choose", let window else { return }
         let panel = NSOpenPanel()

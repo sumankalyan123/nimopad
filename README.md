@@ -13,6 +13,7 @@ Native macOS app (Swift 6, AppKit + SwiftUI), built for the Mac App Store. macOS
 - **Compare** (⌥⌘C) — two tabs, a file, the clipboard or the saved version side by side; changed words marked; next/previous change; ignore whitespace
 - **Multiple cursors** — ⌥-click, ⌘D (next occurrence), ⇧⌘L (all occurrences), ⌥⌘↑/↓ (cursor above/below), ⌥-drag (column); typing, delete, arrows, copy/paste work at every cursor
 - **Sidebar filter** (⌥⌘O) — type part of a file name to find it in every open folder (and the open tabs)
+- **Sidebar** — flat, theme-coloured panel lined up with the tabs; the tree follows the tab you're on; file-type badges, indent guides, build folders dimmed; New File / New Folder / Rename / Duplicate / Move to Trash (⌘⌫), drag to move, drop files from Finder to copy, Find in Folder…; Open Tabs can be folded or turned off (Settings ▸ Sidebar)
 - **Large files** — files over 50 MB (Settings) open instantly in a read-only viewer: memory-mapped, lines indexed in the background, Find and Go to Line; “Open as Text” to edit anyway
 - **Markdown preview** beside the editor (⇧⌘M)
 - **Command palette** (⇧⌘P) and **Tools** menu: format/minify JSON, sort/dedupe lines, case conversion, Base64/URL/HTML, hashes, timestamps — all offline
