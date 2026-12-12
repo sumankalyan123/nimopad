@@ -25,7 +25,7 @@ url = f"{a.site_url.rstrip('/')}/downloads/{dmg_name}"
 def notes_for(version: str) -> tuple[str, str]:
     """(date, markdown) of the CHANGELOG section for `version`."""
     text = open(a.changelog, encoding="utf-8").read()
-    m = re.search(rf"^## v?{re.escape(version)}\b(.*)$\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    m = re.search(rf"^## v?{re.escape(version)}\b([^\n]*)\n(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not m:
         raise SystemExit(f"No CHANGELOG section for {version}")
     date = re.sub(r"[—–()\-\s]+", " ", m.group(1)).strip()
