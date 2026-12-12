@@ -218,3 +218,56 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(state.tabs.first { $0.id == sql.sessionID }?.languageID, "sql")
     }
 }
+
+@MainActor
+final class WelcomeAndToolbarTests: XCTestCase {
+    private var workspace: WorkspaceWindowController { .shared }
+
+    override func tearDown() async throws {
+        for case let document as TextDocument in NSDocumentController.shared.documents {
+            document.updateChangeCount(.changeCleared)
+            document.close()
+        }
+    }
+
+    private func newTab() -> TextDocument {
+        let document = TextDocument()
+        NSDocumentController.shared.addDocument(document)
+        document.makeWindowControllers()
+        document.showWindows()
+        return document
+    }
+
+    func testClosingTheLastTabShowsTheWelcomeScreen() {
+        for case let document as TextDocument in NSDocumentController.shared.documents { document.close() }
+        let only = newTab()
+        XCTAssertFalse(workspace.content.isShowingWelcome)
+        only.close()
+        XCTAssertTrue(workspace.tabs.isEmpty)
+        XCTAssertTrue(workspace.content.isShowingWelcome, "welcome screen instead of an empty window")
+        _ = newTab()
+        XCTAssertFalse(workspace.content.isShowingWelcome)
+    }
+
+    func testPreviewButtonFollowsTheActiveTab() throws {
+        let plain = newTab()
+        XCTAssertFalse(workspace.content.tabBar.previewButton.isEnabled, "no preview for plain text")
+        plain.setLanguage(.markdown)
+        workspace.activate(plain)
+        XCTAssertTrue(workspace.content.tabBar.previewButton.isEnabled)
+        plain.editor?.setPreviewVisible(true)
+        XCTAssertEqual(workspace.content.tabBar.previewButton.contentTintColor, Theme.current(for: workspace.content.tabBar.effectiveAppearance).accent)
+    }
+
+    func testTabViewsFollowDocumentsThroughReorderAndClose() {
+        let a = newTab(), b = newTab(), c = newTab()
+        let bar = workspace.content.tabBar
+        let viewForB = bar.tabViews.first { $0.document === b }
+        workspace.move(c, to: 0)
+        XCTAssertTrue(bar.tabViews.first { $0.document === b } === viewForB, "a tab keeps its view when others move")
+        b.close()
+        XCTAssertEqual(bar.tabViews.count, workspace.tabs.count)
+        XCTAssertFalse(bar.tabViews.contains { $0.document === b })
+        _ = a
+    }
+}

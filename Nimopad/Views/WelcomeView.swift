@@ -1,0 +1,138 @@
+import AppKit
+import SwiftUI
+
+/// Shown when no tabs are open: quick actions, recent files/folders, keyboard tips.
+/// Tip: open this file in Xcode and use the canvas (⌥⌘↩) to see it live.
+struct WelcomeView: View {
+    var recent: [URL]
+    var onNewTab: () -> Void = {}
+    var onOpenFile: () -> Void = {}
+    var onOpenFolder: () -> Void = {}
+    var onOpenRecent: (URL) -> Void = { _ in }
+    var onCommandPalette: () -> Void = {}
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 56) {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(spacing: 14) {
+                    NimoMark(size: 56, dark: true)
+                        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Nimopad").font(.system(size: 30, weight: .semibold)).tracking(-0.6)
+                        Text("The fast, beautiful notepad for Mac.").foregroundStyle(.secondary)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    ActionRow(symbol: "square.and.pencil", title: "New Tab", shortcut: "⌘N", action: onNewTab)
+                    ActionRow(symbol: "doc", title: "Open File…", shortcut: "⌘O", action: onOpenFile)
+                    ActionRow(symbol: "folder", title: "Open Folder…", shortcut: "⇧⌘O", action: onOpenFolder)
+                    ActionRow(symbol: "command", title: "Command Palette", shortcut: "⇧⌘P", action: onCommandPalette)
+                }
+                .padding(.top, 6)
+            }
+            .frame(width: 300, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionTitle("Recent")
+                    if recent.isEmpty {
+                        Text("Files and folders you open will show up here.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(recent.prefix(7), id: \.self) { url in
+                            Button { onOpenRecent(url) } label: {
+                                HStack(spacing: 8) {
+                                    Image(nsImage: FileIcon.image(for: url, isDirectory: url.hasDirectoryPath, size: 12) ?? NSImage())
+                                    Text(url.lastPathComponent).lineLimit(1)
+                                    Text(Self.shortPath(url)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                                }
+                                .font(.callout)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(url.path)
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionTitle("Tips")
+                    Tip(keys: "⌘L", text: "Go to a line")
+                    Tip(keys: "⇧⌘M", text: "Markdown preview")
+                    Tip(keys: "⌥⌘P", text: "Pin the current tab")
+                    Tip(keys: "⌃Tab", text: "Next tab")
+                    Tip(keys: "⌥⌘I", text: "Show invisible characters")
+                    Label("Unsaved tabs are kept safely — even after a crash.", systemImage: "lock.shield")
+                        .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
+                }
+            }
+            .frame(width: 320, alignment: .leading)
+        }
+        .padding(48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private static func shortPath(_ url: URL) -> String {
+        let parent = url.deletingLastPathComponent().path
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return parent.hasPrefix(home) ? "~" + parent.dropFirst(home.count) : parent
+    }
+}
+
+private struct SectionTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text.uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).tracking(0.6)
+    }
+}
+
+private struct ActionRow: View {
+    let symbol: String
+    let title: String
+    let shortcut: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 20).foregroundStyle(Color.nimoCaretOnLight)
+                Text(title)
+                Spacer()
+                Text(shortcut).font(.callout.monospaced()).foregroundStyle(.tertiary)
+            }
+            .font(.body)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(hovering ? 0.07 : 0.035)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityHint(shortcut)
+    }
+}
+
+private struct Tip: View {
+    let keys: String
+    let text: String
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(keys)
+                .font(.caption.monospaced())
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.secondary.opacity(0.35)))
+                .frame(width: 64, alignment: .leading)
+            Text(text).font(.callout)
+        }
+    }
+}
+
+#Preview("Welcome") {
+    WelcomeView(recent: [URL(fileURLWithPath: "/Users/me/projects/api/report.sql"),
+                         URL(fileURLWithPath: "/Users/me/projects/api/", isDirectory: true),
+                         URL(fileURLWithPath: "/Users/me/notes/README.md")])
+        .frame(width: 900, height: 560)
+}

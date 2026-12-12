@@ -178,6 +178,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func setPreviewVisible(_ visible: Bool) {
         isShowingPreview = visible
         preview.isHidden = !visible
+        WorkspaceWindowController.shared.content.tabBar.updateToolButtons(active: textDocument)
         if visible {
             preview.apply(theme: theme)
             preview.render(textView.string)

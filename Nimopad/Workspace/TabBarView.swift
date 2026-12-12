@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Right side of the workspace: tab bar on top, the active editor, status bar at the bottom.
 @MainActor
@@ -6,8 +7,10 @@ final class WorkspaceContentViewController: NSViewController {
     let tabBar = TabBarView()
     let statusBar = StatusBarView()
     private let editorHost = NSView()
-    private let emptyLabel = NSTextField(labelWithString: "No open tabs — press ⌘N for a new one, or ⇧⌘O to open a folder.")
+    private let welcome = NSHostingView(rootView: WelcomeView(recent: []))
     private(set) weak var visibleEditor: EditorViewController?
+    /// True when no tab is open and the welcome screen is showing.
+    var isShowingWelcome: Bool { !welcome.isHidden }
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
@@ -15,9 +18,9 @@ final class WorkspaceContentViewController: NSViewController {
             subview.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(subview)
         }
-        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        emptyLabel.textColor = .secondaryLabelColor
-        editorHost.addSubview(emptyLabel)
+        welcome.translatesAutoresizingMaskIntoConstraints = false
+        welcome.isHidden = true
+        editorHost.addSubview(welcome)
         NSLayoutConstraint.activate([
             tabBar.topAnchor.constraint(equalTo: root.topAnchor),
             tabBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -31,8 +34,10 @@ final class WorkspaceContentViewController: NSViewController {
             statusBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             statusBar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             statusBar.heightAnchor.constraint(equalToConstant: 26),
-            emptyLabel.centerXAnchor.constraint(equalTo: editorHost.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: editorHost.centerYAnchor),
+            welcome.topAnchor.constraint(equalTo: editorHost.topAnchor),
+            welcome.bottomAnchor.constraint(equalTo: editorHost.bottomAnchor),
+            welcome.leadingAnchor.constraint(equalTo: editorHost.leadingAnchor),
+            welcome.trailingAnchor.constraint(equalTo: editorHost.trailingAnchor),
         ])
         view = root
     }
@@ -45,7 +50,8 @@ final class WorkspaceContentViewController: NSViewController {
             current.removeFromParent()
         }
         visibleEditor = editor
-        emptyLabel.isHidden = editor != nil
+        welcome.isHidden = editor != nil
+        if editor == nil { refreshWelcome() }
         guard let editor, editor.view.superview !== editorHost else { return }
         addChild(editor)
         let editorView = editor.view
@@ -59,6 +65,17 @@ final class WorkspaceContentViewController: NSViewController {
         ])
         editorHost.layoutSubtreeIfNeeded()
     }
+
+    private func refreshWelcome() {
+        let workspace = WorkspaceWindowController.shared
+        welcome.rootView = WelcomeView(
+            recent: NSDocumentController.shared.recentDocumentURLs,
+            onNewTab: { NSDocumentController.shared.newDocument(nil) },
+            onOpenFile: { NSDocumentController.shared.openDocument(nil) },
+            onOpenFolder: { workspace.openFolderPanel(nil) },
+            onOpenRecent: { workspace.open($0) },
+            onCommandPalette: { workspace.showCommandPalette(nil) })
+    }
 }
 
 /// The horizontal tab bar. Pinned tabs come first and show a pin. The preview tab's title
@@ -70,6 +87,9 @@ final class TabBarView: NSView {
     private let scrollView = NSScrollView()
     private let stack = NSStackView()
     private let addButton = NSButton()
+    let previewButton = TabBarView.toolButton("eye", help: "Markdown Preview (⇧⌘M)", action: #selector(EditorViewController.toggleMarkdownPreview(_:)))
+    let paletteButton = TabBarView.toolButton("command", help: "Command Palette (⇧⌘P)", action: #selector(WorkspaceWindowController.showCommandPalette(_:)))
+    let sidebarButton = TabBarView.toolButton("sidebar.left", help: "Show or Hide Sidebar (⌃⌘S)", action: #selector(WorkspaceWindowController.toggleWorkspaceSidebar(_:)))
     private(set) var tabViews: [TabItemView] = []
 
     override init(frame: NSRect) {
@@ -102,17 +122,21 @@ final class TabBarView: NSView {
         addButton.target = nil
         addButton.action = #selector(NSDocumentController.newDocument(_:))
         addButton.toolTip = "New Tab (⌘N)"
-        addButton.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(addButton)
+        let tools = NSStackView(views: [addButton, Self.divider(), previewButton, paletteButton, sidebarButton])
+        tools.orientation = .horizontal
+        tools.spacing = 2
+        tools.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(tools)
 
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
             leadingInset,
-            scrollView.trailingAnchor.constraint(equalTo: addButton.leadingAnchor, constant: -2),
-            addButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            addButton.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 2),
-            addButton.widthAnchor.constraint(equalToConstant: 24),
+            scrollView.trailingAnchor.constraint(equalTo: tools.leadingAnchor, constant: -4),
+            tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            tools.centerYAnchor.constraint(equalTo: centerYAnchor),
+            addButton.widthAnchor.constraint(equalToConstant: 26),
+            addButton.heightAnchor.constraint(equalToConstant: 26),
             documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
             documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
             documentView.heightAnchor.constraint(equalTo: scrollView.contentView.heightAnchor),
@@ -164,20 +188,98 @@ final class TabBarView: NSView {
     }
 
     func reload(tabs: [TextDocument], active: TextDocument?, preview: TextDocument?) {
-        // Reuse views where possible so hover state and positions don't flicker.
-        while tabViews.count > tabs.count { tabViews.removeLast().removeFromSuperview() }   // also leaves the stack
-        while tabViews.count < tabs.count {
-            let item = TabItemView()
-            item.bar = self
-            tabViews.append(item)
-            stack.addArrangedSubview(item)
+        // One view per document (kept across reloads) so tabs can animate in, out and
+        // into new positions instead of just changing their labels.
+        let animate = window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        var byDocument: [ObjectIdentifier: TabItemView] = [:]
+        for view in tabViews { if let document = view.document { byDocument[ObjectIdentifier(document)] = view } }
+        let keep = Set(tabs.map(ObjectIdentifier.init))
+
+        // Closed tabs: fade and shrink away, then leave.
+        for view in tabViews where view.document.map({ !keep.contains(ObjectIdentifier($0)) }) ?? true {
+            stack.removeArrangedSubview(view)
+            if animate {
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.16
+                    view.animator().alphaValue = 0
+                }, completionHandler: { MainActor.assumeIsolated { view.removeFromSuperview() } })
+            } else {
+                view.removeFromSuperview()
+            }
         }
+        var ordered: [TabItemView] = []
+        var added: [TabItemView] = []
+        for document in tabs {
+            if let view = byDocument[ObjectIdentifier(document)] {
+                ordered.append(view)
+            } else {
+                let view = TabItemView()
+                view.bar = self
+                ordered.append(view)
+                added.append(view)
+            }
+        }
+        // Put arranged subviews in tab order (insert new ones, move moved ones).
+        for (index, view) in ordered.enumerated() {
+            if stack.arrangedSubviews.firstIndex(of: view) != index {
+                if view.superview === stack { stack.removeArrangedSubview(view) }
+                stack.insertArrangedSubview(view, at: min(index, stack.arrangedSubviews.count))
+            }
+        }
+        tabViews = ordered
         for (item, document) in zip(tabViews, tabs) {
             item.configure(document: document, isActive: document === active, isPreview: document === preview)
         }
+        if animate {
+            for view in added { view.alphaValue = 0 }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.allowsImplicitAnimation = true
+                for view in added { view.animator().alphaValue = 1 }
+                stack.layoutSubtreeIfNeeded()
+            }
+        }
+        updateToolButtons(active: active)
         if let active, let view = tabViews.first(where: { $0.document === active }) {
             DispatchQueue.main.async { view.scrollToVisible(view.bounds) }
         }
+    }
+
+    /// Enables/highlights the Markdown preview button for the active tab.
+    func updateToolButtons(active: TextDocument?) {
+        let canPreview = active?.language.family == .markdown
+        let showing = active?.editor?.isShowingPreview == true
+        previewButton.isEnabled = canPreview || showing
+        previewButton.contentTintColor = showing ? Theme.current(for: effectiveAppearance).accent : .secondaryLabelColor
+        previewButton.toolTip = canPreview ? "Markdown Preview (⇧⌘M)" : "Markdown Preview — open a Markdown file"
+    }
+
+    private static func toolButton(_ symbol: String, help: String, action: Selector) -> NSButton {
+        let button = NSButton()
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: help)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+        button.isBordered = false
+        button.bezelStyle = .accessoryBarAction
+        button.showsBorderOnlyWhileMouseInside = true
+        button.contentTintColor = .secondaryLabelColor
+        button.toolTip = help
+        button.setAccessibilityLabel(help)
+        button.target = nil
+        button.action = action
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: 28),
+            button.heightAnchor.constraint(equalToConstant: 26),
+        ])
+        return button
+    }
+
+    private static func divider() -> NSView {
+        let line = NSBox()
+        line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        line.heightAnchor.constraint(equalToConstant: 16).isActive = true
+        return line
     }
 
     // MARK: Drag to reorder

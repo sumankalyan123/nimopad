@@ -36,9 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         restoringSession = SessionManager.shared.isEnabled && SessionManager.shared.hasSavedTabs
     }
 
-    // An empty untitled tab on launch (unless the last session's tabs are coming back)
-    // and when the Dock icon is clicked with no windows open.
-    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { !restoringSession }
+    // No automatic "Untitled": with no tabs, the welcome screen shows instead.
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
@@ -55,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Clicking the Dock icon brings the workspace back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { WorkspaceWindowController.shared.showWindow(nil) }
+        if !flag { WorkspaceWindowController.shared.showWelcome() }
         return true
     }
 
@@ -70,8 +69,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let restored = await SessionManager.shared.restore()
                 restoringSession = false
                 if restored == 0 && NSDocumentController.shared.documents.isEmpty {
-                    NSDocumentController.shared.newDocument(nil)
+                    WorkspaceWindowController.shared.showWelcome()
                 }
+            }
+        } else if !Self.isRunningTests {
+            DispatchQueue.main.async {
+                if NSDocumentController.shared.documents.isEmpty { WorkspaceWindowController.shared.showWelcome() }
             }
         }
         #if DEBUG

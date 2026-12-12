@@ -95,6 +95,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         reloadTabs()
     }
 
+    /// Shows the window with the welcome screen (no tabs open).
+    func showWelcome() {
+        showWindow(nil)
+        if tabs.isEmpty { content.show(editor: nil) }
+        updateWindowTitle()
+    }
+
     /// Shows the window and makes `document` the visible tab.
     func show(_ document: TextDocument) {
         if !tabs.contains(where: { $0 === document }) { add(document) }
@@ -126,10 +133,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             document.editor?.statusBar = nil
             activeDocument = nil
             if tabs.isEmpty {
-                content.show(editor: nil)
-                if !isTerminating && !AppDelegate.isRunningTests {
-                    DispatchQueue.main.async { NSDocumentController.shared.newDocument(nil) }
-                }
+                content.show(editor: nil)   // the welcome screen
             } else {
                 activate(tabs[min(index, tabs.count - 1)])
             }
