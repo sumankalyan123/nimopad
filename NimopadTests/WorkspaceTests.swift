@@ -292,6 +292,29 @@ final class WelcomeAndToolbarTests: XCTestCase {
         XCTAssertEqual(strip.buttons.count, ToolStripConfig.defaultIDs.count)
     }
 
+    func testOldSavedListStillGetsNewDefaultButtons() {
+        defer { ToolStripConfig.reset() }
+        // An earlier version saved the whole list after the user added Copy and Go to Line.
+        ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs + ["copy", "goToLine"])
+        XCTAssertEqual(ToolStripConfig.itemIDs, ToolStripConfig.defaultIDs, "new default buttons appear")
+        // A button removed back then stays removed.
+        ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs.filter { $0 != "find" } + ["saveAs"])
+        XCTAssertFalse(ToolStripConfig.itemIDs.contains("find"))
+        XCTAssertTrue(ToolStripConfig.itemIDs.contains("saveAs"))
+        XCTAssertTrue(ToolStripConfig.itemIDs.contains("undo"))
+    }
+
+    func testChangesAreRememberedRelativeToTheDefaults() {
+        defer { ToolStripConfig.reset() }
+        ToolStripConfig.toggle("undo")        // remove a default
+        ToolStripConfig.toggle("saveAs")      // add an extra
+        XCTAssertFalse(ToolStripConfig.itemIDs.contains("undo"))
+        XCTAssertTrue(ToolStripConfig.itemIDs.contains("saveAs"))
+        ToolStripConfig.toggle("undo")
+        ToolStripConfig.toggle("saveAs")
+        XCTAssertEqual(ToolStripConfig.itemIDs, ToolStripConfig.defaultIDs, "toggling back = the defaults again")
+    }
+
     func testButtonsMenuListsEveryButtonWithCheckmarks() {
         let menu = ToolStripMenu.shared.makeMenu()
         let save = menu.items.first { $0.title == "Save" }

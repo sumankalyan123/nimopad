@@ -117,27 +117,45 @@ struct StripTool {
 @MainActor
 enum ToolStripConfig {
     static let didChange = Notification.Name("NimoToolStripDidChange")
-    private static let itemsKey = "toolStripItems"
+    /// Only your changes are saved — buttons you added and buttons you removed — so
+    /// buttons that become defaults in a later version still show up for you.
+    private static let addedKey = "toolStripAdded"
+    private static let removedKey = "toolStripRemoved"
     private static let visibleKey = "toolStripVisible"
+    /// Before: the whole list was saved, which hid every later default button.
+    private static let legacyItemsKey = "toolStripItems"
+    /// The defaults when the whole list was saved (to work out what was changed back then).
+    static let legacyDefaultIDs = ["sidebar", "newTab", "open", "save", "find", "wordWrap",
+                                   "invisibles", "preview", "smaller", "bigger", "palette"]
     private static var memory: [String: Any] = [:]
 
     private static func value(_ key: String) -> Any? {
         AppDelegate.usesScratchSession ? memory[key] : UserDefaults.standard.object(forKey: key)
     }
-    private static func store(_ value: Any?, _ key: String) {
+    private static func store(_ value: Any?, _ key: String, notify: Bool = true) {
         if AppDelegate.usesScratchSession { memory[key] = value } else { UserDefaults.standard.set(value, forKey: key) }
-        NotificationCenter.default.post(name: didChange, object: nil)
+        if notify { NotificationCenter.default.post(name: didChange, object: nil) }
     }
 
     static var defaultIDs: [String] { StripTool.all.filter(\.isDefault).map(\.id) }
 
+    /// Turns an old saved whole list into "added" and "removed" (once).
+    static func migrateLegacyList() {
+        guard let legacy = value(legacyItemsKey) as? [String] else { return }
+        let old = Set(legacyDefaultIDs), chosen = Set(legacy)
+        store(Array(chosen.subtracting(old)).sorted(), addedKey, notify: false)
+        store(Array(old.subtracting(chosen)).sorted(), removedKey, notify: false)
+        store(nil, legacyItemsKey, notify: false)
+    }
+
+    private static var added: Set<String> { Set(value(addedKey) as? [String] ?? []) }
+    private static var removed: Set<String> { Set(value(removedKey) as? [String] ?? []) }
+
     /// Shown buttons, in strip order.
     static var itemIDs: [String] {
-        get {
-            let chosen = Set(value(itemsKey) as? [String] ?? defaultIDs)
-            return StripTool.all.map(\.id).filter(chosen.contains)
-        }
-        set { store(newValue, itemsKey) }
+        migrateLegacyList()
+        let shown = Set(defaultIDs).subtracting(removed).union(added)
+        return StripTool.all.map(\.id).filter(shown.contains)
     }
 
     static var isVisible: Bool {
@@ -145,13 +163,34 @@ enum ToolStripConfig {
         set { store(newValue, visibleKey) }
     }
 
+    /// Shows or hides one button.
     static func toggle(_ id: String) {
-        var ids = itemIDs
-        if let index = ids.firstIndex(of: id) { ids.remove(at: index) } else { ids.append(id) }
-        itemIDs = ids
+        migrateLegacyList()
+        var added = added, removed = removed
+        let isDefault = defaultIDs.contains(id)
+        if itemIDs.contains(id) {
+            added.remove(id)
+            if isDefault { removed.insert(id) }
+        } else {
+            removed.remove(id)
+            if !isDefault { added.insert(id) }
+        }
+        store(added.sorted(), addedKey, notify: false)
+        store(removed.sorted(), removedKey)
     }
 
-    static func reset() { store(nil, itemsKey) }
+    static func reset() {
+        store(nil, addedKey, notify: false)
+        store(nil, legacyItemsKey, notify: false)
+        store(nil, removedKey)
+    }
+
+    /// For tests: pretend an old version saved this whole list.
+    static func setLegacyListForTesting(_ ids: [String]) {
+        store(nil, addedKey, notify: false)
+        store(nil, removedKey, notify: false)
+        store(ids, legacyItemsKey)
+    }
 }
 
 /// The "Toolbar Buttons" menu (right-click the strip, or View ▸ Toolbar Buttons).
