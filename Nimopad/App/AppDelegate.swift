@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = EditorSettings.themeChoice.appearance
         restoringSession = SessionManager.shared.isEnabled && SessionManager.shared.hasSavedTabs
     }
 
@@ -43,7 +44,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         SessionManager.shared.prepareForTermination()   // keep every tab, saved or not
+        WorkspaceWindowController.shared.isTerminating = true
         return .terminateNow
+    }
+
+    /// Files and folders from Finder, the Dock, or `open` on the command line.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { WorkspaceWindowController.shared.open(url) }
+    }
+
+    /// Clicking the Dock icon brings the workspace back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { WorkspaceWindowController.shared.showWindow(nil) }
+        return true
+    }
+
+    /// App ▸ Settings… (⌘,)
+    @objc func showSettings(_ sender: Any?) {
+        SettingsWindowController.shared.showWindow(sender)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -65,17 +83,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Debug aid: `-NimoType "text"` types into the front tab after launch (for end-to-end checks).
         if let text = UserDefaults.standard.string(forKey: "NimoType") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                let controller = NSApp.windows.compactMap { $0.windowController as? EditorWindowController }.first
+                let controller = WorkspaceWindowController.shared.activeDocument?.editor
                 controller?.textView.insertText(text.replacingOccurrences(of: "\\n", with: "\n"),
                                                 replacementRange: controller?.textView.selectedRange() ?? NSRange(location: 0, length: 0))
                 // Close the undo group like the end of a real keystroke (marks the tab edited).
-                if let undo = (controller?.document as? NSDocument)?.undoManager, undo.groupingLevel > 0 { undo.endUndoGrouping() }
+                if let undo = WorkspaceWindowController.shared.activeDocument?.undoManager, undo.groupingLevel > 0 { undo.endUndoGrouping() }
             }
         }
         // Debug aid: launch with `-NimoDumpViews YES` to write the on-screen window's view
         // tree to the app's temp folder (used to diagnose drawing problems).
         if UserDefaults.standard.bool(forKey: "NimoDumpViews") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Self.dumpViews() }
+            let delay = UserDefaults.standard.double(forKey: "NimoDumpAfter")
+            DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 2)) { Self.dumpViews() }
         }
         #endif
     }
@@ -98,12 +117,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let text = document.textStorage.string.replacingOccurrences(of: "\n", with: "⏎")
             out += "DOCUMENT title=\(document.displayName ?? "?") edited=\(document.isDocumentEdited) file=\(document.fileURL?.lastPathComponent ?? "-") selection=\(document.editorSelection.location) text=\(text.prefix(80))\n"
         }
-        for window in NSApp.windows where window.isVisible {
-            out += "WINDOW \(window.title) frame=\(window.frame)\n"
+        for window in NSApp.windows where window.isVisible || window.isSheet {
+            out += "WINDOW \(type(of: window)) title=\(window.title) sheet=\(window.attachedSheet.map { String(describing: type(of: $0)) } ?? "-") modal=\(NSApp.modalWindow === window) frame=\(window.frame)\n"
             if let root = window.contentView?.superview { dump(root, 0) }
         }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("nimo-viewtree.txt")
         try? out.write(to: url, atomically: true, encoding: .utf8)
+
+        // The sidebar list drawn on its own (window-server vibrancy isn't captured below).
+        let outline = WorkspaceWindowController.shared.sidebar.outlineView
+        if let rep = outline.bitmapImageRepForCachingDisplay(in: outline.visibleRect) {
+            outline.cacheDisplay(in: outline.visibleRect, to: rep)
+            try? rep.representation(using: .png, properties: [:])?
+                .write(to: FileManager.default.temporaryDirectory.appendingPathComponent("nimo-sidebar.png"))
+        }
 
         // Render the window's composited layer tree (what the window server shows) to a PNG.
         if let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),

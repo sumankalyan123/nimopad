@@ -1,7 +1,8 @@
 import AppKit
 
-/// Builds the menu bar in code (no storyboard). Actions travel along the responder chain,
-/// so e.g. "Save" reaches the active document and "Find…" reaches the focused text view.
+/// Builds the menu bar in code (no storyboard). Actions travel along the responder chain:
+/// "Save" reaches the active document, "Find…" the focused text view, tab commands the
+/// workspace window.
 @MainActor
 enum MainMenu {
     static func build() -> NSMenu {
@@ -26,6 +27,8 @@ enum MainMenu {
         let menu = NSMenu(title: "Nimopad")
         menu.addItem(item("About Nimopad", #selector(AppDelegate.showAbout(_:))))
         menu.addItem(.separator())
+        menu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
+        menu.addItem(.separator())
         let services = NSMenu(title: "Services")
         let servicesItem = item("Services", nil)
         servicesItem.submenu = services
@@ -42,8 +45,9 @@ enum MainMenu {
 
     private static func fileMenu() -> NSMenu {
         let menu = NSMenu(title: "File")
-        menu.addItem(item("New", #selector(NSDocumentController.newDocument(_:)), "n"))
+        menu.addItem(item("New Tab", #selector(NSDocumentController.newDocument(_:)), "n"))
         menu.addItem(item("Open…", #selector(NSDocumentController.openDocument(_:)), "o"))
+        menu.addItem(item("Open Folder…", #selector(WorkspaceWindowController.openFolderPanel(_:)), "O"))
         // NSDocumentController fills this submenu because it contains "Clear Menu".
         let recent = NSMenu(title: "Open Recent")
         recent.addItem(item("Clear Menu", #selector(NSDocumentController.clearRecentDocuments(_:))))
@@ -51,7 +55,9 @@ enum MainMenu {
         recentItem.submenu = recent
         menu.addItem(recentItem)
         menu.addItem(.separator())
-        menu.addItem(item("Close", #selector(NSWindow.performClose(_:)), "w"))
+        menu.addItem(item("Close Tab", #selector(WorkspaceWindowController.closeTab(_:)), "w"))
+        menu.addItem(item("Close Other Tabs", #selector(WorkspaceWindowController.closeOtherTabs(_:)), "w", [.command, .option]))
+        menu.addItem(.separator())
         menu.addItem(item("Save…", #selector(NSDocument.save(_:)), "s"))
         menu.addItem(item("Save As…", #selector(NSDocument.saveAs(_:)), "S"))
         menu.addItem(item("Revert to Saved", #selector(NSDocument.revertToSaved(_:))))
@@ -85,6 +91,7 @@ enum MainMenu {
 
     private static func formatMenu() -> NSMenu {
         let menu = NSMenu(title: "Format")
+        menu.addItem(FormatMenus.submenu("Language", FormatMenus.languageItems()))
         menu.addItem(FormatMenus.submenu("Line Endings", FormatMenus.lineEndingItems()))
         FormatMenus.encodingMenuItems().forEach(menu.addItem)
         menu.addItem(.separator())
@@ -92,23 +99,36 @@ enum MainMenu {
         menu.addItem(item("Shift Right", #selector(EditorTextView.shiftRight(_:)), "]"))
         menu.addItem(item("Shift Left", #selector(EditorTextView.shiftLeft(_:)), "["))
         menu.addItem(.separator())
-        menu.addItem(item("Go to Line…", #selector(EditorWindowController.goToLine(_:)), "l"))
+        menu.addItem(item("Go to Line…", #selector(EditorViewController.goToLine(_:)), "l"))
         return menu
     }
 
     private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: "View")
-        menu.addItem(item("Word Wrap", #selector(EditorWindowController.toggleWordWrap(_:)), "z", [.option]))
-        menu.addItem(item("Show Invisibles", #selector(EditorWindowController.toggleInvisibles(_:)), "i", [.command, .option]))
-        menu.addItem(item("Line Numbers", #selector(EditorWindowController.toggleLineNumbers(_:))))
-        menu.addItem(item("Highlight Current Line", #selector(EditorWindowController.toggleCurrentLineHighlight(_:))))
+        menu.addItem(item("Hide Sidebar", #selector(WorkspaceWindowController.toggleWorkspaceSidebar(_:)), "s", [.command, .control]))
+        menu.addItem(item("Reveal in Sidebar", #selector(WorkspaceWindowController.revealActiveInSidebar(_:)), "j", [.command, .shift]))
         menu.addItem(.separator())
-        menu.addItem(item("Bigger", #selector(EditorWindowController.makeTextBigger(_:)), "+"))
-        menu.addItem(item("Smaller", #selector(EditorWindowController.makeTextSmaller(_:)), "-"))
-        menu.addItem(item("Actual Size", #selector(EditorWindowController.makeTextDefaultSize(_:)), "0"))
+        menu.addItem(item("Pin Tab", #selector(WorkspaceWindowController.togglePinTab(_:)), "p", [.command, .option]))
+        menu.addItem(item("Show Next Tab", #selector(WorkspaceWindowController.selectNextTab(_:)), "\t", [.control]))
+        menu.addItem(item("Show Previous Tab", #selector(WorkspaceWindowController.selectPreviousTab(_:)), "\t", [.control, .shift]))
+        let tabs = NSMenu(title: "Go to Tab")
+        for number in 1...9 {
+            let entry = item(number == 9 ? "Last Tab" : "Tab \(number)", #selector(WorkspaceWindowController.selectTabByNumber(_:)), "\(number)")
+            entry.tag = number
+            tabs.addItem(entry)
+        }
+        let tabsItem = item("Go to Tab", nil)
+        tabsItem.submenu = tabs
+        menu.addItem(tabsItem)
         menu.addItem(.separator())
-        menu.addItem(item("Show Tab Bar", #selector(NSWindow.toggleTabBar(_:))))
-        menu.addItem(item("Show All Tabs", #selector(NSWindow.toggleTabOverview(_:)), "\\", [.command, .shift]))
+        menu.addItem(item("Word Wrap", #selector(EditorViewController.toggleWordWrap(_:)), "z", [.option]))
+        menu.addItem(item("Show Invisibles", #selector(EditorViewController.toggleInvisibles(_:)), "i", [.command, .option]))
+        menu.addItem(item("Line Numbers", #selector(EditorViewController.toggleLineNumbers(_:))))
+        menu.addItem(item("Highlight Current Line", #selector(EditorViewController.toggleCurrentLineHighlight(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Bigger", #selector(EditorViewController.makeTextBigger(_:)), "+"))
+        menu.addItem(item("Smaller", #selector(EditorViewController.makeTextSmaller(_:)), "-"))
+        menu.addItem(item("Actual Size", #selector(EditorViewController.makeTextDefaultSize(_:)), "0"))
         menu.addItem(.separator())
         menu.addItem(item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]))
         return menu

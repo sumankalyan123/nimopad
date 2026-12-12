@@ -17,10 +17,15 @@ public struct SessionTab: Codable, Sendable, Equatable, Identifiable {
     /// Cursor / selection (UTF-16 offsets).
     public var selectionLocation: Int
     public var selectionLength: Int
+    /// Pinned tabs stay first and can't be closed by accident. Optional so older sessions load.
+    public var isPinned: Bool?
+    /// Language chosen for syntax colouring (nil = detect automatically).
+    public var languageID: String?
 
     public init(id: UUID = UUID(), title: String, fileBookmark: Data? = nil, filePath: String? = nil,
                 hasSnapshot: Bool, encoding: TextEncoding = .utf8, hasBOM: Bool = false,
-                lineEnding: LineEnding = .lf, selectionLocation: Int = 0, selectionLength: Int = 0) {
+                lineEnding: LineEnding = .lf, selectionLocation: Int = 0, selectionLength: Int = 0,
+                isPinned: Bool? = nil, languageID: String? = nil) {
         self.id = id
         self.title = title
         self.fileBookmark = fileBookmark
@@ -31,6 +36,8 @@ public struct SessionTab: Codable, Sendable, Equatable, Identifiable {
         self.lineEnding = lineEnding
         self.selectionLocation = selectionLocation
         self.selectionLength = selectionLength
+        self.isPinned = isPinned
+        self.languageID = languageID
     }
 
     public var isUntitled: Bool { fileBookmark == nil }
@@ -41,10 +48,17 @@ public struct SessionState: Codable, Sendable, Equatable {
     public var version = 1
     public var tabs: [SessionTab]
     public var selectedTabID: UUID?
+    /// Security-scoped bookmarks of folders open in the sidebar. Optional so older sessions load.
+    public var folderBookmarks: [Data]?
+    /// Sidebar width in points (nil = default).
+    public var sidebarWidth: Double?
 
-    public init(tabs: [SessionTab] = [], selectedTabID: UUID? = nil) {
+    public init(tabs: [SessionTab] = [], selectedTabID: UUID? = nil, folderBookmarks: [Data]? = nil,
+                sidebarWidth: Double? = nil) {
         self.tabs = tabs
         self.selectedTabID = selectedTabID
+        self.folderBookmarks = folderBookmarks
+        self.sidebarWidth = sidebarWidth
     }
 }
 

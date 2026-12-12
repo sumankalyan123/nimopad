@@ -31,6 +31,31 @@ struct SessionStoreTests {
         #expect(store.readSnapshot(for: tabs[4].id) == "text of tab 5 — ü 👋")
     }
 
+    @Test("Pinned tabs and open folders are remembered")
+    func pinnedAndFolders() throws {
+        let tab = SessionTab(title: "notes", hasSnapshot: true, isPinned: true, languageID: "python")
+        try store.writeSnapshot("x", for: tab.id)
+        let state = SessionState(tabs: [tab], folderBookmarks: [Data([1, 2, 3])], sidebarWidth: 240)
+        try store.saveState(state)
+        #expect(store.loadState().state == state)
+    }
+
+    @Test("A session saved by an older version (no pin/folder fields) still loads")
+    func olderFormat() throws {
+        let id = UUID()
+        try store.writeSnapshot("old", for: id)
+        let json = """
+        {"version":1,"tabs":[{"id":"\(id.uuidString)","title":"Untitled","hasSnapshot":true,"encoding":"utf8",
+        "hasBOM":false,"lineEnding":"lf","selectionLocation":0,"selectionLength":0}]}
+        """
+        try Data(json.utf8).write(to: folder.appendingPathComponent("session.json"))
+        let loaded = store.loadState()
+        #expect(!loaded.recoveredFromCorruption)
+        #expect(loaded.state.tabs.first?.id == id)
+        #expect(loaded.state.tabs.first?.isPinned == nil)
+        #expect(loaded.state.folderBookmarks == nil)
+    }
+
     @Test("No session yet → empty state")
     func empty() {
         let loaded = store.loadState()

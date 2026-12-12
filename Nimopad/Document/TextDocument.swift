@@ -6,6 +6,8 @@ import NimoCore
 final class TextDocument: NSDocument, NSTextStorageDelegate {
     /// Posted when encoding, line ending or indentation changes (the status bar listens).
     static let stateDidChange = Notification.Name("TextDocumentStateDidChange")
+    /// Nimopad opens every file as plain text, whatever macOS thinks its type is.
+    static let typeName = "public.plain-text"
 
     /// The text itself. The editor's NSTextView edits this storage directly.
     let textStorage = NSTextStorage()
@@ -19,15 +21,38 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     private(set) var hadInvalidBytes = false
     var lineEnding: LineEnding = .lf { didSet { notifyStateChange() } }
     var indentation: Indentation = Indentation(usesTabs: false, width: 4) { didSet { notifyStateChange() } }
+    /// Language for syntax colouring (detected from the file name and content unless chosen).
+    private(set) var language: Language = .plain
+    private(set) var languageIsManual = false
+    /// Pinned tabs stay first and aren't closed by ⌘W or "Close Other Tabs".
+    var isPinned = false { didSet { if oldValue != isPinned { notifyStateChange() } } }
+
+    /// The editor showing this document (created when the document joins the workspace).
+    private(set) var editor: EditorViewController?
+
+    /// Chooses the language (nil = detect automatically again).
+    func setLanguage(_ chosen: Language?) {
+        languageIsManual = chosen != nil
+        language = chosen ?? Language.detect(fileName: fileURL?.lastPathComponent, content: String(textStorage.string.prefix(4_000)))
+        notifyStateChange()
+    }
+
+    private func detectLanguage() {
+        guard !languageIsManual else { return }
+        let detected = Language.detect(fileName: fileURL?.lastPathComponent ?? restoredTitle,
+                                       content: String(textStorage.string.prefix(4_000)))
+        if detected != language {
+            language = detected
+            notifyStateChange()
+        }
+    }
 
     // MARK: Forever tabs
 
     /// Stable identity of this tab across launches.
     var sessionID = UUID()
     /// Title of a restored untitled tab ("Untitled 3"), kept instead of renumbering.
-    var restoredTitle: String? {
-        didSet { windowControllers.forEach { $0.synchronizeWindowTitleWithDocumentName() } }
-    }
+    var restoredTitle: String? { didSet { notifyStateChange() } }
     private var cachedBookmark: (url: URL, data: Data)?
 
     override var displayName: String! {
@@ -47,18 +72,19 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     /// Cursor/selection of the editor showing this document.
     var editorSelection: NSRange {
-        (windowControllers.first as? EditorWindowController)?.textView.selectedRange() ?? NSRange(location: 0, length: 0)
+        editor?.textView.selectedRange() ?? NSRange(location: 0, length: 0)
     }
 
     /// Puts back unsaved text from the session and marks the tab as edited.
     func restoreUnsavedText(_ text: String) {
         textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: text)
         if fileURL == nil, let detected = Indentation.detect(in: text) { indentation = detected }
+        detectLanguage()
         updateChangeCount(.changeDone)
     }
 
     func restoreSelection(location: Int, length: Int) {
-        guard let textView = (windowControllers.first as? EditorWindowController)?.textView else { return }
+        guard let textView = editor?.textView else { return }
         let textLength = textStorage.length
         let start = min(max(0, location), textLength)
         textView.setSelectedRange(NSRange(location: start, length: min(max(0, length), textLength - start)))
@@ -67,7 +93,43 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     override func close() {
         SessionManager.shared.documentWillClose(self)
+        WorkspaceWindowController.shared.remove(self)
         super.close()
+    }
+
+    // MARK: Workspace (one window, Nimopad's own tabs)
+
+    override func makeWindowControllers() {
+        if editor == nil { editor = EditorViewController(document: self) }
+        WorkspaceWindowController.shared.add(self)
+    }
+
+    override func showWindows() {
+        WorkspaceWindowController.shared.show(self)
+    }
+
+    /// Save panels and alerts attach to the workspace window.
+    override var windowForSheet: NSWindow? { WorkspaceWindowController.shared.window }
+
+    override var fileURL: URL? {
+        didSet {
+            guard oldValue != fileURL else { return }
+            // AppKit may set this off the main thread; update UI-facing state on main.
+            Task { @MainActor [weak self] in
+                self?.detectLanguage()
+                self?.notifyStateChange()
+            }
+        }
+    }
+
+    override func updateChangeCount(_ change: NSDocument.ChangeType) {
+        super.updateChangeCount(change)
+        notifyStateChange()
+    }
+
+    override func updateChangeCount(withToken changeCountToken: Any, for saveOperation: NSDocument.SaveOperationType) {
+        super.updateChangeCount(withToken: changeCountToken, for: saveOperation)
+        notifyStateChange()
     }
 
     override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
@@ -90,10 +152,6 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     // Unsaved text is kept safe by Nimopad's own "forever tabs" (Part C), not by
     // macOS writing into your files behind your back — the Notepad++ way.
     override class var autosavesInPlace: Bool { false }
-
-    override func makeWindowControllers() {
-        addWindowController(EditorWindowController(document: self))
-    }
 
     // MARK: Reading
 
@@ -131,6 +189,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         lineEnding = LineEnding.detect(in: decoded.text) ?? .lf
         indentation = Indentation.detect(in: decoded.text) ?? EditorSettings.defaultIndentation
         textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: decoded.text)
+        detectLanguage()
         notifyStateChange()
     }
 
@@ -185,6 +244,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         MainActor.assumeIsolated {
             // `storage` is our own `textStorage`; use the property so Swift can verify thread safety.
             lineIndex.update(textStorage.mutableString, editedRange: editedRange, changeInLength: delta)
+            editor?.textStorageDidEdit(at: editedRange.location)
             SessionManager.shared.textDidChange(in: self)
         }
     }
@@ -193,6 +253,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     private func notifyStateChange() {
         NotificationCenter.default.post(name: Self.stateDidChange, object: self)
+        if editor != nil { WorkspaceWindowController.shared.documentStateDidChange(self) }
         SessionManager.shared.stateDidChange()
     }
 

@@ -11,13 +11,13 @@ final class StatusBarView: NSView {
     let indentButton = StatusBarView.pullDown(help: "Indentation")
     let encodingButton = StatusBarView.pullDown(help: "Text encoding")
     let lineEndingButton = StatusBarView.pullDown(help: "Line endings")
-    let languageLabel = StatusBarView.label()
+    let languageButton = StatusBarView.pullDown(help: "Language for syntax colouring")
 
     init() {
         super.init(frame: .zero)
         let left = NSStackView(views: [positionLabel, selectionLabel, linesLabel])
         left.spacing = 16
-        let right = NSStackView(views: [indentButton, encodingButton, lineEndingButton, languageLabel])
+        let right = NSStackView(views: [indentButton, encodingButton, lineEndingButton, languageButton])
         right.spacing = 6
         for stack in [left, right] {
             stack.orientation = .horizontal
@@ -31,7 +31,6 @@ final class StatusBarView: NSView {
             right.centerYAnchor.constraint(equalTo: centerYAnchor),
             right.leadingAnchor.constraint(greaterThanOrEqualTo: left.trailingAnchor, constant: 16),
         ])
-        languageLabel.stringValue = "Plain Text"
         clipsToBounds = true   // never paint outside the bar (see LineNumberGutter)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Status bar")

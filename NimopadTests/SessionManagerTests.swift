@@ -33,7 +33,7 @@ final class SessionManagerTests: XCTestCase {
         NSDocumentController.shared.addDocument(document)
         document.makeWindowControllers()
         document.showWindows()
-        let textView = (document.windowControllers.first as! EditorWindowController).textView
+        let textView = document.editor!.textView
         textView.insertText(text, replacementRange: textView.selectedRange())
         endOfEvent()
         XCTAssertTrue(document.isDocumentEdited, "typing marks the tab as unsaved")
@@ -89,12 +89,13 @@ final class SessionManagerTests: XCTestCase {
         let docs = (1...4).map { openUntitled("tab \($0)") }
         let ids = docs.map(\.sessionID)
         manager.writeNow(synchronously: true)
-        XCTAssertEqual(savedTabs().map(\.id), ids)
+        // Other tabs may exist in the shared workspace; our four must keep their order.
+        XCTAssertEqual(savedTabs().map(\.id).filter(ids.contains), ids)
     }
 
     func testCursorPositionIsRemembered() async throws {
         let document = openUntitled("0123456789")
-        (document.windowControllers.first as! EditorWindowController).textView.setSelectedRange(NSRange(location: 4, length: 3))
+        document.editor!.textView.setSelectedRange(NSRange(location: 4, length: 3))
         let id = document.sessionID
         quit()
 
@@ -110,7 +111,7 @@ final class SessionManagerTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(600))
         manager.flush()
         XCTAssertEqual(manager.store.readSnapshot(for: document.sessionID), "written in the background")
-        XCTAssertEqual(savedTabs().map(\.id), [document.sessionID])
+        XCTAssertTrue(savedTabs().contains { $0.id == document.sessionID && $0.hasSnapshot })
     }
 
     // Closing a tab yourself is a decision: its kept copy goes away.
@@ -138,7 +139,7 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertNotNil(tab.fileBookmark)
         XCTAssertFalse(tab.hasSnapshot, "unchanged file needs no kept copy")
 
-        let textView = (document.windowControllers.first as! EditorWindowController).textView
+        let textView = document.editor!.textView
         textView.setSelectedRange(NSRange(location: 7, length: 0))
         textView.insertText(" + edits", replacementRange: textView.selectedRange())
         endOfEvent()
@@ -163,7 +164,7 @@ final class SessionManagerTests: XCTestCase {
         try Data("original".utf8).write(to: url)
         let (opened, _) = try await NSDocumentController.shared.openDocument(withContentsOf: url, display: true)
         let document = try XCTUnwrap(opened as? TextDocument)
-        let textView = (document.windowControllers.first as! EditorWindowController).textView
+        let textView = document.editor!.textView
         textView.insertText("changed", replacementRange: NSRange(location: 0, length: 8))
         endOfEvent()
         let id = document.sessionID
@@ -176,6 +177,15 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertEqual(restored.textStorage.string, "changed")
         XCTAssertNil(restored.fileURL)
         XCTAssertTrue(restored.displayName.contains("file missing"))
+    }
+
+    func testQuittingTwiceKeepsTheTabs() {
+        let document = openUntitled("keep me")
+        manager.prepareForTermination()
+        document.close()                       // AppKit closes documents while quitting
+        manager.prepareForTermination()        // …and the app delegate asks again
+        manager.flush()
+        XCTAssertTrue(savedTabs().contains { $0.id == document.sessionID }, "the second call must not erase the session")
     }
 
     func testQuitDoesNotAskToSave() {
