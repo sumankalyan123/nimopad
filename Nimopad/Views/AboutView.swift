@@ -5,12 +5,7 @@ import SwiftUI
 struct AboutView: View {
     @State private var caretOn = true
 
-    private var version: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? "0.1.0"
-        let build = info?["CFBundleVersion"] as? String ?? "1"
-        return "Version \(short) (\(build))"
-    }
+    private var version: String { "Version \(AppInfo.version) (\(AppInfo.build))" }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -26,9 +21,14 @@ struct AboutView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.tertiary)
             Divider().frame(width: 200).padding(.vertical, 4)
-            Label("Nothing leaves your Mac.", systemImage: "lock.shield")
+            Label("Your text never leaves your Mac.", systemImage: "lock.shield")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            Text(AppInfo.requirements)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 280)
         }
         .padding(.horizontal, 48)
         .padding(.top, 36)

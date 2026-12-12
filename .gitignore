@@ -12,3 +12,6 @@ build/
 .build/
 .swiftpm/
 Package.resolved
+
+# Release builds (tools/release.sh)
+dist/

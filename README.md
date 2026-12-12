@@ -21,12 +21,19 @@ Native macOS app (Swift 6, AppKit + SwiftUI), built for the Mac App Store. macOS
 - Line numbers, current-line highlight, invisibles, auto-indent, auto-closing brackets, Go to Line (⌘L)
 - **Paper** (light) and **Ink** (dark) themes, Settings window (⌘,)
 
+## Download and updates
+Nimopad is distributed from its website (not the App Store): **https://sumankalyan123.github.io/nimopad-releases/**
+- **Requires macOS 15 Sequoia or later** — one universal app for Apple silicon and Intel Macs
+- Help ▸ **Check for Updates…**, automatic updates in Settings ▸ Updates (Sparkle, signed updates)
+- Making a release: `tools/release.sh`, then `tools/publish.sh <version>` — see [docs/05-releasing.md](docs/05-releasing.md)
+
 ## Docs
 - [Research](docs/01-research.md) — competitors, gaps, what we build
 - [Product spec & roadmap](docs/02-product-spec.md) — features and phases
 - [Architecture](docs/03-architecture.md) — tech stack, security, App Store checklist
 - [Test plan](docs/04-test-plan.md)
 - [Design](docs/design/README.md) — logo, colours, mockups
+- [Releasing](docs/05-releasing.md) — versions, updates, signing, system requirements
 
 ## Build & run
 1. Install **Xcode** from the Mac App Store and **XcodeGen**: `brew install xcodegen`
