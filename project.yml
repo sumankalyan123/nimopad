@@ -64,6 +64,19 @@ targets:
         PRODUCT_NAME: Nimopad
         GENERATE_INFOPLIST_FILE: NO
 
+  NimopadTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: NimopadTests
+    dependencies:
+      - target: Nimopad
+      - package: NimoCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.nimopad.NimopadTests
+
 schemes:
   Nimopad:
     build:
@@ -74,4 +87,5 @@ schemes:
     test:
       config: Debug
       targets:
+        - NimopadTests
         - package: NimoCore/NimoCoreTests

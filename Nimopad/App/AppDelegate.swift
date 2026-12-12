@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var aboutWindow: NSWindow?
 
     static func main() {
+        EditorSettings.registerDefaults()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         instance = delegate
@@ -22,6 +23,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        // Debug aid: launch with `-NimoDumpViews YES` to write the on-screen window's view
+        // tree to the app's temp folder (used to diagnose drawing problems).
+        if UserDefaults.standard.bool(forKey: "NimoDumpViews") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Self.dumpViews() }
+        }
+        #endif
+    }
+
+    #if DEBUG
+    private static func dumpViews() {
+        var out = ""
+        func dump(_ view: NSView, _ depth: Int) {
+            let layer = view.layer.map { "layer(frame=\($0.frame) contents=\($0.contents != nil) sublayers=\($0.sublayers?.count ?? 0) super=\($0.superlayer === view.superview?.layer) hidden=\($0.isHidden) opacity=\($0.opacity))" } ?? "no-layer"
+            out += String(repeating: "  ", count: depth) +
+                "\(type(of: view)) frame=\(view.frame) hidden=\(view.isHidden) alpha=\(view.alphaValue) wantsLayer=\(view.wantsLayer) \(layer)\n"
+            for sub in view.layer?.sublayers ?? [] where !view.subviews.contains(where: { $0.layer === sub }) {
+                let bg = sub.backgroundColor.map { "\($0.components ?? [])" } ?? "nil"
+                out += String(repeating: "  ", count: depth + 1) +
+                    "  ·sublayer \(type(of: sub)) name=\(sub.name ?? "-") frame=\(sub.frame) contents=\(sub.contents != nil) bg=\(bg) opaque=\(sub.isOpaque) opacity=\(sub.opacity) hidden=\(sub.isHidden) z=\(sub.zPosition) delegate=\(sub.delegate.map { String(describing: type(of: $0)) } ?? "nil")\n"
+            }
+            view.subviews.forEach { dump($0, depth + 1) }
+        }
+        for window in NSApp.windows where window.isVisible {
+            out += "WINDOW \(window.title) frame=\(window.frame)\n"
+            if let root = window.contentView?.superview { dump(root, 0) }
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("nimo-viewtree.txt")
+        try? out.write(to: url, atomically: true, encoding: .utf8)
+
+        // Render the window's composited layer tree (what the window server shows) to a PNG.
+        if let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+           let layer = window.contentView?.superview?.layer {
+            let scale = window.backingScaleFactor
+            let size = layer.bounds.size
+            if let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                                       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                context.scaleBy(x: scale, y: scale)
+                layer.render(in: context)
+                if let image = context.makeImage() {
+                    let rep = NSBitmapImageRep(cgImage: image)
+                    try? rep.representation(using: .png, properties: [:])?
+                        .write(to: FileManager.default.temporaryDirectory.appendingPathComponent("nimo-window.png"))
+                }
+            }
+        }
+    }
+    #endif
 
     /// "About Nimopad" menu item. The window content is SwiftUI (see AboutView.swift).
     @objc func showAbout(_ sender: Any?) {
