@@ -151,6 +151,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             out += "WINDOW \(type(of: window)) title=\(window.title) sheet=\(window.attachedSheet.map { String(describing: type(of: $0)) } ?? "-") modal=\(NSApp.modalWindow === window) frame=\(window.frame)\n"
             if let root = window.contentView?.superview { dump(root, 0) }
         }
+        // Do clicks on a tab reach it, now that the tab bar sits under the (transparent) title bar?
+        if let window = WorkspaceWindowController.shared.window, let frameView = window.contentView?.superview {
+            for tab in WorkspaceWindowController.shared.content.tabBar.tabViews.prefix(2) {
+                let point = tab.convert(NSPoint(x: tab.bounds.midX, y: tab.bounds.midY), to: nil)
+                let hit = frameView.hitTest(point)
+                var view = hit
+                while let current = view, !(current is TabItemView) { view = current.superview }
+                out += "HITTEST tab '\(tab.title)' -> \(hit.map { String(describing: type(of: $0)) } ?? "nil") reachesTab=\(view != nil)\n"
+            }
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("nimo-viewtree.txt")
         try? out.write(to: url, atomically: true, encoding: .utf8)
 

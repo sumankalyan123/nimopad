@@ -27,9 +27,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     private init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 560, height: 320)
+        // Modern single-window look: no title strip — the sidebar runs to the top behind
+        // the traffic lights and the tabs sit in the title bar row (like Xcode / Safari).
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.tabbingMode = .disallowed      // Nimopad draws its own tabs
         window.isRestorable = false           // forever tabs restore the workspace instead
         window.title = "Nimopad"
@@ -40,8 +44,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         sidebarItem.minimumThickness = 170
         sidebarItem.maximumThickness = 460
         sidebarItem.canCollapse = true
+        sidebarItem.allowsFullHeightLayout = true
+        sidebarItem.titlebarSeparatorStyle = .none
         let contentItem = NSSplitViewItem(viewController: content)
         contentItem.minimumThickness = 320
+        contentItem.titlebarSeparatorStyle = .none
         splitViewController.addSplitViewItem(sidebarItem)
         splitViewController.addSplitViewItem(contentItem)
         splitViewController.splitView.autosaveName = "NimopadWorkspaceSplit"

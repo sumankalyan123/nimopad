@@ -90,7 +90,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         textView.allowsUndo = true
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
-        textView.textContainerInset = NSSize(width: 10, height: 10)
+        textView.textContainerInset = NSSize(width: 14, height: 12)
         textView.drawsBackground = true
         // A text/code editor must never "fix" what you type.
         textView.isAutomaticQuoteSubstitutionEnabled = false

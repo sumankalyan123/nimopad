@@ -65,7 +65,7 @@ final class WorkspaceContentViewController: NSViewController {
 /// is in italics. Unsaved tabs show ● (which turns into × on hover).
 @MainActor
 final class TabBarView: NSView {
-    static let height: CGFloat = 36
+    static let height: CGFloat = 44
     weak var workspace: WorkspaceWindowController?
     private let scrollView = NSScrollView()
     private let stack = NSStackView()
@@ -76,9 +76,9 @@ final class TabBarView: NSView {
         super.init(frame: frame)
         clipsToBounds = true
         stack.orientation = .horizontal
-        stack.spacing = 2
-        stack.edgeInsets = NSEdgeInsets(top: 4, left: 6, bottom: 0, right: 6)
-        stack.alignment = .bottom
+        stack.spacing = 4
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        stack.alignment = .centerY
         let documentView = FlippedView()
         documentView.translatesAutoresizingMaskIntoConstraints = false
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -88,6 +88,10 @@ final class TabBarView: NSView {
         scrollView.hasHorizontalScroller = false
         scrollView.hasVerticalScroller = false
         scrollView.horizontalScrollElasticity = .allowed
+        // The tab bar sits under the transparent title bar on purpose; don't let AppKit
+        // push the tabs down to "clear" it (that hid them and made them unclickable).
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         scrollView.verticalScrollElasticity = .none
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scrollView)
@@ -104,7 +108,7 @@ final class TabBarView: NSView {
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            leadingInset,
             scrollView.trailingAnchor.constraint(equalTo: addButton.leadingAnchor, constant: -2),
             addButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             addButton.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 2),
@@ -123,6 +127,27 @@ final class TabBarView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
+
+    /// Room for the traffic lights when the sidebar is hidden.
+    private lazy var leadingInset = scrollView.leadingAnchor.constraint(equalTo: leadingAnchor)
+
+    override func layout() {
+        super.layout()
+        // When the tab bar reaches the window's left edge (sidebar hidden), keep clear of
+        // the close/minimise/zoom buttons.
+        guard let window, let zoom = window.standardWindowButton(.zoomButton) else { return }
+        let buttonsEnd = zoom.convert(zoom.bounds, to: self).maxX
+        let inset = max(0, buttonsEnd + 10)
+        if abs(leadingInset.constant - inset) > 0.5 { leadingInset.constant = inset }
+    }
+
+    // Empty space in the tab bar drags the window (it lives in the title bar row);
+    // double-click zooms, like any title bar.
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func mouseUp(with event: NSEvent) {
+        if event.clickCount == 2 { window?.performZoom(nil) } else { super.mouseUp(with: event) }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let theme = Theme.current(for: effectiveAppearance)
@@ -178,6 +203,7 @@ final class TabItemView: NSView, NSDraggingSource {
     weak var bar: TabBarView?
     private(set) weak var document: TextDocument?
     private let titleField = NSTextField(labelWithString: "")
+    private let fileIcon = NSImageView()
     private let pinIcon = NSImageView()
     private let closeButton = NSButton()
     private var isActive = false
@@ -198,17 +224,18 @@ final class TabItemView: NSView, NSDraggingSource {
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
         closeButton.setAccessibilityLabel("Close tab")
-        let row = NSStackView(views: [pinIcon, titleField, closeButton])
+        let row = NSStackView(views: [fileIcon, titleField, pinIcon, closeButton])
         row.orientation = .horizontal
-        row.spacing = 5
+        row.spacing = 6
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: TabBarView.height - 5),
-            widthAnchor.constraint(lessThanOrEqualToConstant: 220),
-            widthAnchor.constraint(greaterThanOrEqualToConstant: 72),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            heightAnchor.constraint(equalToConstant: 30),
+            widthAnchor.constraint(lessThanOrEqualToConstant: 230),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: 80),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
+            fileIcon.widthAnchor.constraint(equalToConstant: 15),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
             closeButton.widthAnchor.constraint(equalToConstant: 16),
             closeButton.heightAnchor.constraint(equalToConstant: 16),
@@ -230,6 +257,8 @@ final class TabItemView: NSView, NSDraggingSource {
         titleField.font = isPreview ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         titleField.stringValue = title
         titleField.textColor = isActive ? .labelColor : .secondaryLabelColor
+        fileIcon.image = FileIcon.image(for: document.fileURL ?? URL(fileURLWithPath: "/\(title).\(document.language.extensions.sorted().first ?? "txt")"), size: 11)
+        fileIcon.alphaValue = isActive ? 1 : 0.75
         pinIcon.isHidden = !document.isPinned
         toolTip = document.fileURL?.path ?? title
         setAccessibilityLabel(title + (document.isDocumentEdited ? ", unsaved" : "") + (document.isPinned ? ", pinned" : ""))
@@ -256,19 +285,28 @@ final class TabItemView: NSView, NSDraggingSource {
         closeButton.isHidden = document.isPinned && !edited || (!edited && !isHovered && !isActive)
     }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
     override func draw(_ dirtyRect: NSRect) {
         let theme = Theme.current(for: effectiveAppearance)
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 0).offsetBy(dx: 0, dy: 0), xRadius: 7, yRadius: 7)
+        let rect = bounds.insetBy(dx: 0.5, dy: 1.5)
+        let shape = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
         if isActive {
+            // A raised pill: soft shadow, hairline border, the editor's background colour.
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(theme.isDark ? 0.45 : 0.10)
+            shadow.shadowBlurRadius = 3
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            shadow.set()
             theme.activeTabBackground.setFill()
             shape.fill()
+            NSGraphicsContext.restoreGraphicsState()
             theme.separator.setStroke()
             shape.lineWidth = 1
             shape.stroke()
-            theme.accent.setFill()
-            NSRect(x: 10, y: bounds.maxY - 2, width: bounds.width - 20, height: 2).fill()
         } else if isHovered {
-            NSColor.labelColor.withAlphaComponent(0.06).setFill()
+            NSColor.labelColor.withAlphaComponent(theme.isDark ? 0.08 : 0.05).setFill()
             shape.fill()
         }
     }

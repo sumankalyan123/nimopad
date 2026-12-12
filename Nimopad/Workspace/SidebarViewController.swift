@@ -25,9 +25,14 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.addTableColumn(column)
         outlineView.outlineTableColumn = column
         outlineView.headerView = nil
-        outlineView.style = .sourceList
+        // Plain style + our own row view: the source-list style forces a dark, white-text
+        // selection that ignored SidebarRowView. The sidebar material still shows through.
+        outlineView.style = .plain
+        outlineView.selectionHighlightStyle = .regular   // drawn by SidebarRowView: readable in any state
         outlineView.rowSizeStyle = .custom
-        outlineView.rowHeight = 24
+        outlineView.rowHeight = 26
+        outlineView.intercellSpacing = NSSize(width: 0, height: 1)
+        outlineView.backgroundColor = .clear
         outlineView.floatsGroupRows = false
         outlineView.indentationPerLevel = 12
         outlineView.autoresizesOutlineColumn = false
@@ -43,7 +48,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         let openFolder = NSButton(title: "Open Folder…", image: NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: nil)!,
                                   target: nil, action: #selector(WorkspaceWindowController.openFolderPanel(_:)))
         openFolder.bezelStyle = .accessoryBarAction
-        openFolder.isBordered = false
+        openFolder.isBordered = true
+        openFolder.showsBorderOnlyWhileMouseInside = true
         openFolder.imagePosition = .imageLeading
         openFolder.contentTintColor = .secondaryLabelColor
         openFolder.font = .systemFont(ofSize: 12)
@@ -53,7 +59,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         root.addSubview(scrollView)
         root.addSubview(openFolder)
         NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: root.topAnchor),
+            // The sidebar runs to the window top; keep rows clear of the traffic lights.
+            scrollView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: openFolder.topAnchor, constant: -4),
@@ -168,15 +175,23 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         }
     }
 
-    func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
-        item is SidebarSection || (item as? FileNode)?.parent == nil
+    private func isHeader(_ item: Any) -> Bool {
+        item is SidebarSection || (item as? FileNode).map { $0.parent == nil } == true
     }
 
-    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
-        !(item is SidebarSection) && (item as? FileNode)?.parent != nil || item is TextDocument
-    }
+    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool { !isHeader(item) }
 
     // MARK: Cells
+
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        SidebarRowView()
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+        if item is SidebarSection { return 30 }
+        if let node = item as? FileNode, node.parent == nil { return 30 }
+        return 26
+    }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         if let section = item as? SidebarSection { return headerCell(section.title) }
@@ -185,14 +200,16 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         let cell = SidebarCell()
         if let document = item as? TextDocument {
             let preview = workspace?.isPreview(document) == true
-            cell.configure(title: document.displayName ?? "Untitled",
-                           icon: NSImage(systemSymbolName: document.isPinned ? "pin.fill" : "doc.text", accessibilityDescription: nil),
+            let icon = document.isPinned
+                ? NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinned")?
+                    .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [Theme.current(for: outlineView.effectiveAppearance).accent])))
+                : FileIcon.image(for: document.fileURL ?? URL(fileURLWithPath: "/x.\(document.language.extensions.sorted().first ?? "txt")"))
+            cell.configure(title: document.displayName ?? "Untitled", icon: icon,
                            italic: preview, badge: document.isDocumentEdited ? "●" : nil)
             cell.toolTip = document.fileURL?.path
         } else if let node = item as? FileNode {
-            let icon = NSWorkspace.shared.icon(forFile: node.url.path)
-            icon.size = NSSize(width: 16, height: 16)
-            cell.configure(title: node.name, icon: icon, italic: false, badge: nil)
+            cell.configure(title: node.name, icon: FileIcon.image(for: node.url, isDirectory: node.isDirectory),
+                           italic: false, badge: nil)
             cell.toolTip = node.url.path
         }
         return cell
@@ -251,6 +268,19 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 }
 
+/// Sidebar selection: a soft rounded accent tint with normal (readable) text, whether
+/// or not the sidebar has keyboard focus.
+final class SidebarRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        let theme = Theme.current(for: effectiveAppearance)
+        let alpha: CGFloat = isEmphasized ? (theme.isDark ? 0.32 : 0.18) : (theme.isDark ? 0.22 : 0.11)
+        theme.accent.withAlphaComponent(alpha).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 0.5), xRadius: 6, yRadius: 6).fill()
+    }
+
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+}
+
 /// "OPEN TABS" header.
 final class SidebarSection {
     let title: String
@@ -291,12 +321,18 @@ final class SidebarCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError("Not used") }
 
+    /// Keep text readable on our soft selection (never switch to white).
+    override var backgroundStyle: NSView.BackgroundStyle {
+        get { .normal }
+        set { super.backgroundStyle = .normal }
+    }
+
     func configure(title: String, icon: NSImage?, italic: Bool, badge: String?) {
         textField?.stringValue = title
         let font = NSFont.systemFont(ofSize: 13)
         textField?.font = italic ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
+        textField?.textColor = .labelColor
         imageView?.image = icon
-        imageView?.contentTintColor = .secondaryLabelColor
         badgeField.stringValue = badge ?? ""
         badgeField.isHidden = badge == nil
         setAccessibilityLabel(title + (badge != nil ? ", unsaved" : ""))

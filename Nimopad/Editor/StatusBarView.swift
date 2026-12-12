@@ -39,10 +39,16 @@ final class StatusBarView: NSView {
     required init?(coder: NSCoder) { fatalError("Not used") }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        let theme = Theme.current(for: effectiveAppearance)
+        theme.tabBarBackground.setFill()
         dirtyRect.intersection(bounds).fill()
-        NSColor.separatorColor.setFill()
+        theme.separator.setFill()
         NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     override var isFlipped: Bool { false }
