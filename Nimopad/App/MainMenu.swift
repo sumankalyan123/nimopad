@@ -1,4 +1,5 @@
 import AppKit
+import NimoCore
 
 /// Builds the menu bar in code (no storyboard). Actions travel along the responder chain:
 /// "Save" reaches the active document, "Find…" the focused text view, tab commands the
@@ -11,6 +12,7 @@ enum MainMenu {
         main.addItem(submenu(fileMenu()))
         main.addItem(submenu(editMenu()))
         main.addItem(submenu(formatMenu()))
+        main.addItem(submenu(toolsMenu()))
         main.addItem(submenu(viewMenu()))
         let window = windowMenu()
         main.addItem(submenu(window))
@@ -100,6 +102,23 @@ enum MainMenu {
         menu.addItem(item("Shift Left", #selector(EditorTextView.shiftLeft(_:)), "["))
         menu.addItem(.separator())
         menu.addItem(item("Go to Line…", #selector(EditorViewController.goToLine(_:)), "l"))
+        return menu
+    }
+
+    private static func toolsMenu() -> NSMenu {
+        let menu = NSMenu(title: "Tools")
+        menu.addItem(item("Command Palette…", #selector(WorkspaceWindowController.showCommandPalette(_:)), "p", [.command, .shift]))
+        menu.addItem(.separator())
+        var groups: [String] = []
+        for tool in TextTool.all where !groups.contains(tool.group) { groups.append(tool.group) }
+        for group in groups {
+            let tools = TextTool.all.filter { $0.group == group }.map { tool -> NSMenuItem in
+                let entry = item(tool.name, #selector(EditorViewController.applyTextTool(_:)))
+                entry.representedObject = tool.id
+                return entry
+            }
+            menu.addItem(FormatMenus.submenu(group, tools))
+        }
         return menu
     }
 

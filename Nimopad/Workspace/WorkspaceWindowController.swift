@@ -322,6 +322,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         activate(tabs[(index + step + tabs.count) % tabs.count])
     }
 
+    /// Tools ▸ Command Palette… (⇧⌘P)
+    @objc func showCommandPalette(_ sender: Any?) {
+        CommandPalette.shared.show(over: window)
+    }
+
     @objc func toggleWorkspaceSidebar(_ sender: Any?) {
         sidebarItem.animator().isCollapsed.toggle()
     }

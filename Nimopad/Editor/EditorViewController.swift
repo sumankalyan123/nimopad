@@ -319,6 +319,40 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         }
     }
 
+    // MARK: Text tools (Tools menu, command palette)
+
+    /// Tools menu item: representedObject is the tool id.
+    @objc func applyTextTool(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let tool = TextTool.with(id: id) else { return }
+        apply(tool)
+    }
+
+    /// Runs a text tool on the selection — or the whole document when nothing is
+    /// selected — as one undoable step. Errors (e.g. invalid JSON) are shown, text unchanged.
+    func apply(_ tool: TextTool) {
+        let text = textView.string as NSString
+        let selection = textView.selectedRange()
+        let range = selection.length > 0 ? selection : NSRange(location: 0, length: text.length)
+        let output: String
+        do {
+            output = try tool.transform(text.substring(with: range))
+        } catch {
+            guard let window = view.window else { return }
+            let alert = NSAlert()
+            alert.messageText = "\(tool.name) didn't work"
+            alert.informativeText = error.localizedDescription
+            alert.beginSheetModal(for: window)
+            return
+        }
+        guard output != text.substring(with: range), textView.shouldChangeText(in: range, replacementString: output) else { return }
+        textView.textStorage?.replaceCharacters(in: range, with: output)
+        textView.didChangeText()
+        textView.undoManager?.setActionName(tool.name)
+        let length = (output as NSString).length
+        textView.setSelectedRange(selection.length > 0 ? NSRange(location: range.location, length: length)
+                                                       : NSRange(location: min(selection.location, length), length: 0))
+    }
+
     /// Format ▸ Go to Line… (⌘L)
     @objc func goToLine(_ sender: Any?) {
         guard let window = view.window, let document = textDocument else { return }

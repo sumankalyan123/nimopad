@@ -85,6 +85,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // Debug aid: `-NimoPalette json` opens the command palette filtered by the text.
+        if let query = UserDefaults.standard.string(forKey: "NimoPalette") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                CommandPalette.shared.show(over: WorkspaceWindowController.shared.window)
+                CommandPalette.shared.searchField.stringValue = query
+                CommandPalette.shared.filter(query)
+            }
+        }
         // Debug aid: `-NimoQuitAfter 3` quits through the normal ⌘Q path after 3 s (end-to-end checks).
         let quitAfter = UserDefaults.standard.double(forKey: "NimoQuitAfter")
         if quitAfter > 0 {
@@ -110,6 +118,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     #if DEBUG
+    private static func render(_ layer: CALayer, scale: CGFloat, to name: String) {
+        let size = layer.bounds.size
+        guard let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        context.scaleBy(x: scale, y: scale)
+        layer.render(in: context)
+        guard let image = context.makeImage() else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+            .write(to: FileManager.default.temporaryDirectory.appendingPathComponent(name))
+    }
+
     private static func dumpViews() {
         var out = ""
         func dump(_ view: NSView, _ depth: Int) {
@@ -142,8 +162,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .write(to: FileManager.default.temporaryDirectory.appendingPathComponent("nimo-sidebar.png"))
         }
 
+        // The command palette, if open.
+        if CommandPalette.shared.panel.isVisible, let layer = CommandPalette.shared.panel.contentView?.superview?.layer {
+            render(layer, scale: CommandPalette.shared.panel.backingScaleFactor, to: "nimo-palette.png")
+        }
+
         // Render the window's composited layer tree (what the window server shows) to a PNG.
-        if let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+        if let window = WorkspaceWindowController.shared.window,
            let layer = window.contentView?.superview?.layer {
             let scale = window.backingScaleFactor
             let size = layer.bounds.size
