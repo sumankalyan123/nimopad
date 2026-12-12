@@ -171,6 +171,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
     func textViewDidChangeSelection(_ notification: Notification) {
         gutter.needsDisplay = true
         updateStatus()
+        SessionManager.shared.stateDidChange()   // remember the cursor
     }
 
     /// Use the document's undo manager so edits mark the tab as "edited".
