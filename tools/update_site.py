@@ -28,7 +28,8 @@ def notes_for(version: str) -> tuple[str, str]:
     m = re.search(rf"^## v?{re.escape(version)}\b([^\n]*)\n(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not m:
         raise SystemExit(f"No CHANGELOG section for {version}")
-    date = re.sub(r"[—–()\-\s]+", " ", m.group(1)).strip()
+    # " — 2026-12-12" or " (2026-12-12)" → "2026-12-12"
+    date = re.sub(r"^[\s—–\-]+|[()]", "", m.group(1)).strip()
     return date, m.group(2).strip()
 
 
