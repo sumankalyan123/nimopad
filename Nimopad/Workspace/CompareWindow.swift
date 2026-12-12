@@ -1,0 +1,527 @@
+import AppKit
+import NimoCore
+
+/// Tools ▸ Compare… (⌥⌘C): two texts side by side, lined up, with removed lines in red,
+/// added in green and changed lines in amber (the changed words marked). Each side can be
+/// an open tab, a file, the clipboard, or the saved version of a tab.
+@MainActor
+final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    static let shared = CompareWindowController()
+
+    /// What one side shows.
+    enum Source: Equatable {
+        case tab(UUID)               // an open tab (by session id; follows live edits)
+        case file(URL)
+        case clipboard
+        case savedVersion(UUID)      // the file on disk behind a tab
+
+        static func == (a: Source, b: Source) -> Bool {
+            switch (a, b) {
+            case (.tab(let x), .tab(let y)), (.savedVersion(let x), .savedVersion(let y)): x == y
+            case (.file(let x), .file(let y)): x == y
+            case (.clipboard, .clipboard): true
+            default: false
+            }
+        }
+    }
+
+    private(set) var left: Source?
+    private(set) var right: Source?
+    private(set) var result = DiffResult.empty
+    private(set) var currentHunk: Int?
+
+    let tableView = NSTableView()
+    let leftPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
+    let rightPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
+    let summaryLabel = NSTextField(labelWithString: "")
+    let ignoreWhitespaceButton = NSButton(checkboxWithTitle: "Ignore whitespace", target: nil, action: nil)
+    private let previousButton = NSButton()
+    private let nextButton = NSButton()
+    private var extraFiles: [URL] = []
+
+    private init() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              backing: .buffered, defer: true)
+        window.title = "Compare"
+        window.minSize = NSSize(width: 640, height: 320)
+        window.isReleasedWhenClosed = false
+        window.setFrameAutosaveName("NimopadCompare")
+        if window.frame.origin == .zero { window.center() }
+        super.init(window: window)
+        window.delegate = self
+        build()
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    // MARK: Building
+
+    private func build() {
+        guard let content = window?.contentView else { return }
+        for popUp in [leftPopUp, rightPopUp] {
+            popUp.target = self
+            popUp.action = #selector(sourceChosen(_:))
+            popUp.font = .systemFont(ofSize: 12)
+        }
+        leftPopUp.setAccessibilityLabel("Left side")
+        rightPopUp.setAccessibilityLabel("Right side")
+        let swap = NSButton(image: NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: "Swap sides")!,
+                            target: self, action: #selector(swapSides(_:)))
+        swap.bezelStyle = .accessoryBarAction
+        swap.toolTip = "Swap sides"
+        previousButton.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: "Previous change")
+        previousButton.target = self
+        previousButton.action = #selector(previousChange(_:))
+        previousButton.toolTip = "Previous change (⌥↑)"
+        nextButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Next change")
+        nextButton.target = self
+        nextButton.action = #selector(nextChange(_:))
+        nextButton.toolTip = "Next change (⌥↓)"
+        for button in [previousButton, nextButton] { button.bezelStyle = .accessoryBarAction; button.isBordered = true }
+        previousButton.keyEquivalent = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+        previousButton.keyEquivalentModifierMask = [.option]
+        nextButton.keyEquivalent = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+        nextButton.keyEquivalentModifierMask = [.option]
+        ignoreWhitespaceButton.target = self
+        ignoreWhitespaceButton.action = #selector(refresh(_:))
+        ignoreWhitespaceButton.font = .systemFont(ofSize: 12)
+        let refreshButton = NSButton(image: NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Compare again")!,
+                                     target: self, action: #selector(refresh(_:)))
+        refreshButton.bezelStyle = .accessoryBarAction
+        refreshButton.toolTip = "Compare again"
+        summaryLabel.font = .systemFont(ofSize: 12)
+        summaryLabel.textColor = .secondaryLabelColor
+        summaryLabel.lineBreakMode = .byTruncatingTail
+        summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let top = NSStackView(views: [leftPopUp, swap, rightPopUp, NSView(), ignoreWhitespaceButton, refreshButton])
+        let bottom = NSStackView(views: [previousButton, nextButton, summaryLabel])
+        for stack in [top, bottom] {
+            stack.orientation = .horizontal
+            stack.spacing = 8
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(stack)
+        }
+
+        for (id, title, width) in [("leftNumber", "", 52.0), ("left", "Left", 400.0), ("rightNumber", "", 52.0), ("right", "Right", 400.0)] {
+            let column = NSTableColumn(identifier: .init(id))
+            column.title = title
+            column.width = width
+            if id.hasSuffix("Number") {
+                column.minWidth = 40
+                column.maxWidth = 80
+                column.resizingMask = []
+            } else {
+                column.resizingMask = .autoresizingMask
+            }
+            tableView.addTableColumn(column)
+        }
+        tableView.headerView = nil
+        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        tableView.style = .plain
+        tableView.intercellSpacing = NSSize(width: 0, height: 0)
+        tableView.gridStyleMask = []
+        tableView.usesAlternatingRowBackgroundColors = false
+        tableView.allowsMultipleSelection = true
+        tableView.dataSource = self
+        tableView.delegate = self
+        tableView.target = self
+        tableView.doubleAction = #selector(rowDoubleClicked(_:))
+        tableView.setAccessibilityLabel("Differences")
+        let scroll = NSScrollView()
+        scroll.documentView = tableView
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(scroll)
+
+        NSLayoutConstraint.activate([
+            top.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
+            top.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            top.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            leftPopUp.widthAnchor.constraint(equalToConstant: 260),
+            rightPopUp.widthAnchor.constraint(equalToConstant: 260),
+            scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 10),
+            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -8),
+            bottom.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            bottom.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -12),
+            bottom.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8),
+        ])
+    }
+
+    // MARK: Opening
+
+    /// Compares `left` with `right` and shows the window.
+    func compare(_ left: Source, with right: Source) {
+        self.left = left
+        self.right = right
+        if case .file(let url) = left, !extraFiles.contains(url) { extraFiles.append(url) }
+        if case .file(let url) = right, !extraFiles.contains(url) { extraFiles.append(url) }
+        reloadPopUps()
+        runDiff()
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        if !result.hunks.isEmpty { goToHunk(0) }
+    }
+
+    /// Tools ▸ Compare…: the active tab against the tab used before it (or the next one).
+    func compareActiveTab() {
+        let workspace = WorkspaceWindowController.shared
+        guard let active = workspace.activeDocument else { NSSound.beep(); return }
+        let other = workspace.tabs.first { $0 !== active && !$0.isLargeFile }
+        if let other {
+            compare(.tab(other.sessionID), with: .tab(active.sessionID))
+        } else if active.fileURL != nil {
+            compare(.savedVersion(active.sessionID), with: .tab(active.sessionID))
+        } else {
+            compare(.clipboard, with: .tab(active.sessionID))
+        }
+    }
+
+    // MARK: Sources
+
+    private func document(_ id: UUID) -> TextDocument? {
+        WorkspaceWindowController.shared.tabs.first { $0.sessionID == id }
+    }
+
+    func title(of source: Source) -> String {
+        switch source {
+        case .tab(let id): return document(id)?.displayName ?? "Closed tab"
+        case .file(let url): return url.lastPathComponent
+        case .clipboard: return "Clipboard"
+        case .savedVersion(let id): return "\(document(id)?.displayName ?? "Tab") (saved on disk)"
+        }
+    }
+
+    func text(of source: Source) -> String? {
+        switch source {
+        case .tab(let id):
+            guard let document = document(id), !document.isLargeFile else { return nil }
+            return document.textStorage.string
+        case .file(let url):
+            return FileSearcher.read(url)
+        case .clipboard:
+            return NSPasteboard.general.string(forType: .string) ?? ""
+        case .savedVersion(let id):
+            guard let url = document(id)?.fileURL else { return nil }
+            return FileSearcher.read(url)
+        }
+    }
+
+    private func reloadPopUps() {
+        for (popUp, selected) in [(leftPopUp, left), (rightPopUp, right)] {
+            popUp.removeAllItems()
+            var sources: [Source] = []
+            for tab in WorkspaceWindowController.shared.tabs where !tab.isLargeFile { sources.append(.tab(tab.sessionID)) }
+            for url in extraFiles { sources.append(.file(url)) }
+            sources.append(.clipboard)
+            for tab in WorkspaceWindowController.shared.tabs where tab.fileURL != nil && !tab.isLargeFile {
+                sources.append(.savedVersion(tab.sessionID))
+            }
+            if let selected, !sources.contains(selected) { sources.insert(selected, at: 0) }
+            for source in sources {
+                popUp.addItem(withTitle: title(of: source))
+                popUp.lastItem?.representedObject = SourceBox(source)
+                popUp.lastItem?.image = icon(for: source)
+            }
+            popUp.menu?.addItem(.separator())
+            popUp.addItem(withTitle: "Choose File…")
+            popUp.lastItem?.representedObject = nil
+            if let selected, let index = sources.firstIndex(of: selected) { popUp.selectItem(at: index) }
+        }
+    }
+
+    private func icon(for source: Source) -> NSImage? {
+        switch source {
+        case .tab(let id): return FileIcon.image(for: document(id)?.fileURL ?? URL(fileURLWithPath: "/untitled.txt"))
+        case .file(let url): return FileIcon.image(for: url)
+        case .clipboard: return NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
+        case .savedVersion: return NSImage(systemSymbolName: "internaldrive", accessibilityDescription: nil)
+        }
+    }
+
+    final class SourceBox: NSObject {
+        let source: Source
+        init(_ source: Source) { self.source = source }
+    }
+
+    @objc private func sourceChosen(_ sender: NSPopUpButton) {
+        if let box = sender.selectedItem?.representedObject as? SourceBox {
+            if sender === leftPopUp { left = box.source } else { right = box.source }
+            runDiff()
+            if !result.hunks.isEmpty { goToHunk(0) }
+            return
+        }
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.prompt = "Compare"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if response == .OK, let url = panel.url {
+                    if !self.extraFiles.contains(url) { self.extraFiles.append(url) }
+                    if sender === self.leftPopUp { self.left = .file(url) } else { self.right = .file(url) }
+                    self.runDiff()
+                }
+                self.reloadPopUps()
+            }
+        }
+    }
+
+    @objc func swapSides(_ sender: Any?) {
+        swap(&left, &right)
+        reloadPopUps()
+        runDiff()
+    }
+
+    @objc func refresh(_ sender: Any?) {
+        reloadPopUps()
+        runDiff()
+    }
+
+    // MARK: Diff
+
+    static let maxLines = 300_000
+
+    private func runDiff() {
+        guard let left, let right else { return }
+        window?.title = "Compare — \(title(of: left)) ↔ \(title(of: right))"
+        guard let a = text(of: left), let b = text(of: right) else {
+            result = DiffResult.empty
+            tableView.reloadData()
+            summaryLabel.stringValue = "One side can't be read (closed tab, binary or very large file)."
+            updateButtons()
+            return
+        }
+        let lineCount = a.utf16.lazy.filter { $0 == 10 }.count + b.utf16.lazy.filter { $0 == 10 }.count
+        if lineCount > Self.maxLines {
+            result = DiffResult.empty
+            tableView.reloadData()
+            summaryLabel.stringValue = "These texts are too long to compare here (over \(Self.maxLines.formatted()) lines together)."
+            updateButtons()
+            return
+        }
+        result = LineDiff.compare(a, b, options: .init(ignoreWhitespace: ignoreWhitespaceButton.state == .on))
+        currentHunk = nil
+        tableView.rowHeight = rowHeight
+        tableView.reloadData()
+        updateSummary()
+        updateButtons()
+    }
+
+    private func updateSummary() {
+        if result.isIdentical {
+            summaryLabel.stringValue = result.rows.isEmpty ? "Both sides are empty." : "No differences — the texts are the same."
+            return
+        }
+        var parts: [String] = []
+        let changes = result.hunks.count
+        parts.append("\(changes) change\(changes == 1 ? "" : "s")")
+        if result.changedCount > 0 { parts.append("\(result.changedCount) modified") }
+        if result.addedCount > 0 { parts.append("\(result.addedCount) added") }
+        if result.removedCount > 0 { parts.append("\(result.removedCount) removed") }
+        var text = parts.joined(separator: " · ")
+        if let currentHunk { text = "Change \(currentHunk + 1) of \(changes) — " + text }
+        summaryLabel.stringValue = text
+    }
+
+    private func updateButtons() {
+        previousButton.isEnabled = !result.hunks.isEmpty
+        nextButton.isEnabled = !result.hunks.isEmpty
+    }
+
+    @objc func nextChange(_ sender: Any?) {
+        guard !result.hunks.isEmpty else { NSSound.beep(); return }
+        let next = currentHunk.map { ($0 + 1) % result.hunks.count } ?? firstHunk(after: visibleTopRow)
+        goToHunk(next)
+    }
+
+    @objc func previousChange(_ sender: Any?) {
+        guard !result.hunks.isEmpty else { NSSound.beep(); return }
+        let previous = currentHunk.map { ($0 - 1 + result.hunks.count) % result.hunks.count } ?? result.hunks.count - 1
+        goToHunk(previous)
+    }
+
+    private var visibleTopRow: Int { max(0, tableView.rows(in: tableView.visibleRect).location) }
+
+    private func firstHunk(after row: Int) -> Int {
+        result.hunks.firstIndex { $0.lowerBound >= row } ?? 0
+    }
+
+    /// Selects change `index` and scrolls it into the middle of the view.
+    func goToHunk(_ index: Int) {
+        guard result.hunks.indices.contains(index) else { return }
+        currentHunk = index
+        let hunk = result.hunks[index]
+        tableView.selectRowIndexes(IndexSet(integersIn: hunk), byExtendingSelection: false)
+        let rect = tableView.rect(ofRow: hunk.lowerBound)
+        if let clip = tableView.enclosingScrollView?.contentView {
+            let y = max(0, rect.midY - clip.bounds.height / 3)
+            clip.scroll(to: NSPoint(x: 0, y: min(y, max(0, tableView.bounds.height - clip.bounds.height))))
+            tableView.enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+        updateSummary()
+    }
+
+    /// Double-click: go to that line in its tab.
+    @objc private func rowDoubleClicked(_ sender: Any?) {
+        let row = tableView.clickedRow
+        guard result.rows.indices.contains(row) else { return }
+        let entry = result.rows[row]
+        let column = tableView.clickedColumn
+        let onRight = column >= 2
+        let source = onRight ? right : left
+        guard let line = onRight ? entry.right ?? entry.left : entry.left ?? entry.right,
+              case .tab(let id) = source, let document = document(id) else { return }
+        let workspace = WorkspaceWindowController.shared
+        workspace.activate(document)
+        workspace.window?.makeKeyAndOrderFront(nil)
+        document.editor?.jump(toLine: line + 1, column: nil)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        // Tabs may have changed while the window was in the background.
+        if left != nil { refresh(nil) }
+    }
+
+    // MARK: Table
+
+    private var font: NSFont {
+        let editor = EditorSettings.editorFont
+        return NSFont(descriptor: editor.fontDescriptor, size: max(editor.pointSize - 1, 10)) ?? editor
+    }
+    private var rowHeight: CGFloat { ceil(font.ascender - font.descender + font.leading) + 5 }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { result.rows.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let id = tableColumn?.identifier.rawValue, result.rows.indices.contains(row) else { return nil }
+        let entry = result.rows[row]
+        let theme = Theme.current(for: tableView.effectiveAppearance)
+        let isLeft = id.hasPrefix("left")
+        let line = isLeft ? entry.left : entry.right
+        let cell = DiffCellView()
+        let red = NSColor.systemRed, green = NSColor.systemGreen, amber = NSColor.systemOrange
+        let strength: CGFloat = theme.isDark ? 0.20 : 0.13
+        switch entry.kind {
+        case .same: cell.fill = nil
+        case .removed: cell.fill = isLeft ? red.withAlphaComponent(strength) : NSColor.labelColor.withAlphaComponent(0.04)
+        case .added: cell.fill = isLeft ? NSColor.labelColor.withAlphaComponent(0.04) : green.withAlphaComponent(strength)
+        case .changed: cell.fill = amber.withAlphaComponent(strength * 0.9)
+        }
+        if id.hasSuffix("Number") {
+            cell.text.font = NSFont.monospacedDigitSystemFont(ofSize: max(font.pointSize - 2, 9), weight: .regular)
+            cell.text.textColor = theme.gutterText
+            cell.text.alignment = .right
+            cell.text.stringValue = line.map { String($0 + 1) } ?? ""
+            cell.isGutter = true
+            return cell
+        }
+        guard let line else { cell.text.stringValue = ""; return cell }
+        let raw = isLeft ? result.leftLines[line] : result.rightLines[line]
+        let shown = NSMutableAttributedString(string: raw.replacingOccurrences(of: "\t", with: "    "),
+                                              attributes: [.font: font, .foregroundColor: theme.text])
+        if entry.kind == .changed {
+            let changes = isLeft ? entry.leftChanges : entry.rightChanges
+            let mark = (isLeft ? red : green).withAlphaComponent(theme.isDark ? 0.45 : 0.32)
+            let rawString = raw as NSString
+            for range in changes {
+                let tabsBefore = rawString.substring(to: min(range.location, rawString.length)).filter { $0 == "\t" }.count
+                let tabsInside = NSMaxRange(range) <= rawString.length ? rawString.substring(with: range).filter { $0 == "\t" }.count : 0
+                let shifted = NSRange(location: range.location + tabsBefore * 3, length: range.length + tabsInside * 3)
+                if NSMaxRange(shifted) <= shown.length { shown.addAttribute(.backgroundColor, value: mark, range: shifted) }
+            }
+        }
+        cell.text.attributedStringValue = shown
+        cell.toolTip = raw.count > 120 ? raw : nil
+        return cell
+    }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { true }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { DiffRowView() }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        guard let first = tableView.selectedRowIndexes.first else { return }
+        if let index = result.hunks.firstIndex(where: { $0.contains(first) }) {
+            currentHunk = index
+            updateSummary()
+        }
+    }
+
+    /// ⌘C copies the selected rows ("- old" / "+ new" like a patch).
+    @objc func copy(_ sender: Any?) {
+        var lines: [String] = []
+        for row in tableView.selectedRowIndexes where result.rows.indices.contains(row) {
+            let entry = result.rows[row]
+            switch entry.kind {
+            case .same: lines.append("  " + (entry.left.map { result.leftLines[$0] } ?? ""))
+            case .removed: lines.append("- " + result.leftLines[entry.left!])
+            case .added: lines.append("+ " + result.rightLines[entry.right!])
+            case .changed:
+                lines.append("- " + result.leftLines[entry.left!])
+                lines.append("+ " + result.rightLines[entry.right!])
+            }
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+    }
+}
+
+/// A selected row keeps its red/green/amber colours: just a soft accent frame and tint.
+final class DiffRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        let theme = Theme.current(for: effectiveAppearance)
+        theme.accent.withAlphaComponent(theme.isDark ? 0.16 : 0.10).setFill()
+        bounds.fill()
+        theme.accent.withAlphaComponent(0.7).setFill()
+        NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
+    }
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+}
+
+/// One cell of the comparison: tinted background, one line of text, no wrapping.
+final class DiffCellView: NSTableCellView {
+    let text = NSTextField(labelWithString: "")
+    var fill: NSColor?
+    var isGutter = false
+
+    init() {
+        super.init(frame: .zero)
+        text.lineBreakMode = .byClipping
+        text.maximumNumberOfLines = 1
+        text.cell?.truncatesLastVisibleLine = false
+        text.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(text)
+        textField = text
+        NSLayoutConstraint.activate([
+            text.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            text.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            text.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if let fill {
+            fill.setFill()
+            dirtyRect.intersection(bounds).fill()
+        }
+        if isGutter {
+            NSColor.separatorColor.withAlphaComponent(0.4).setFill()
+            NSRect(x: bounds.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
+        }
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        get { .normal }
+        set { super.backgroundStyle = .normal }
+    }
+}

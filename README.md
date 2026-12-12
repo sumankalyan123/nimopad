@@ -9,6 +9,11 @@ Native macOS app (Swift 6, AppKit + SwiftUI), built for the Mac App Store. macOS
 - **Forever tabs** — every tab, saved or not, comes back after quit or crash; quitting never asks to save
 - **Syntax colours** for 32 languages (SQL, Python, JS/TS, JSON, YAML, Markdown, HTML, CSS, Swift, Go, Rust, C/C++, Java, Kotlin, shell, logs, diff…), auto-detected, changeable from the status bar
 - **Toolbar** — a slim row of flat buttons: sidebar, new/open/open folder/save/print, undo/redo, cut/copy/paste, find, go to line, word wrap, invisibles, line numbers, Markdown preview, indent/outdent, language, text size, pin, JSON/sort/case tools, command palette. In a narrow window whole groups wrap onto a second row. Right-click it (or View ▸ Toolbar Buttons) to add or remove buttons; View ▸ Hide Toolbar (⌥⌘T)
+- **Find in Files** (⇧⌘F) — search the open folders, the open tabs or any folder; case / whole word / regex; file filters like `*.swift, !*.min.js`; results grouped by file; **Replace All** opens the changed files as tabs so you can check, undo and **Save All** (⌥⌘S)
+- **Compare** (⌥⌘C) — two tabs, a file, the clipboard or the saved version side by side; changed words marked; next/previous change; ignore whitespace
+- **Multiple cursors** — ⌥-click, ⌘D (next occurrence), ⇧⌘L (all occurrences), ⌥⌘↑/↓ (cursor above/below), ⌥-drag (column); typing, delete, arrows, copy/paste work at every cursor
+- **Sidebar filter** (⌥⌘O) — type part of a file name to find it in every open folder (and the open tabs)
+- **Large files** — files over 50 MB (Settings) open instantly in a read-only viewer: memory-mapped, lines indexed in the background, Find and Go to Line; “Open as Text” to edit anyway
 - **Markdown preview** beside the editor (⇧⌘M)
 - **Command palette** (⇧⌘P) and **Tools** menu: format/minify JSON, sort/dedupe lines, case conversion, Base64/URL/HTML, hashes, timestamps — all offline
 - Encodings (UTF-8/16/32, Windows, Japanese, Chinese…), line endings, indentation detect & convert

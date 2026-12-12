@@ -62,6 +62,7 @@ enum MainMenu {
         menu.addItem(.separator())
         menu.addItem(item("Save…", #selector(NSDocument.save(_:)), "s"))
         menu.addItem(item("Save As…", #selector(NSDocument.saveAs(_:)), "S"))
+        menu.addItem(item("Save All", #selector(WorkspaceWindowController.saveAllDocuments(_:)), "s", [.command, .option]))
         menu.addItem(item("Revert to Saved", #selector(NSDocument.revertToSaved(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Print…", #selector(NSDocument.printDocument(_:)), "p"))
@@ -85,9 +86,26 @@ enum MainMenu {
         find.addItem(finder("Find Next", .nextMatch, "g"))
         find.addItem(finder("Find Previous", .previousMatch, "G"))
         find.addItem(finder("Use Selection for Find", .setSearchString, "e"))
+        find.addItem(.separator())
+        find.addItem(item("Find in Files…", #selector(WorkspaceWindowController.showFindInFiles(_:)), "F"))
         let findItem = item("Find", nil)
         findItem.submenu = find
         menu.addItem(findItem)
+
+        let cursors = NSMenu(title: "Multiple Cursors")
+        cursors.addItem(item("Add Next Occurrence", #selector(EditorTextView.selectNextOccurrence(_:)), "d"))
+        cursors.addItem(item("Select All Occurrences", #selector(EditorTextView.selectAllOccurrences(_:)), "L"))
+        cursors.addItem(item("Add Cursor Above", #selector(EditorTextView.addCursorAbove(_:)),
+                             String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)), [.command, .option]))
+        cursors.addItem(item("Add Cursor Below", #selector(EditorTextView.addCursorBelow(_:)),
+                             String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)), [.command, .option]))
+        cursors.addItem(.separator())
+        let hint = item("⌥-click adds a cursor · ⌥-drag selects a column · Esc ends", nil)
+        hint.isEnabled = false
+        cursors.addItem(hint)
+        let cursorsItem = item("Multiple Cursors", nil)
+        cursorsItem.submenu = cursors
+        menu.addItem(cursorsItem)
         return menu
     }
 
@@ -109,6 +127,10 @@ enum MainMenu {
         let menu = NSMenu(title: "Tools")
         menu.addItem(item("Command Palette…", #selector(WorkspaceWindowController.showCommandPalette(_:)), "p", [.command, .shift]))
         menu.addItem(.separator())
+        menu.addItem(item("Compare…", #selector(WorkspaceWindowController.compareTabs(_:)), "c", [.command, .option]))
+        menu.addItem(item("Compare with Clipboard", #selector(WorkspaceWindowController.compareWithClipboard(_:))))
+        menu.addItem(item("Compare with Saved Version", #selector(WorkspaceWindowController.compareWithSavedVersion(_:))))
+        menu.addItem(.separator())
         var groups: [String] = []
         for tool in TextTool.all where !groups.contains(tool.group) { groups.append(tool.group) }
         for group in groups {
@@ -126,6 +148,7 @@ enum MainMenu {
         let menu = NSMenu(title: "View")
         menu.addItem(item("Hide Sidebar", #selector(WorkspaceWindowController.toggleWorkspaceSidebar(_:)), "s", [.command, .control]))
         menu.addItem(item("Reveal in Sidebar", #selector(WorkspaceWindowController.revealActiveInSidebar(_:)), "j", [.command, .shift]))
+        menu.addItem(item("Filter Files…", #selector(WorkspaceWindowController.focusSidebarFilter(_:)), "o", [.command, .option]))
         menu.addItem(.separator())
         menu.addItem(item("Pin Tab", #selector(WorkspaceWindowController.togglePinTab(_:)), "p", [.command, .option]))
         menu.addItem(item("Show Next Tab", #selector(WorkspaceWindowController.selectNextTab(_:)), "\t", [.control]))

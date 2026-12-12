@@ -1,15 +1,30 @@
 import AppKit
+import NimoCore
 
 /// The left sidebar: "Open Tabs" (vertical list of the same tabs as the tab bar) and one
 /// section per open folder (a lazily loaded file tree).
 ///
 /// Single click on a file → preview tab; double click → normal tab.
 @MainActor
-final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
+final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate,
+                                   NSSearchFieldDelegate {
     weak var workspace: WorkspaceWindowController?
-    let outlineView = NSOutlineView()
+    let outlineView = SidebarOutlineView()
+    /// Filter box: typing narrows Open Tabs and shows matching files from every folder.
+    let filterField = NSSearchField()
     private let openTabsSection = SidebarSection(title: "OPEN TABS")
     private var isUpdatingSelection = false
+
+    // MARK: Filter state
+    /// The filter text (empty = normal tree).
+    private(set) var filterQuery = ""
+    var isFiltering: Bool { !filterQuery.isEmpty }
+    /// Every file of each open folder, listed once per filter session (in the background).
+    private var fileLists: [ObjectIdentifier: [URL]] = [:]
+    private var scanTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    /// Matching files per folder for the current filter.
+    private var filterResults: [ObjectIdentifier: [FilterMatch]] = [:]
+    static let maxFilterResults = 300
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 600))
@@ -56,11 +71,27 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         openFolder.toolTip = "Show a folder's files in the sidebar (⇧⌘O)"
         openFolder.translatesAutoresizingMaskIntoConstraints = false
 
+        filterField.placeholderString = "Filter files"
+        filterField.controlSize = .regular
+        filterField.font = .systemFont(ofSize: 12)
+        filterField.sendsSearchStringImmediately = true
+        filterField.sendsWholeSearchString = false
+        filterField.delegate = self
+        filterField.target = self
+        filterField.action = #selector(filterChanged(_:))
+        filterField.toolTip = "Type part of a file name (⌥⌘O). ↓ moves into the list, Return opens the first match."
+        filterField.setAccessibilityLabel("Filter files")
+        filterField.translatesAutoresizingMaskIntoConstraints = false
+
+        root.addSubview(filterField)
         root.addSubview(scrollView)
         root.addSubview(openFolder)
         NSLayoutConstraint.activate([
             // The sidebar runs to the window top; keep rows clear of the traffic lights.
-            scrollView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 6),
+            filterField.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
+            filterField.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
+            filterField.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            scrollView.topAnchor.constraint(equalTo: filterField.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: openFolder.topAnchor, constant: -4),
@@ -86,6 +117,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func reloadFolders(expanding folder: FileNode?) {
         _ = view
+        // Folders changed: lists for folders that are gone are dropped, new ones get scanned.
+        let current = Set((workspace?.folders ?? []).map { ObjectIdentifier($0.root) })
+        for key in Array(fileLists.keys) where !current.contains(key) { fileLists[key] = nil; filterResults[key] = nil }
+        if isFiltering { applyFilter(filterQuery) ; return }
         isUpdatingSelection = true
         defer { isUpdatingSelection = false }
         outlineView.reloadData()
@@ -130,7 +165,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     @objc private func rowClicked() {
         let item = outlineView.item(atRow: outlineView.clickedRow)
-        if let document = item as? TextDocument {
+        if let match = item as? FilterMatch {
+            workspace?.openFile(match.url, preview: true)
+        } else if let document = item as? TextDocument {
             workspace?.activate(document)
         } else if let node = item as? FileNode {
             if node.isDirectory {
@@ -142,8 +179,11 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     @objc private func rowDoubleClicked() {
-        let item = outlineView.item(atRow: outlineView.clickedRow)
-        if let node = item as? FileNode, !node.isDirectory {
+        // Double-click, or Return on the selected row.
+        let item = outlineView.item(atRow: outlineView.clickedRow >= 0 ? outlineView.clickedRow : outlineView.selectedRow)
+        if let match = item as? FilterMatch {
+            workspace?.openFile(match.url, preview: false)
+        } else if let node = item as? FileNode, !node.isDirectory {
             workspace?.openFile(node.url, preview: false)
         } else if let document = item as? TextDocument {
             workspace?.makePermanent(document)
@@ -166,11 +206,22 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         return false
     }
 
+    /// The rows the filter currently shows (open tabs first, then files), for tests.
+    var visibleFilterItems: [Any] {
+        (0..<outlineView.numberOfRows).compactMap { outlineView.item(atRow: $0) }
+            .filter { $0 is FilterMatch || $0 is TextDocument }
+    }
+
     private func children(of item: Any?) -> [Any] {
         switch item {
         case nil: return [openTabsSection] + (workspace?.folders.map(\.root) ?? [])
-        case let section as SidebarSection where section === openTabsSection: return workspace?.tabs ?? []
-        case let node as FileNode: return node.children
+        case let section as SidebarSection where section === openTabsSection:
+            let tabs = workspace?.tabs ?? []
+            guard isFiltering else { return tabs }
+            return tabs.filter { FuzzyMatch.score(filterQuery, $0.displayName ?? "") != nil }
+        case let node as FileNode:
+            if isFiltering && node.parent == nil { return filterResults[ObjectIdentifier(node)] ?? [] }
+            return node.children
         default: return []
         }
     }
@@ -211,6 +262,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             cell.configure(title: node.name, icon: FileIcon.image(for: node.url, isDirectory: node.isDirectory),
                            italic: false, badge: nil)
             cell.toolTip = node.url.path
+        } else if let match = item as? FilterMatch {
+            cell.configure(title: match.url.lastPathComponent, icon: FileIcon.image(for: match.url),
+                           italic: false, badge: nil, detail: match.folderPath)
+            cell.toolTip = match.relativePath
         }
         return cell
     }
@@ -232,6 +287,99 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         return cell
     }
 
+    // MARK: Filter
+
+    @objc private func filterChanged(_ sender: NSSearchField) { applyFilter(sender.stringValue) }
+
+    /// Shows only what matches `query` (empty = the normal tree). Folder file lists are
+    /// gathered in the background the first time; `waitForScan` does it right away (tests).
+    func applyFilter(_ query: String, waitForScan: Bool = false) {
+        _ = view
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        if filterField.stringValue != query { filterField.stringValue = query }
+        filterQuery = trimmed
+        guard isFiltering else {
+            filterResults = [:]
+            fileLists = [:]          // pick up new/deleted files next time
+            scanTasks.values.forEach { $0.cancel() }
+            scanTasks = [:]
+            reloadFolders(expanding: nil)
+            return
+        }
+        for folder in workspace?.folders ?? [] {
+            let key = ObjectIdentifier(folder.root)
+            if fileLists[key] == nil && scanTasks[key] == nil {
+                let root = folder.url
+                if waitForScan {
+                    fileLists[key] = FolderScanner.files(in: root, limit: 50_000)
+                } else {
+                    scanTasks[key] = Task { [weak self] in
+                        let files = await Task.detached(priority: .userInitiated) { FolderScanner.files(in: root, limit: 50_000) }.value
+                        guard let self, !Task.isCancelled else { return }
+                        self.fileLists[key] = files
+                        self.scanTasks[key] = nil
+                        if self.isFiltering { self.applyFilter(self.filterQuery) }
+                    }
+                }
+            }
+            filterResults[key] = Self.matches(for: trimmed, in: fileLists[key] ?? [], root: folder.url)
+        }
+        isUpdatingSelection = true
+        outlineView.reloadData()
+        outlineView.expandItem(openTabsSection)
+        for root in workspace?.folders.map(\.root) ?? [] { outlineView.expandItem(root) }
+        isUpdatingSelection = false
+    }
+
+    /// Best matches first: fuzzy on the file name, or on the path when the query has a "/".
+    static func matches(for query: String, in files: [URL], root: URL) -> [FilterMatch] {
+        let byPath = query.contains("/")
+        var scored: [(FilterMatch, Int)] = []
+        for url in files {
+            let relative = FolderScanner.relativePath(of: url, in: root)
+            guard let score = FuzzyMatch.score(query, byPath ? relative : url.lastPathComponent) else { continue }
+            scored.append((FilterMatch(url: url, relativePath: relative), score))
+        }
+        scored.sort { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.relativePath.count < $1.0.relativePath.count }
+        return scored.prefix(maxFilterResults).map(\.0)
+    }
+
+    func clearFilter() {
+        guard isFiltering || !filterField.stringValue.isEmpty else { return }
+        applyFilter("")
+    }
+
+    /// View ▸ Filter Files… (⌥⌘O)
+    func focusFilter() {
+        _ = view
+        view.window?.makeFirstResponder(filterField)
+    }
+
+    /// Return opens the first match; ↓ moves into the list; Esc clears the filter.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            if let first = visibleFilterItems.first {
+                if let match = first as? FilterMatch { workspace?.openFile(match.url, preview: false) }
+                else if let document = first as? TextDocument { workspace?.activate(document) }
+            }
+            return true
+        case #selector(NSResponder.moveDown(_:)):
+            if let first = visibleFilterItems.first {
+                let row = outlineView.row(forItem: first)
+                outlineView.selectRowIndexes([row], byExtendingSelection: false)
+                view.window?.makeFirstResponder(outlineView)
+            }
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            clearFilter()
+            if let editor = workspace?.activeDocument?.editor { view.window?.makeFirstResponder(editor.focusView) }
+            return true
+        default:
+            return false
+        }
+    }
+
     // MARK: Context menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -243,6 +391,12 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 entry.menu?.removeItem(entry)
                 menu.addItem(entry)
             }
+        } else if let match = item as? FilterMatch {
+            func add(_ title: String, _ handler: @escaping () -> Void) { menu.addItem(ClosureMenuItem(title: title, handler: handler)) }
+            add("Open") { workspace.openFile(match.url, preview: false) }
+            add("Reveal in Folder") { [weak self] in self?.clearFilter(); self?.reveal(url: match.url) }
+            add("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([match.url]) }
+            add("Copy Path") { Self.copy(match.url.path) }
         } else if let node = item as? FileNode {
             func add(_ title: String, _ handler: @escaping () -> Void) { menu.addItem(ClosureMenuItem(title: title, handler: handler)) }
             if node.parent == nil, let folder = workspace.folders.first(where: { $0.root === node }) {
@@ -279,6 +433,29 @@ final class SidebarRowView: NSTableRowView {
     }
 
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+}
+
+/// Return/Enter opens the selected row, like a double-click.
+final class SidebarOutlineView: NSOutlineView {
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 || event.keyCode == 76, selectedRow >= 0, let action = doubleAction {
+            NSApp.sendAction(action, to: target, from: self)
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
+/// A file shown by the sidebar filter (name, with its folder path dimmed beside it).
+final class FilterMatch {
+    let url: URL
+    let relativePath: String
+    init(url: URL, relativePath: String) {
+        self.url = url
+        self.relativePath = relativePath
+    }
+    /// "Sources/App" for "Sources/App/main.swift" (empty at the top level).
+    var folderPath: String { (relativePath as NSString).deletingLastPathComponent }
 }
 
 /// "OPEN TABS" header.
@@ -327,11 +504,18 @@ final class SidebarCell: NSTableCellView {
         set { super.backgroundStyle = .normal }
     }
 
-    func configure(title: String, icon: NSImage?, italic: Bool, badge: String?) {
-        textField?.stringValue = title
+    func configure(title: String, icon: NSImage?, italic: Bool, badge: String?, detail: String? = nil) {
         let font = NSFont.systemFont(ofSize: 13)
         textField?.font = italic ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         textField?.textColor = .labelColor
+        if let detail, !detail.isEmpty {
+            let text = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+            text.append(NSAttributedString(string: "  " + detail, attributes: [
+                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor]))
+            textField?.attributedStringValue = text
+        } else {
+            textField?.stringValue = title
+        }
         imageView?.image = icon
         badgeField.stringValue = badge ?? ""
         badgeField.isHidden = badge == nil

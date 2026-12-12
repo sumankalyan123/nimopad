@@ -182,10 +182,18 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         app("Open…", "File") { NSDocumentController.shared.openDocument(nil) }
         app("Open Folder…", "File") { workspace.openFolderPanel(nil) }
         app("Save", "File") { workspace.activeDocument?.save(nil) }
+        app("Save All", "File") { workspace.saveAllDocuments(nil) }
+        app("Find in Files…", "Edit") { workspace.showFindInFiles(nil) }
+        app("Compare…", "Tools") { workspace.compareTabs(nil) }
+        app("Compare with Clipboard", "Tools") { workspace.compareWithClipboard(nil) }
+        app("Compare with Saved Version", "Tools") { workspace.compareWithSavedVersion(nil) }
+        app("Add Next Occurrence (Multiple Cursors)", "Edit") { workspace.activeDocument?.editor?.textView.selectNextOccurrence(nil) }
+        app("Select All Occurrences", "Edit") { workspace.activeDocument?.editor?.textView.selectAllOccurrences(nil) }
         app("Go to Line…", "Edit") { workspace.activeDocument?.editor?.goToLine(nil) }
         app(workspace.activeDocument?.isPinned == true ? "Unpin Tab" : "Pin Tab", "Tabs") { workspace.togglePinTab(nil) }
         app("Close Other Tabs", "Tabs") { workspace.closeOtherTabs(nil) }
         app("Toggle Sidebar", "View") { workspace.toggleWorkspaceSidebar(nil) }
+        app("Filter Files in Sidebar", "View") { workspace.focusSidebarFilter(nil) }
         app("Toggle Markdown Preview", "View") { workspace.activeDocument?.editor?.toggleMarkdownPreview(nil) }
         app("Toggle Word Wrap", "View") { EditorSettings.wrapLines.toggle() }
         app("Toggle Invisible Characters", "View") { EditorSettings.showInvisibles.toggle() }
