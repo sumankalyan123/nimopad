@@ -178,7 +178,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func setPreviewVisible(_ visible: Bool) {
         isShowingPreview = visible
         preview.isHidden = !visible
-        WorkspaceWindowController.shared.content.tabBar.updateToolButtons(active: textDocument)
+        WorkspaceWindowController.shared.content.toolStrip.refresh()
         if visible {
             preview.apply(theme: theme)
             preview.render(textView.string)
@@ -323,9 +323,20 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     // MARK: Text tools (Tools menu, command palette)
 
     /// Tools menu item: representedObject is the tool id.
-    @objc func applyTextTool(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String, let tool = TextTool.with(id: id) else { return }
+    /// Tools menu item (representedObject is the tool id) or toolbar button ("tool.<id>").
+    @objc func applyTextTool(_ sender: Any?) {
+        let id = (sender as? NSMenuItem)?.representedObject as? String
+            ?? (sender as? NSToolbarItem).map { String($0.itemIdentifier.rawValue.dropFirst("tool.".count)) }
+        guard let id, let tool = TextTool.with(id: id) else { return }
         apply(tool)
+    }
+
+    /// Toolbar ▸ Find: opens the find bar even when the sidebar has the keyboard focus.
+    @objc func showFindBar(_ sender: Any?) {
+        view.window?.makeFirstResponder(textView)
+        let item = NSMenuItem()
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        textView.performTextFinderAction(item)
     }
 
     /// Runs a text tool on the selection — or the whole document when nothing is

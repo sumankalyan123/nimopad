@@ -151,6 +151,13 @@ enum MainMenu {
         menu.addItem(item("Smaller", #selector(EditorViewController.makeTextSmaller(_:)), "-"))
         menu.addItem(item("Actual Size", #selector(EditorViewController.makeTextDefaultSize(_:)), "0"))
         menu.addItem(.separator())
+        menu.addItem(item("Hide Toolbar", #selector(WorkspaceWindowController.toggleToolStrip(_:)), "t", [.command, .option]))
+        let buttons = NSMenu(title: "Toolbar Buttons")
+        buttons.delegate = ToolStripMenu.shared
+        let buttonsItem = item("Toolbar Buttons", nil)
+        buttonsItem.submenu = buttons
+        menu.addItem(buttonsItem)
+        menu.addItem(.separator())
         menu.addItem(item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]))
         return menu
     }

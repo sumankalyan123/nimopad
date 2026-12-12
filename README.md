@@ -8,6 +8,7 @@ Native macOS app (Swift 6, AppKit + SwiftUI), built for the Mac App Store. macOS
 - **Workspace window** — sidebar with *Open Tabs* and folder trees (File ▸ Open Folder… ⇧⌘O), horizontal tab bar, **pin tabs** (⌥⌘P), preview tabs (single-click a file), drag to reorder, ⌃Tab / ⌘1…9
 - **Forever tabs** — every tab, saved or not, comes back after quit or crash; quitting never asks to save
 - **Syntax colours** for 32 languages (SQL, Python, JS/TS, JSON, YAML, Markdown, HTML, CSS, Swift, Go, Rust, C/C++, Java, Kotlin, shell, logs, diff…), auto-detected, changeable from the status bar
+- **Toolbar** — a slim row of flat buttons (new, open, save, find, word wrap, invisibles, Markdown preview, text size, command palette); right-click it or use View ▸ Toolbar Buttons to add or remove buttons (undo/redo, cut/copy/paste, go to line, indent, language, text tools…); View ▸ Hide Toolbar (⌥⌘T)
 - **Markdown preview** beside the editor (⇧⌘M)
 - **Command palette** (⇧⌘P) and **Tools** menu: format/minify JSON, sort/dedupe lines, case conversion, Base64/URL/HTML, hashes, timestamps — all offline
 - Encodings (UTF-8/16/32, Windows, Japanese, Chinese…), line endings, indentation detect & convert

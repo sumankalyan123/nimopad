@@ -249,14 +249,91 @@ final class WelcomeAndToolbarTests: XCTestCase {
         XCTAssertFalse(workspace.content.isShowingWelcome)
     }
 
+    private var strip: ToolStripView { workspace.content.toolStrip }
+
     func testPreviewButtonFollowsTheActiveTab() throws {
         let plain = newTab()
-        XCTAssertFalse(workspace.content.tabBar.previewButton.isEnabled, "no preview for plain text")
+        let button = try XCTUnwrap(strip.buttons["preview"], "preview button is in the default toolbar")
+        XCTAssertFalse(button.isEnabled, "no preview for plain text")
         plain.setLanguage(.markdown)
         workspace.activate(plain)
-        XCTAssertTrue(workspace.content.tabBar.previewButton.isEnabled)
+        XCTAssertTrue(button.isEnabled)
         plain.editor?.setPreviewVisible(true)
-        XCTAssertEqual(workspace.content.tabBar.previewButton.contentTintColor, Theme.current(for: workspace.content.tabBar.effectiveAppearance).accent)
+        XCTAssertTrue(button.isOn)
+        button.performClick(nil)
+        XCTAssertEqual(plain.editor?.isShowingPreview, false, "the toolbar button turns the preview off again")
+        XCTAssertFalse(button.isOn)
+    }
+
+    func testDefaultToolbarHasTheAgreedButtons() {
+        XCTAssertEqual(ToolStripConfig.itemIDs,
+                       ["sidebar", "newTab", "open", "save", "find", "wordWrap", "invisibles", "preview", "smaller", "bigger", "palette"])
+        XCTAssertEqual(Set(strip.buttons.keys), Set(ToolStripConfig.itemIDs))
+        for (id, button) in strip.buttons {
+            XCTAssertNotNil(button.image, "\(id) has no icon (bad SF Symbol name?)")
+        }
+    }
+
+    func testEveryButtonCanBeShownAndHidden() {
+        defer { ToolStripConfig.reset() }
+        for tool in StripTool.all where !ToolStripConfig.itemIDs.contains(tool.id) {
+            ToolStripConfig.toggle(tool.id)
+            XCTAssertNotNil(strip.buttons[tool.id]?.image, "\(tool.id) didn't appear with an icon")
+        }
+        XCTAssertEqual(strip.buttons.count, StripTool.all.count)
+        ToolStripConfig.toggle("save")
+        XCTAssertNil(strip.buttons["save"])
+        ToolStripConfig.reset()
+        XCTAssertNotNil(strip.buttons["save"])
+        XCTAssertEqual(strip.buttons.count, ToolStripConfig.defaultIDs.count)
+    }
+
+    func testButtonsMenuListsEveryButtonWithCheckmarks() {
+        let menu = ToolStripMenu.shared.makeMenu()
+        let save = menu.items.first { $0.title == "Save" }
+        XCTAssertEqual(save?.state, .on)
+        XCTAssertEqual(menu.items.first { $0.title == "Undo" }?.state, .off)
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.count, StripTool.all.count + 2)
+    }
+
+    func testWordWrapButtonFollowsTheSetting() throws {
+        let button = try XCTUnwrap(strip.buttons["wordWrap"])
+        let original = EditorSettings.wrapLines
+        defer { EditorSettings.wrapLines = original }
+        EditorSettings.wrapLines = true
+        XCTAssertTrue(button.isOn)
+        button.performClick(nil)
+        XCTAssertFalse(EditorSettings.wrapLines)
+        XCTAssertFalse(button.isOn)
+    }
+
+    func testTextSizeButtonsChangeTheFontSize() throws {
+        let original = EditorSettings.fontSize
+        defer { EditorSettings.fontSize = original }
+        EditorSettings.fontSize = 14
+        try XCTUnwrap(strip.buttons["bigger"]).performClick(nil)
+        XCTAssertEqual(EditorSettings.fontSize, 15)
+        try XCTUnwrap(strip.buttons["smaller"]).performClick(nil)
+        try XCTUnwrap(strip.buttons["smaller"]).performClick(nil)
+        XCTAssertEqual(EditorSettings.fontSize, 13)
+    }
+
+    func testHidingTheToolbarMovesTabsIntoTheTitleBar() {
+        defer { ToolStripConfig.isVisible = true }
+        XCTAssertFalse(workspace.content.tabsInTitleBar, "tabs sit under the toolbar")
+        ToolStripConfig.isVisible = false
+        XCTAssertTrue(workspace.content.tabsInTitleBar)
+        ToolStripConfig.isVisible = true
+        XCTAssertFalse(workspace.content.tabsInTitleBar)
+    }
+
+    func testToolbarTextToolRunsOnTheActiveTab() throws {
+        defer { ToolStripConfig.reset() }
+        let document = newTab()
+        document.editor?.textView.string = "hello"
+        ToolStripConfig.toggle("tool.case.upper")
+        try XCTUnwrap(strip.buttons["tool.case.upper"]).performClick(nil)
+        XCTAssertEqual(document.editor?.textView.string, "HELLO")
     }
 
     func testTabViewsFollowDocumentsThroughReorderAndClose() {

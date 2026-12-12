@@ -15,11 +15,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The app is running as the host of the unit tests (they must not touch your real tabs).
     static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
+    /// Debug aid: `-NimoScratchSession YES` runs with a throwaway session (and doesn't save
+    /// toolbar changes), so a second copy can be checked while your own copy keeps your tabs.
+    static var usesScratchSession: Bool {
+        #if DEBUG
+        return isRunningTests || UserDefaults.standard.bool(forKey: "NimoScratchSession")
+        #else
+        return isRunningTests
+        #endif
+    }
+
     static func main() {
         EditorSettings.registerDefaults()
         let app = NSApplication.shared
         _ = NimoDocumentController()   // the first one created becomes the shared controller
-        if isRunningTests {
+        if usesScratchSession {
             SessionManager.shared = SessionManager(store: SessionStore(
                 directory: FileManager.default.temporaryDirectory.appendingPathComponent("test-host-session-\(UUID().uuidString)")))
             SessionManager.shared.isEnabled = false
