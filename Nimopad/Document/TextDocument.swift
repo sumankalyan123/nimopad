@@ -30,6 +30,17 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     /// The editor showing this document (created when the document joins the workspace).
     private(set) var editor: EditorViewController?
 
+    // MARK: Large-file mode
+
+    /// Set for files over the size limit: shown read-only by `LargeFileViewer`, never
+    /// loaded into `textStorage`.
+    private(set) var largeFile: LargeTextFile?
+    var isLargeFile: Bool { largeFile != nil }
+    /// The viewer for a large file (nil otherwise).
+    var largeViewer: LargeFileViewer? { editor?.largeViewer }
+    /// Files the user chose to open as normal text despite their size ("Open as Text").
+    @MainActor static var openNormallyDespiteSize: Set<URL> = []
+
     /// Chooses the language (nil = detect automatically again).
     func setLanguage(_ chosen: Language?) {
         languageIsManual = chosen != nil
@@ -134,6 +145,11 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                        completionHandler: @escaping (Error?) -> Void) {
+        if isLargeFile {
+            completionHandler(Self.error("“\(displayName ?? "This file")” is open read-only in large-file mode.",
+                                         "Click “Open as Text” to load the whole file if you need to edit it."))
+            return
+        }
         super.save(to: url, ofType: typeName, for: saveOperation) { error in
             MainActor.assumeIsolated {
                 // Saved: the kept copy is no longer needed; a new path needs a new bookmark.
@@ -141,6 +157,16 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
             }
             completionHandler(error)
         }
+    }
+
+    /// Large files are read-only: no Save, Save As, Revert or Print of the (empty) text.
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if isLargeFile, let action = item.action,
+           [#selector(save(_:)), #selector(saveAs(_:)), #selector(revertToSaved(_:)), #selector(printDocument(_:)),
+            #selector(saveTo(_:))].contains(action) {
+            return false
+        }
+        return super.validateUserInterfaceItem(item)
     }
 
     override init() {
@@ -154,6 +180,36 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     override class var autosavesInPlace: Bool { false }
 
     // MARK: Reading
+
+    /// Big files go to large-file mode; everything else is read whole (below).
+    override nonisolated func read(from url: URL, ofType typeName: String) throws {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let useLargeMode = MainActor.assumeIsolated {
+            size >= EditorSettings.largeFileThreshold && !Self.openNormallyDespiteSize.contains(url.standardizedFileURL)
+        }
+        guard useLargeMode else {
+            try super.read(from: url, ofType: typeName)
+            return
+        }
+        try MainActor.assumeIsolated {
+            let file: LargeTextFile
+            do {
+                file = try LargeTextFile(url: url)
+            } catch LargeFileError.binary {
+                throw Self.error("“\(url.lastPathComponent)” looks like a binary file.", "Nimopad opens text files only.")
+            } catch LargeFileError.unsupportedEncoding(let encoding) {
+                throw Self.error("“\(url.lastPathComponent)” is too large to open in \(encoding.label).",
+                                 "Large-file mode reads UTF-8 and other single-byte encodings.")
+            }
+            largeFile = file
+            encoding = file.encoding
+            hasBOM = file.contentStart > 0
+            let sample = file.data.prefix(64 * 1024)
+            let head = String(decoding: sample, as: UTF8.self)
+            lineEnding = LineEnding.detect(in: head) ?? .lf
+            language = Language.detect(fileName: url.lastPathComponent, content: String(head.prefix(4_000)))
+        }
+    }
 
     override nonisolated func read(from data: Data, ofType typeName: String) throws {
         try MainActor.assumeIsolated {

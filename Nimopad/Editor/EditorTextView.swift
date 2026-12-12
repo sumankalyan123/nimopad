@@ -17,6 +17,16 @@ final class EditorTextView: NSTextView {
     override var undoManager: UndoManager? { documentUndoManager() ?? super.undoManager }
     var autoClosesBrackets = true
 
+    // MARK: Multiple cursors state
+
+    /// Cursors/selections besides the main selection (UTF-16 ranges). Zero-length ranges
+    /// are carets; NSTextView itself can't hold those, so they live here.
+    private(set) var extraCursors: [NSRange] = []
+    /// We're changing the selection ourselves (don't drop the extra cursors).
+    private var isSettingCursors = false
+    /// Called when the number of cursors changes (status bar).
+    var onCursorsChange: (() -> Void)?
+
     private static let pairs: [Character: Character] = ["(": ")", "[": "]", "{": "}"]
     private static let closers: Set<Character> = [")", "]", "}"]
 
@@ -24,14 +34,292 @@ final class EditorTextView: NSTextView {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard highlightsCurrentLine, let lineRect = currentLineRect() else { return }
-        currentLineColor.setFill()
-        lineRect.intersection(rect).fill()
+        if highlightsCurrentLine, extraCursors.isEmpty, let lineRect = currentLineRect() {
+            currentLineColor.setFill()
+            lineRect.intersection(rect).fill()
+        }
+        // Extra selections, under the text like the real selection.
+        if let layoutManager, let textContainer, !extraCursors.isEmpty {
+            (selectedTextAttributes[.backgroundColor] as? NSColor ?? .selectedTextBackgroundColor).setFill()
+            for range in extraCursors where range.length > 0 {
+                let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                layoutManager.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                                                      in: textContainer) { box, _ in
+                    box.offsetBy(dx: self.textContainerOrigin.x, dy: self.textContainerOrigin.y).intersection(rect).fill()
+                }
+            }
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        // Extra carets (solid, so they're easy to see).
+        guard !extraCursors.isEmpty else { return }
+        insertionPointColor.setFill()
+        for range in extraCursors where range.length == 0 {
+            if let caret = caretRect(at: range.location), caret.intersects(dirtyRect) { caret.fill() }
+        }
+    }
+
+    /// Where a caret at `location` is drawn.
+    func caretRect(at location: Int) -> NSRect? {
+        guard let layoutManager, layoutManager.numberOfGlyphs >= 0 else { return nil }
+        let length = (string as NSString).length
+        let origin = textContainerOrigin
+        if location >= length {
+            let text = string as NSString
+            if length == 0 || [0x0A, 0x0D].contains(text.character(at: length - 1)) {
+                let extra = (layoutManager as? EditorLayoutManager)?.emptyLastLineRect() ?? layoutManager.extraLineFragmentRect
+                return NSRect(x: origin.x + extra.minX + (textContainer?.lineFragmentPadding ?? 0), y: origin.y + extra.minY,
+                              width: 2, height: max(extra.height, font?.boundingRectForFont.height ?? 16))
+            }
+            let last = layoutManager.glyphIndexForCharacter(at: length - 1)
+            let fragment = layoutManager.lineFragmentRect(forGlyphAt: last, effectiveRange: nil)
+            let box = layoutManager.boundingRect(forGlyphRange: NSRange(location: last, length: 1), in: textContainer!)
+            return NSRect(x: origin.x + box.maxX, y: origin.y + fragment.minY, width: 2, height: fragment.height)
+        }
+        let glyph = layoutManager.glyphIndexForCharacter(at: location)
+        let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let point = layoutManager.location(forGlyphAt: glyph)
+        return NSRect(x: origin.x + fragment.minX + point.x, y: origin.y + fragment.minY, width: 2, height: fragment.height)
     }
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
-        if highlightsCurrentLine { needsDisplay = true }
+        // Any selection change we didn't make (a click, undo, Find…) ends multi-cursor editing.
+        if !isSettingCursors && !extraCursors.isEmpty {
+            extraCursors = []
+            onCursorsChange?()
+        }
+        if highlightsCurrentLine || !extraCursors.isEmpty { needsDisplay = true }
+    }
+
+    // MARK: Multiple cursors
+
+    /// More than one cursor or selection (extra carets, or a column selection).
+    var hasMultipleCursors: Bool { !extraCursors.isEmpty || selectedRanges.count > 1 }
+
+    /// Every cursor/selection, the main one included, sorted.
+    var allCursorRanges: [NSRange] {
+        MultiCursor.normalize(selectedRanges.map(\.rangeValue) + extraCursors)
+    }
+
+    /// Makes `ranges` the cursors; `primary` (default: the last) becomes the real selection.
+    func setCursors(_ ranges: [NSRange], primary: NSRange? = nil) {
+        let all = MultiCursor.normalize(ranges)
+        guard let main = primary.flatMap({ p in all.first { $0 == p || NSLocationInRange(p.location, $0) || $0.location == p.location } }) ?? all.last else { return }
+        isSettingCursors = true
+        setSelectedRange(main)
+        extraCursors = all.filter { $0 != main }
+        isSettingCursors = false
+        needsDisplay = true
+        onCursorsChange?()
+    }
+
+    /// Back to the single main cursor.
+    func clearExtraCursors() {
+        guard hasMultipleCursors else { return }
+        let main = selectedRanges.last?.rangeValue ?? selectedRange()
+        isSettingCursors = true
+        setSelectedRange(main)
+        extraCursors = []
+        isSettingCursors = false
+        needsDisplay = true
+        onCursorsChange?()
+    }
+
+    /// Replaces every cursor range with its piece, as one undoable step; carets end up
+    /// after each inserted piece.
+    func replaceCursorRanges(_ ranges: [NSRange], with pieces: [String], actionName: String? = nil) {
+        guard let storage = textStorage, ranges.count == pieces.count, !ranges.isEmpty else { return }
+        guard shouldChangeText(inRanges: ranges.map { NSValue(range: $0) }, replacementStrings: pieces) else { return }
+        storage.beginEditing()
+        for (range, piece) in zip(ranges, pieces).reversed() {
+            storage.replaceCharacters(in: range, with: NSAttributedString(string: piece, attributes: typingAttributes))
+        }
+        storage.endEditing()
+        didChangeText()
+        if let actionName { undoManager?.setActionName(actionName) }
+        let carets = MultiCursor.caretsAfterReplacing(ranges, insertedLengths: pieces.map { ($0 as NSString).length })
+        setCursors(carets, primary: carets.last)
+    }
+
+    private func typeAtAllCursors(_ text: String) {
+        let ranges = allCursorRanges
+        replaceCursorRanges(ranges, with: Array(repeating: text, count: ranges.count))
+    }
+
+    /// Moves every cursor; `transform` gives the new caret location for each range.
+    private func moveCursors(_ transform: (NSRange, NSString) -> Int) {
+        let text = string as NSString
+        let moved = allCursorRanges.map { NSRange(location: min(max(0, transform($0, text)), text.length), length: 0) }
+        setCursors(moved, primary: moved.last)
+    }
+
+    // ⌘D
+    @objc func selectNextOccurrence(_ sender: Any?) {
+        let text = string as NSString
+        let main = selectedRange()
+        if main.length == 0 {
+            // First press: select the word under the cursor.
+            if let word = MultiCursor.wordRange(at: main.location, in: text) {
+                setCursors(extraCursors + [word], primary: word)
+                scrollRangeToVisible(word)
+            }
+            return
+        }
+        let needle = text.substring(with: main)
+        guard let next = MultiCursor.nextOccurrence(of: needle, in: text, after: NSMaxRange(main), excluding: allCursorRanges) else {
+            NSSound.beep()
+            return
+        }
+        setCursors(allCursorRanges + [next], primary: next)
+        scrollRangeToVisible(next)
+        showFindIndicator(for: next)
+    }
+
+    // ⇧⌘L
+    @objc func selectAllOccurrences(_ sender: Any?) {
+        let text = string as NSString
+        var main = selectedRange()
+        if main.length == 0, let word = MultiCursor.wordRange(at: main.location, in: text) { main = word }
+        guard main.length > 0 else { NSSound.beep(); return }
+        let all = MultiCursor.allOccurrences(of: text.substring(with: main), in: text)
+        setCursors(all, primary: main)
+    }
+
+    // ⌥⌘↑ / ⌥⌘↓
+    @objc func addCursorAbove(_ sender: Any?) { addCursor(lines: -1) }
+    @objc func addCursorBelow(_ sender: Any?) { addCursor(lines: 1) }
+
+    private func addCursor(lines delta: Int) {
+        let ranges = allCursorRanges
+        guard let anchor = delta < 0 ? ranges.first : ranges.last else { return }
+        let main = selectedRange()
+        // Keep the column of the main cursor.
+        let text = string as NSString
+        let column = main.location - text.lineRange(for: NSRange(location: main.location, length: 0)).location
+        guard let moved = MultiCursor.caret(movedFrom: anchor.location, lines: delta, in: text) else { NSSound.beep(); return }
+        let lineStart = text.lineRange(for: NSRange(location: moved, length: 0)).location
+        var lineEnd = 0
+        text.getLineStart(nil, end: nil, contentsEnd: &lineEnd, for: NSRange(location: moved, length: 0))
+        let caret = NSRange(location: min(lineStart + column, lineEnd), length: 0)
+        setCursors(ranges + [caret], primary: caret)
+        scrollRangeToVisible(caret)
+    }
+
+    // MARK: Multi-cursor editing and movement
+
+    override func cancelOperation(_ sender: Any?) {
+        if hasMultipleCursors { clearExtraCursors() } else { super.cancelOperation(sender) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let flags = event.modifierFlags
+        guard flags.contains(.option), !flags.contains(.command), !flags.contains(.shift), event.clickCount == 1 else {
+            super.mouseDown(with: event)
+            return
+        }
+        // ⌥-click adds a cursor; ⌥-drag makes a column selection (NSTextView's own).
+        let before = allCursorRanges
+        isSettingCursors = true
+        super.mouseDown(with: event)          // returns when the mouse goes up
+        isSettingCursors = false
+        let after = selectedRanges.map(\.rangeValue)
+        if after.count == 1, after[0].length == 0 {
+            let click = after[0]
+            if before.count > 1, let existing = before.firstIndex(where: { $0.length == 0 && $0.location == click.location }) {
+                var remaining = before
+                remaining.remove(at: existing)       // ⌥-click on a cursor removes it
+                setCursors(remaining, primary: remaining.last)
+            } else {
+                setCursors(before + [click], primary: click)
+            }
+        } else {
+            extraCursors = []
+            onCursorsChange?()
+        }
+    }
+
+    override func moveLeft(_ sender: Any?) {
+        guard hasMultipleCursors else { super.moveLeft(sender); return }
+        moveCursors { range, text in
+            range.length > 0 ? range.location : (range.location > 0 ? text.rangeOfComposedCharacterSequence(at: range.location - 1).location : 0)
+        }
+    }
+
+    override func moveRight(_ sender: Any?) {
+        guard hasMultipleCursors else { super.moveRight(sender); return }
+        moveCursors { range, text in
+            range.length > 0 ? NSMaxRange(range) : (range.location < text.length ? NSMaxRange(text.rangeOfComposedCharacterSequence(at: range.location)) : range.location)
+        }
+    }
+
+    override func moveUp(_ sender: Any?) {
+        guard hasMultipleCursors else { super.moveUp(sender); return }
+        moveCursors { range, text in MultiCursor.caret(movedFrom: range.location, lines: -1, in: text) ?? range.location }
+    }
+
+    override func moveDown(_ sender: Any?) {
+        guard hasMultipleCursors else { super.moveDown(sender); return }
+        moveCursors { range, text in MultiCursor.caret(movedFrom: NSMaxRange(range), lines: 1, in: text) ?? NSMaxRange(range) }
+    }
+
+    override func moveToBeginningOfLine(_ sender: Any?) {
+        guard hasMultipleCursors else { super.moveToBeginningOfLine(sender); return }
+        moveCursors { range, text in text.lineRange(for: NSRange(location: range.location, length: 0)).location }
+    }
+
+    override func moveToLeftEndOfLine(_ sender: Any?) {
+        guard hasMultipleCursors else { super.moveToLeftEndOfLine(sender); return }
+        moveToBeginningOfLine(sender)
+    }
+
+    override func moveToEndOfLine(_ sender: Any?) {
+        guard hasMultipleCursors else { super.moveToEndOfLine(sender); return }
+        moveCursors { range, text in
+            var end = 0
+            text.getLineStart(nil, end: nil, contentsEnd: &end, for: NSRange(location: NSMaxRange(range), length: 0))
+            return end
+        }
+    }
+
+    override func moveToRightEndOfLine(_ sender: Any?) {
+        guard hasMultipleCursors else { super.moveToRightEndOfLine(sender); return }
+        moveToEndOfLine(sender)
+    }
+
+    override func deleteForward(_ sender: Any?) {
+        guard hasMultipleCursors else { super.deleteForward(sender); return }
+        let ranges = MultiCursor.rangesToDeleteForward(allCursorRanges, in: string as NSString)
+        replaceCursorRanges(ranges, with: Array(repeating: "", count: ranges.count))
+    }
+
+    override func copy(_ sender: Any?) {
+        guard hasMultipleCursors else { super.copy(sender); return }
+        let text = string as NSString
+        let pieces = allCursorRanges.filter { $0.length > 0 }.map { text.substring(with: $0) }
+        guard !pieces.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(pieces.joined(separator: "\n"), forType: .string)
+    }
+
+    override func cut(_ sender: Any?) {
+        guard hasMultipleCursors else { super.cut(sender); return }
+        copy(sender)
+        let ranges = allCursorRanges.filter { $0.length > 0 }
+        guard !ranges.isEmpty else { return }
+        replaceCursorRanges(ranges, with: Array(repeating: "", count: ranges.count), actionName: "Cut")
+    }
+
+    override func paste(_ sender: Any?) {
+        guard hasMultipleCursors, let clip = NSPasteboard.general.string(forType: .string) else { super.paste(sender); return }
+        let ranges = allCursorRanges
+        // One line per cursor when the counts match (e.g. copied from as many cursors).
+        var lines = clip.components(separatedBy: "\n")
+        if lines.count == ranges.count + 1, lines.last == "" { lines.removeLast() }
+        let pieces = lines.count == ranges.count ? lines : Array(repeating: clip, count: ranges.count)
+        replaceCursorRanges(ranges, with: pieces, actionName: "Paste")
     }
 
     /// The full-width rectangle of the line the cursor is on (all wrapped parts), or nil
@@ -62,6 +350,17 @@ final class EditorTextView: NSTextView {
     // MARK: Auto-indent
 
     override func insertNewline(_ sender: Any?) {
+        if hasMultipleCursors {
+            let text = string as NSString
+            let ranges = allCursorRanges
+            let pieces = ranges.map { range -> String in
+                let start = text.lineRange(for: NSRange(location: range.location, length: 0)).location
+                let before = text.substring(with: NSRange(location: start, length: range.location - start))
+                return lineEnding().characters + String(Indentation.leadingWhitespace(of: Substring(before)))
+            }
+            replaceCursorRanges(ranges, with: pieces)
+            return
+        }
         let text = string as NSString
         let selection = selectedRange()
         let lineStart = text.lineRange(for: NSRange(location: selection.location, length: 0)).location
@@ -83,6 +382,7 @@ final class EditorTextView: NSTextView {
     // MARK: Tab / Shift-Tab
 
     override func insertTab(_ sender: Any?) {
+        if hasMultipleCursors { typeAtAllCursors(indentation().unit); return }
         let selection = selectedRange()
         let selected = (string as NSString).substring(with: selection)
         if selected.contains(where: \.isNewline) {
@@ -135,6 +435,11 @@ final class EditorTextView: NSTextView {
     // MARK: Brackets
 
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
+        if hasMultipleCursors, replacementRange.location == NSNotFound || replacementRange == selectedRange() {
+            let typed = (insertString as? String) ?? (insertString as? NSAttributedString)?.string ?? ""
+            typeAtAllCursors(typed)
+            return
+        }
         guard autoClosesBrackets, let typed = insertString as? String, typed.count == 1, let char = typed.first else {
             super.insertText(insertString, replacementRange: replacementRange)
             return
@@ -167,6 +472,11 @@ final class EditorTextView: NSTextView {
     }
 
     override func deleteBackward(_ sender: Any?) {
+        if hasMultipleCursors {
+            let ranges = MultiCursor.rangesToDeleteBackward(allCursorRanges, in: string as NSString)
+            replaceCursorRanges(ranges, with: Array(repeating: "", count: ranges.count))
+            return
+        }
         let selection = selectedRange()
         // Backspace inside an empty pair "(|)" removes both.
         if autoClosesBrackets, selection.length == 0,

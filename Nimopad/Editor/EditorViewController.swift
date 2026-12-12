@@ -17,6 +17,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     /// The status bar to keep up to date (set by the workspace for the active editor only).
     weak var statusBar: StatusBarView? { didSet { if statusBar != nil { configureStatusMenus(); updateStatus() } } }
     var textDocumentForTesting: TextDocument? { textDocument }
+    /// Large-file mode: this viewer is shown instead of the text view.
+    private(set) var largeViewer: LargeFileViewer?
+    /// The view that should get the keyboard focus.
+    var focusView: NSView { largeViewer?.textView ?? textView }
     private(set) var theme: Theme = .paper
 
     init(document: TextDocument) {
@@ -42,6 +46,24 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     override func loadView() {
         let container = AppearanceObservingView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         container.onAppearanceChange = { [weak self] in self?.applyTheme() }
+        if let file = textDocument?.largeFile {
+            let viewer = LargeFileViewer(file: file)
+            viewer.onChange = { [weak self] in self?.updateStatus() }
+            viewer.onOpenAsText = { [weak self] in self?.openLargeFileAsText() }
+            viewer.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(viewer)
+            NSLayoutConstraint.activate([
+                viewer.topAnchor.constraint(equalTo: container.topAnchor),
+                viewer.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                viewer.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                viewer.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            ])
+            largeViewer = viewer
+            view = container
+            NotificationCenter.default.addObserver(self, selector: #selector(documentStateDidChange),
+                                                   name: TextDocument.stateDidChange, object: textDocument)
+            return
+        }
         // Editor on the left, optional Markdown preview on the right (hidden views take no space).
         let panes = NSStackView(views: [scrollView, preview])
         panes.orientation = .horizontal
@@ -85,6 +107,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         textView.lineEnding = { [weak document] in document?.lineEnding ?? .lf }
         textView.indentation = { [weak document] in document?.indentation ?? EditorSettings.defaultIndentation }
         textView.documentUndoManager = { [weak document] in document?.undoManager }
+        textView.onCursorsChange = { [weak self] in self?.updateStatus() }
         textView.isRichText = false
         textView.importsGraphics = false
         textView.allowsUndo = true
@@ -216,6 +239,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     /// The editor just became the visible one.
     func didBecomeActive() {
+        guard largeViewer == nil else { updateStatus(); return }
         applyTheme()
         if EditorSettings.wrapLines { applyWrap(true) }
         gutter.updateThickness()
@@ -232,12 +256,26 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     func updateStatus() {
         guard let document = textDocument, let statusBar else { return }
+        if let viewer = largeViewer {
+            let line = (viewer.textView.selection?.lowerBound ?? viewer.textView.topLine) + 1
+            statusBar.positionLabel.stringValue = "Ln \(line.formatted())"
+            statusBar.selectionLabel.stringValue = "Read-only"
+            let count = viewer.file.lineCount
+            statusBar.linesLabel.stringValue = (viewer.file.isIndexed ? "" : "≥ ") + (count == 1 ? "1 line" : "\(count.formatted()) lines")
+            statusBar.setTitle(document.indentation.label, for: statusBar.indentButton)
+            statusBar.setTitle(document.encoding.label + (document.hasBOM ? " with BOM" : ""), for: statusBar.encodingButton)
+            statusBar.setTitle(document.lineEnding.label, for: statusBar.lineEndingButton)
+            statusBar.setTitle(document.language.name, for: statusBar.languageButton)
+            return
+        }
         let index = document.lineIndex
         let selection = textView.selectedRange()
         let line = index.lineNumber(at: selection.location)
         let column = selection.location - index.startOffset(ofLine: line) + 1
         statusBar.positionLabel.stringValue = "Ln \(line), Col \(column)"
-        if selection.length > 0 {
+        if textView.hasMultipleCursors {
+            statusBar.selectionLabel.stringValue = "\(textView.allCursorRanges.count) cursors"
+        } else if selection.length > 0 {
             let lastLine = index.lineNumber(at: max(selection.location, NSMaxRange(selection) - 1))
             let lines = lastLine - line + 1
             statusBar.selectionLabel.stringValue = lines > 1 ? "\(selection.length) selected · \(lines) lines" : "\(selection.length) selected"
@@ -333,6 +371,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     /// Toolbar ▸ Find: opens the find bar even when the sidebar has the keyboard focus.
     @objc func showFindBar(_ sender: Any?) {
+        if let largeViewer { largeViewer.focusFind(); return }
         view.window?.makeFirstResponder(textView)
         let item = NSMenuItem()
         item.tag = NSTextFinder.Action.showFindInterface.rawValue
@@ -370,7 +409,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         guard let window = view.window, let document = textDocument else { return }
         let alert = NSAlert()
         alert.messageText = "Go to Line"
-        alert.informativeText = "Enter a line number (1–\(document.lineIndex.lineCount.formatted())), or line:column."
+        let lineCount = largeViewer?.file.lineCount ?? document.lineIndex.lineCount
+        alert.informativeText = "Enter a line number (1–\(lineCount.formatted())), or line:column."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         field.placeholderString = "e.g. 120 or 120:8"
         alert.accessoryView = field
@@ -387,6 +427,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     func jump(toLine line: Int, column: Int?) {
         guard let document = textDocument else { return }
+        if let largeViewer { largeViewer.goTo(line: line - 1); return }
         let text = textView.string as NSString
         let start = document.lineIndex.startOffset(ofLine: line)
         let lineRange = text.lineRange(for: NSRange(location: min(start, text.length), length: 0))
@@ -413,6 +454,15 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let document = textDocument else { return false }
+        if largeViewer != nil {
+            // Read-only: only moving around and the app-wide view settings make sense.
+            switch item.action {
+            case #selector(goToLine(_:)), #selector(toggleWordWrap(_:)), #selector(toggleInvisibles(_:)),
+                 #selector(toggleLineNumbers(_:)), #selector(toggleCurrentLineHighlight(_:)), #selector(makeTextBigger(_:)),
+                 #selector(makeTextSmaller(_:)), #selector(makeTextDefaultSize(_:)): return true
+            default: return false
+            }
+        }
         switch item.action {
         case #selector(setLineEnding(_:)):
             item.state = LineEnding.allCases[item.tag] == document.lineEnding ? .on : .off
@@ -448,10 +498,20 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         return true
     }
 
+    /// "Open as Text" in the large-file banner: reopen the file fully in the normal editor.
+    func openLargeFileAsText() {
+        guard let document = textDocument, let url = document.fileURL else { return }
+        let workspace = WorkspaceWindowController.shared
+        TextDocument.openNormallyDespiteSize.insert(url.standardizedFileURL)
+        let wasPinned = document.isPinned
+        document.close()
+        if let reopened = workspace.openFile(url, preview: false), wasPinned { workspace.togglePin(reopened) }
+    }
+
     // MARK: Helpers
 
     /// Replaces the whole text as one undoable step.
-    private func replaceAllText(with text: String, actionName: String) {
+    func replaceAllText(with text: String, actionName: String) {
         let full = NSRange(location: 0, length: (textView.string as NSString).length)
         let selection = textView.selectedRange()
         guard textView.shouldChangeText(in: full, replacementString: text) else { return }

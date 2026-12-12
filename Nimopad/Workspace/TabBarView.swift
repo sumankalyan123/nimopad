@@ -5,6 +5,11 @@ import SwiftUI
 @MainActor
 final class WorkspaceContentViewController: NSViewController {
     let toolStrip = ToolStripView()
+    /// Find in Files results, under the editor (hidden until ⇧⌘F).
+    let findPanel = FindInFilesPanel()
+    private let findPanelHandle = PanelResizeHandle()
+    private var findPanelHeight: NSLayoutConstraint!
+    var isShowingFindPanel: Bool { !findPanel.isHidden }
     let tabBar = TabBarView()
     let statusBar = StatusBarView()
     private let editorHost = NSView()
@@ -20,7 +25,7 @@ final class WorkspaceContentViewController: NSViewController {
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
-        for subview in [toolStrip, tabBar, editorHost, statusBar] as [NSView] {
+        for subview in [toolStrip, tabBar, editorHost, findPanel, findPanelHandle, statusBar] as [NSView] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(subview)
         }
@@ -41,7 +46,14 @@ final class WorkspaceContentViewController: NSViewController {
             editorHost.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
             editorHost.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             editorHost.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            editorHost.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
+            editorHost.bottomAnchor.constraint(equalTo: findPanel.topAnchor),
+            findPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            findPanel.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            findPanel.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
+            findPanelHandle.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            findPanelHandle.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            findPanelHandle.centerYAnchor.constraint(equalTo: findPanel.topAnchor),
+            findPanelHandle.heightAnchor.constraint(equalToConstant: 7),
             statusBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             statusBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             statusBar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
@@ -51,6 +63,17 @@ final class WorkspaceContentViewController: NSViewController {
             welcome.leadingAnchor.constraint(equalTo: editorHost.leadingAnchor),
             welcome.trailingAnchor.constraint(equalTo: editorHost.trailingAnchor),
         ])
+        findPanelHeight = findPanel.heightAnchor.constraint(equalToConstant: 0)
+        findPanelHeight.isActive = true
+        findPanel.isHidden = true
+        findPanelHandle.isHidden = true
+        findPanelHandle.onDrag = { [weak self] delta in
+            guard let self else { return }
+            let maxHeight = max(160, self.view.bounds.height - 220)
+            let height = min(max(self.findPanelHeight.constant + delta, 120), maxHeight)
+            self.findPanelHeight.constant = height
+            UserDefaults.standard.set(Double(height), forKey: "findPanelHeight")
+        }
         view = root
         NotificationCenter.default.addObserver(self, selector: #selector(toolStripConfigDidChange),
                                                name: ToolStripConfig.didChange, object: nil)
@@ -58,6 +81,15 @@ final class WorkspaceContentViewController: NSViewController {
     }
 
     @objc private func toolStripConfigDidChange() { applyToolStripVisibility() }
+
+    /// Shows or hides the Find in Files panel (its height is remembered).
+    func setFindPanelVisible(_ visible: Bool) {
+        _ = view
+        findPanel.isHidden = !visible
+        findPanelHandle.isHidden = !visible
+        let saved = UserDefaults.standard.double(forKey: "findPanelHeight")
+        findPanelHeight.constant = visible ? (saved >= 120 ? saved : 260) : 0
+    }
 
     private func applyToolStripVisibility() {
         let visible = ToolStripConfig.isVisible
@@ -101,6 +133,21 @@ final class WorkspaceContentViewController: NSViewController {
             onOpenRecent: { workspace.open($0) },
             onCommandPalette: { workspace.showCommandPalette(nil) })
     }
+}
+
+/// The thin strip on the Find in Files panel's top edge: drag it to resize the panel.
+final class PanelResizeHandle: NSView {
+    var onDrag: ((CGFloat) -> Void)?
+    private var last: NSPoint?
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeUpDown) }
+    override func mouseDown(with event: NSEvent) { last = event.locationInWindow }
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = last else { return }
+        let point = event.locationInWindow
+        onDrag?(point.y - start.y)      // window coordinates: up is positive = taller panel
+        last = point
+    }
+    override func mouseUp(with event: NSEvent) { last = nil }
 }
 
 /// The horizontal tab bar. Pinned tabs come first and show a pin. The preview tab's title

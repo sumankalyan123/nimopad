@@ -182,10 +182,13 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         app("Open…", "File") { NSDocumentController.shared.openDocument(nil) }
         app("Open Folder…", "File") { workspace.openFolderPanel(nil) }
         app("Save", "File") { workspace.activeDocument?.save(nil) }
+        app("Save All", "File") { workspace.saveAllDocuments(nil) }
+        app("Find in Files…", "Edit") { workspace.showFindInFiles(nil) }
         app("Go to Line…", "Edit") { workspace.activeDocument?.editor?.goToLine(nil) }
         app(workspace.activeDocument?.isPinned == true ? "Unpin Tab" : "Pin Tab", "Tabs") { workspace.togglePinTab(nil) }
         app("Close Other Tabs", "Tabs") { workspace.closeOtherTabs(nil) }
         app("Toggle Sidebar", "View") { workspace.toggleWorkspaceSidebar(nil) }
+        app("Filter Files in Sidebar", "View") { workspace.focusSidebarFilter(nil) }
         app("Toggle Markdown Preview", "View") { workspace.activeDocument?.editor?.toggleMarkdownPreview(nil) }
         app("Toggle Word Wrap", "View") { EditorSettings.wrapLines.toggle() }
         app("Toggle Invisible Characters", "View") { EditorSettings.showInvisibles.toggle() }

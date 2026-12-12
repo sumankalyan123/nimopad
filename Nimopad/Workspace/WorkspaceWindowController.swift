@@ -62,6 +62,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
         sidebar.workspace = self
         content.tabBar.workspace = self
+        content.findPanel.workspace = self
 
         Self.sharedIfCreated = self
     }
@@ -129,7 +130,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             editor.statusBar = content.statusBar
             editor.didBecomeActive()
         }
-        window?.makeFirstResponder(editor.textView)
+        window?.makeFirstResponder(editor.focusView)
         updateWindowTitle()
         reloadTabs()
         SessionManager.shared.stateDidChange()
@@ -350,6 +351,48 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         CommandPalette.shared.show(over: window)
     }
 
+    // MARK: Find in Files
+
+    /// Edit ▸ Find ▸ Find in Files… (⇧⌘F)
+    @objc func showFindInFiles(_ sender: Any?) {
+        showWindow(nil)
+        let panel = content.findPanel
+        let wasHidden = !content.isShowingFindPanel
+        panel.reloadScopes()
+        if wasHidden {
+            // Search the open folders if there are any, else the open tabs.
+            panel.select(scope: folders.isEmpty ? .openTabs : .allFolders)
+        }
+        content.setFindPanelVisible(true)
+        var selected: String?
+        if let editor = activeDocument?.editor, activeDocument?.isLargeFile == false {
+            let range = editor.textView.selectedRange()
+            if range.length > 0, range.length < 200 { selected = (editor.textView.string as NSString).substring(with: range) }
+        }
+        panel.focus(prefill: selected)
+    }
+
+    func hideFindInFiles() {
+        content.setFindPanelVisible(false)
+        if let editor = activeDocument?.editor { window?.makeFirstResponder(editor.focusView) }
+    }
+
+    /// File ▸ Save All (⌥⌘S): saves every tab that has a file and unsaved changes.
+    /// (Untitled tabs stay safe in the session, as always.)
+    @objc func saveAllDocuments(_ sender: Any?) {
+        for document in tabs where document.isDocumentEdited && document.fileURL != nil && !document.isLargeFile {
+            document.save(nil)
+        }
+    }
+
+    var hasUnsavedFiles: Bool { tabs.contains { $0.isDocumentEdited && $0.fileURL != nil } }
+
+    /// View ▸ Filter Files… (⌥⌘O): jump to the sidebar's filter box.
+    @objc func focusSidebarFilter(_ sender: Any?) {
+        showSidebar()
+        sidebar.focusFilter()
+    }
+
     /// View ▸ Hide Toolbar (⌥⌘T)
     @objc func toggleToolStrip(_ sender: Any?) {
         ToolStripConfig.isVisible.toggle()
@@ -374,6 +417,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return activeDocument != nil
         case #selector(closeOtherTabs(_:)), #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)):
             return tabs.count > 1
+        case #selector(saveAllDocuments(_:)):
+            return hasUnsavedFiles
         case #selector(toggleToolStrip(_:)):
             item.title = ToolStripConfig.isVisible ? "Hide Toolbar" : "Show Toolbar"
             return true

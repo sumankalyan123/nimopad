@@ -20,6 +20,7 @@ enum EditorSettings {
         static let theme = "theme"
         static let fontName = "fontName"
         static let restoreSession = "restoreSession"
+        static let largeFileMB = "largeFileThresholdMB"
     }
 
     static func registerDefaults() {
@@ -36,6 +37,7 @@ enum EditorSettings {
             Key.theme: ThemeChoice.automatic.rawValue,
             Key.fontName: "",
             Key.restoreSession: true,
+            Key.largeFileMB: 50,
         ])
     }
 
@@ -77,6 +79,15 @@ enum EditorSettings {
             set(newValue.width, Key.indentWidth)
         }
     }
+
+    /// Files at least this big open in read-only large-file mode (Settings: 10–500 MB).
+    static var largeFileThresholdMB: Int {
+        get { max(1, UserDefaults.standard.integer(forKey: Key.largeFileMB)) }
+        set { set(max(1, newValue), Key.largeFileMB) }
+    }
+    /// Tests use a tiny limit without touching your settings.
+    static var largeFileThresholdOverride: Int?
+    static var largeFileThreshold: Int { largeFileThresholdOverride ?? largeFileThresholdMB * 1024 * 1024 }
 
     static var themeChoice: ThemeChoice {
         get { ThemeChoice(rawValue: UserDefaults.standard.string(forKey: Key.theme) ?? "") ?? .automatic }
