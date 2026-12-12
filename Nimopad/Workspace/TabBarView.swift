@@ -503,6 +503,12 @@ enum TabMenu {
         add(document.isPinned ? "Unpin Tab" : "Pin Tab") { workspace.togglePin(document) }
         if workspace.isPreview(document) { add("Keep Open") { workspace.makePermanent(document) } }
         menu.addItem(.separator())
+        if let active = workspace.activeDocument, active !== document, !active.isLargeFile, !document.isLargeFile {
+            add("Compare with “\(active.displayName ?? "Active Tab")”") {
+                CompareWindowController.shared.compare(.tab(document.sessionID), with: .tab(active.sessionID))
+            }
+            menu.addItem(.separator())
+        }
         add("Close Tab") { workspace.close(document, force: true) }
         add("Close Other Tabs") { workspace.closeOthers(than: document) }
         add("Close Tabs to the Right") { workspace.closeToTheRight(of: document) }

@@ -210,8 +210,13 @@ final class EditorTextView: NSTextView {
 
     // MARK: Multi-cursor editing and movement
 
+    /// Esc: back to one cursor (otherwise Esc goes on to whoever handles it, e.g. a panel).
     override func cancelOperation(_ sender: Any?) {
-        if hasMultipleCursors { clearExtraCursors() } else { super.cancelOperation(sender) }
+        if hasMultipleCursors {
+            clearExtraCursors()
+        } else {
+            nextResponder?.tryToPerform(#selector(NSResponder.cancelOperation(_:)), with: sender)
+        }
     }
 
     override func mouseDown(with event: NSEvent) {

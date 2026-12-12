@@ -268,9 +268,9 @@ final class WelcomeAndToolbarTests: XCTestCase {
     func testDefaultToolbarHasTheAgreedButtons() {
         XCTAssertEqual(ToolStripConfig.itemIDs,
                        ["sidebar", "newTab", "open", "openFolder", "save", "print",
-                        "undo", "redo", "cut", "copy", "paste", "find", "goToLine",
+                        "undo", "redo", "cut", "copy", "paste", "find", "findInFiles", "goToLine",
                         "wordWrap", "invisibles", "lineNumbers", "preview", "shiftLeft", "shiftRight", "language",
-                        "smaller", "bigger", "pinTab", "tool.json.format", "tool.lines.sort", "tool.case.upper", "tool.case.lower",
+                        "smaller", "bigger", "compare", "pinTab", "tool.json.format", "tool.lines.sort", "tool.case.upper", "tool.case.lower",
                         "palette"])
         XCTAssertEqual(Set(strip.buttons.keys), Set(ToolStripConfig.itemIDs))
         for (id, button) in strip.buttons {

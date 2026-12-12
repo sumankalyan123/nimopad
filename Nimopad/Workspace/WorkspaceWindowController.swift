@@ -351,6 +351,25 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         CommandPalette.shared.show(over: window)
     }
 
+    // MARK: Compare
+
+    /// Tools ▸ Compare… (⌥⌘C): the active tab against another tab.
+    @objc func compareTabs(_ sender: Any?) {
+        CompareWindowController.shared.compareActiveTab()
+    }
+
+    /// Tools ▸ Compare with Clipboard
+    @objc func compareWithClipboard(_ sender: Any?) {
+        guard let active = activeDocument else { return }
+        CompareWindowController.shared.compare(.clipboard, with: .tab(active.sessionID))
+    }
+
+    /// Tools ▸ Compare with Saved Version: what changed since the last save.
+    @objc func compareWithSavedVersion(_ sender: Any?) {
+        guard let active = activeDocument, active.fileURL != nil else { return }
+        CompareWindowController.shared.compare(.savedVersion(active.sessionID), with: .tab(active.sessionID))
+    }
+
     // MARK: Find in Files
 
     /// Edit ▸ Find ▸ Find in Files… (⇧⌘F)
@@ -419,6 +438,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return tabs.count > 1
         case #selector(saveAllDocuments(_:)):
             return hasUnsavedFiles
+        case #selector(compareTabs(_:)), #selector(compareWithClipboard(_:)):
+            return activeDocument.map { !$0.isLargeFile } ?? false
+        case #selector(compareWithSavedVersion(_:)):
+            return activeDocument.map { !$0.isLargeFile && $0.fileURL != nil } ?? false
         case #selector(toggleToolStrip(_:)):
             item.title = ToolStripConfig.isVisible ? "Hide Toolbar" : "Show Toolbar"
             return true

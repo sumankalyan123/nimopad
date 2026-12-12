@@ -514,10 +514,16 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func replaceAllText(with text: String, actionName: String) {
         let full = NSRange(location: 0, length: (textView.string as NSString).length)
         let selection = textView.selectedRange()
+        // Called outside a key/mouse event (Replace All across files, Compare, tests) no undo
+        // group is open; open our own so the change is one undo step and the tab shows as edited.
+        let undo = textView.undoManager
+        let ownGroup = undo.map { $0.groupingLevel == 0 } ?? false
+        if ownGroup { undo?.beginUndoGrouping() }
+        defer { if ownGroup { undo?.endUndoGrouping() } }
         guard textView.shouldChangeText(in: full, replacementString: text) else { return }
         textView.textStorage?.replaceCharacters(in: full, with: text)
         textView.didChangeText()
-        textView.undoManager?.setActionName(actionName)
+        undo?.setActionName(actionName)
         textView.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
     }
 }

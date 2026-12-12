@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var autoCloseBrackets = EditorSettings.autoCloseBrackets
     @State private var indentUsesTabs = EditorSettings.defaultIndentation.usesTabs
     @State private var indentWidth = EditorSettings.defaultIndentation.width
+    @State private var largeFileMB = EditorSettings.largeFileThresholdMB
     private let fonts = EditorSettings.monospacedFontFamilies
 
     var body: some View {
@@ -75,6 +76,18 @@ struct SettingsView: View {
                 Text("Indentation for new tabs")
             } footer: {
                 Text("Files you open keep their own indentation — Nimopad detects it.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Picker("Open read-only when larger than", selection: $largeFileMB) {
+                    ForEach([10, 25, 50, 100, 250, 500], id: \.self) { Text("\($0) MB").tag($0) }
+                }
+                .onChange(of: largeFileMB) { _, value in EditorSettings.largeFileThresholdMB = value }
+            } header: {
+                Text("Large files")
+            } footer: {
+                Text("Big files open instantly in a fast read-only viewer with Find and Go to Line. Click “Open as Text” there to edit one anyway.")
                     .foregroundStyle(.secondary)
             }
 

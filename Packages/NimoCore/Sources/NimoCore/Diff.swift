@@ -38,6 +38,16 @@ public struct DiffResult: Sendable, Equatable {
     /// Runs of rows that differ (each is one "change" for next/previous).
     public var hunks: [Range<Int>]
 
+    public init(leftLines: [String], rightLines: [String], rows: [DiffRow], hunks: [Range<Int>]) {
+        self.leftLines = leftLines
+        self.rightLines = rightLines
+        self.rows = rows
+        self.hunks = hunks
+    }
+
+    /// Nothing compared yet.
+    public static let empty = DiffResult(leftLines: [], rightLines: [], rows: [], hunks: [])
+
     public var isIdentical: Bool { hunks.isEmpty }
     public var addedCount: Int { rows.filter { $0.kind == .added }.count }
     public var removedCount: Int { rows.filter { $0.kind == .removed }.count }

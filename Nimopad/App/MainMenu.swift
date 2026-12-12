@@ -127,6 +127,10 @@ enum MainMenu {
         let menu = NSMenu(title: "Tools")
         menu.addItem(item("Command Palette…", #selector(WorkspaceWindowController.showCommandPalette(_:)), "p", [.command, .shift]))
         menu.addItem(.separator())
+        menu.addItem(item("Compare…", #selector(WorkspaceWindowController.compareTabs(_:)), "c", [.command, .option]))
+        menu.addItem(item("Compare with Clipboard", #selector(WorkspaceWindowController.compareWithClipboard(_:))))
+        menu.addItem(item("Compare with Saved Version", #selector(WorkspaceWindowController.compareWithSavedVersion(_:))))
+        menu.addItem(.separator())
         var groups: [String] = []
         for tool in TextTool.all where !groups.contains(tool.group) { groups.append(tool.group) }
         for group in groups {

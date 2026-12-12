@@ -184,6 +184,11 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         app("Save", "File") { workspace.activeDocument?.save(nil) }
         app("Save All", "File") { workspace.saveAllDocuments(nil) }
         app("Find in Files…", "Edit") { workspace.showFindInFiles(nil) }
+        app("Compare…", "Tools") { workspace.compareTabs(nil) }
+        app("Compare with Clipboard", "Tools") { workspace.compareWithClipboard(nil) }
+        app("Compare with Saved Version", "Tools") { workspace.compareWithSavedVersion(nil) }
+        app("Add Next Occurrence (Multiple Cursors)", "Edit") { workspace.activeDocument?.editor?.textView.selectNextOccurrence(nil) }
+        app("Select All Occurrences", "Edit") { workspace.activeDocument?.editor?.textView.selectAllOccurrences(nil) }
         app("Go to Line…", "Edit") { workspace.activeDocument?.editor?.goToLine(nil) }
         app(workspace.activeDocument?.isPinned == true ? "Unpin Tab" : "Pin Tab", "Tabs") { workspace.togglePinTab(nil) }
         app("Close Other Tabs", "Tabs") { workspace.closeOtherTabs(nil) }

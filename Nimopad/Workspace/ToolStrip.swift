@@ -59,6 +59,8 @@ struct StripTool {
 
             .init(id: "find", title: "Find", symbol: "magnifyingglass", help: "Find and Replace (⌘F)", group: "find",
                   kind: .action(#selector(EditorViewController.showFindBar(_:))), isDefault: true),
+            .init(id: "findInFiles", title: "Find in Files", symbol: "doc.text.magnifyingglass", help: "Find in Files (⇧⌘F)", group: "find",
+                  kind: .action(#selector(WorkspaceWindowController.showFindInFiles(_:))), isDefault: true),
             .init(id: "goToLine", title: "Go to Line", symbol: "arrow.right.to.line", help: "Go to Line… (⌘L)", group: "find",
                   kind: .action(#selector(EditorViewController.goToLine(_:))), isDefault: true),
 
@@ -92,6 +94,8 @@ struct StripTool {
             .init(id: "bigger", title: "Bigger Text", symbol: "textformat.size.larger", help: "Bigger Text (⌘+)", group: "size",
                   kind: .local({ EditorSettings.fontSize += 1 }), isDefault: true),
 
+            .init(id: "compare", title: "Compare", symbol: "rectangle.split.2x1", help: "Compare… (⌥⌘C)", group: "tools",
+                  kind: .action(#selector(WorkspaceWindowController.compareTabs(_:))), isDefault: true),
             .init(id: "pinTab", title: "Pin Tab", symbol: "pin", help: "Pin or Unpin Tab (⌥⌘P)", group: "tools",
                   kind: .action(#selector(WorkspaceWindowController.togglePinTab(_:))), isDefault: true),
         ]
