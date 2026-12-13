@@ -68,12 +68,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// Help ▸ What's New in Nimopad
+    @objc func showWhatsNew(_ sender: Any?) { WhatsNewWindowController.shared.showAll() }
+
+    /// Help ▸ System Requirements: what Nimopad needs, and what this Mac is.
+    @objc func showSystemRequirements(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.messageText = "System Requirements"
+        alert.informativeText = """
+            \(AppInfo.requirements)
+
+            This Mac: \(AppInfo.thisMac), \(AppInfo.thisMacOS).
+            Nimopad \(AppInfo.version) (\(AppInfo.build)).
+            """
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
+    /// Help ▸ Nimopad Website (downloads and release notes).
+    @objc func openWebsite(_ sender: Any?) {
+        guard let page = Bundle.main.infoDictionary?["NimoReleasesPage"] as? String, let url = URL(string: page) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     /// App ▸ Settings… (⌘,)
     @objc func showSettings(_ sender: Any?) {
         SettingsWindowController.shared.showWindow(sender)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Updates (website version): schedules the automatic checks you allowed.
+        Updates.shared.start()
+        // Test aid (also in release builds, for the update test): `-NimoQuitAfter 3` quits
+        // through the normal ⌘Q path after 3 s — which is when Sparkle installs an update.
+        let quitAfter = UserDefaults.standard.double(forKey: "NimoQuitAfter")
+        if quitAfter > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + quitAfter) { NSApp.terminate(nil) }
+        }
+        if !Self.usesScratchSession {
+            // After an update, show what changed (once).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { WhatsNewWindowController.showIfUpdated() }
+        }
         if restoringSession {
             Task { @MainActor in
                 let restored = await SessionManager.shared.restore()
@@ -105,11 +140,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 CommandPalette.shared.searchField.stringValue = query
                 CommandPalette.shared.filter(query)
             }
-        }
-        // Debug aid: `-NimoQuitAfter 3` quits through the normal ⌘Q path after 3 s (end-to-end checks).
-        let quitAfter = UserDefaults.standard.double(forKey: "NimoQuitAfter")
-        if quitAfter > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + quitAfter) { NSApp.terminate(nil) }
         }
         // Debug aid: `-NimoType "text"` types into the front tab after launch (for end-to-end checks).
         if let text = UserDefaults.standard.string(forKey: "NimoType") {
@@ -183,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         func dump(_ view: NSView, _ depth: Int) {
             let layer = view.layer.map { "layer(frame=\($0.frame) contents=\($0.contents != nil) sublayers=\($0.sublayers?.count ?? 0) super=\($0.superlayer === view.superview?.layer) hidden=\($0.isHidden) opacity=\($0.opacity))" } ?? "no-layer"
             out += String(repeating: "  ", count: depth) +
-                "\(type(of: view)) frame=\(view.frame) hidden=\(view.isHidden) alpha=\(view.alphaValue) wantsLayer=\(view.wantsLayer) \(layer)\n"
+                "\(type(of: view)) frame=\(view.frame) hidden=\(view.isHidden) alpha=\(view.alphaValue) wantsLayer=\(view.wantsLayer) appearance=\(view.effectiveAppearance.name.rawValue) vibrancy=\(view.allowsVibrancy)/\(view.effectiveAppearance.allowsVibrancy) \(layer)\n"
             for sub in view.layer?.sublayers ?? [] where !view.subviews.contains(where: { $0.layer === sub }) {
                 let bg = sub.backgroundColor.map { "\($0.components ?? [])" } ?? "nil"
                 out += String(repeating: "  ", count: depth + 1) +

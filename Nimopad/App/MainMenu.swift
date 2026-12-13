@@ -17,7 +17,7 @@ enum MainMenu {
         let window = windowMenu()
         main.addItem(submenu(window))
         NSApp.windowsMenu = window
-        let help = NSMenu(title: "Help")
+        let help = helpMenu()
         main.addItem(submenu(help))
         NSApp.helpMenu = help
         return main
@@ -28,6 +28,7 @@ enum MainMenu {
     private static func appMenu() -> NSMenu {
         let menu = NSMenu(title: "Nimopad")
         menu.addItem(item("About Nimopad", #selector(AppDelegate.showAbout(_:))))
+        menu.addItem(updatesItem())
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
         menu.addItem(.separator())
@@ -43,6 +44,23 @@ enum MainMenu {
         menu.addItem(.separator())
         menu.addItem(item("Quit Nimopad", #selector(NSApplication.terminate(_:)), "q"))
         return menu
+    }
+
+    /// Help: updates, release notes, system requirements, website.
+    private static func helpMenu() -> NSMenu {
+        let menu = NSMenu(title: "Help")
+        menu.addItem(updatesItem())
+        menu.addItem(item("What's New in Nimopad", #selector(AppDelegate.showWhatsNew(_:))))
+        menu.addItem(item("System Requirements", #selector(AppDelegate.showSystemRequirements(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Nimopad Website", #selector(AppDelegate.openWebsite(_:))))
+        return menu
+    }
+
+    private static func updatesItem() -> NSMenuItem {
+        let entry = item("Check for Updates…", #selector(Updates.checkForUpdates(_:)))
+        entry.target = Updates.shared
+        return entry
     }
 
     private static func fileMenu() -> NSMenu {

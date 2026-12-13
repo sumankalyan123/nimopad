@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimopad — the fast, beautiful notepad for Mac</title>
+<meta name="description" content="Nimopad is a fast native text editor for Mac. Tabs that never get lost, Find in Files, Compare, multiple cursors and big-file mode.">
+<link rel="icon" href="icon.png">
+<link rel="alternate" type="application/rss+xml" title="Nimopad updates" href="appcast.xml">
+<style>
+  :root { --bg:#16181D; --panel:#1D2026; --line:#2A2E36; --text:#D7DBE2; --dim:#8A919D; --accent:#2DD4B0; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#FFFFFF; --panel:#F6F7F9; --line:#E3E6EB; --text:#16181D; --dim:#5B6270; --accent:#0B7D69; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font: 16px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 64px 24px 48px; }
+  header { display:flex; gap:24px; align-items:center; }
+  header img { width:112px; height:112px; filter: drop-shadow(0 10px 22px rgba(0,0,0,.28)); }
+  h1 { font-size: 40px; letter-spacing:-.02em; margin:0; }
+  .tagline { color:var(--dim); margin:4px 0 0; font-size:18px; }
+  .download { margin:40px 0 8px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; }
+  .button { display:inline-flex; align-items:center; gap:10px; background:var(--accent); color:#0B1512;
+            font-weight:600; padding:13px 22px; border-radius:11px; text-decoration:none; font-size:17px; }
+  .button:hover { filter: brightness(1.08); }
+  .meta { color:var(--dim); font-size:14px; }
+  section { margin-top:44px; }
+  h2 { font-size:15px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:0 0 12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px 22px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:12px; }
+  .grid div b { display:block; }
+  .grid div span { color:var(--dim); font-size:14px; }
+  ol, ul { margin:6px 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .notes h3 { font-size:15px; margin:14px 0 4px; }
+  code, kbd { font: 13px ui-monospace, "SF Mono", Menlo, monospace; background:var(--line); padding:1px 5px; border-radius:5px; }
+  .note { color:var(--dim); font-size:14px; margin-top:10px; }
+  footer { margin-top:56px; color:var(--dim); font-size:13px; border-top:1px solid var(--line); padding-top:18px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.png" alt="">
+    <div>
+      <h1>Nimopad</h1>
+      <p class="tagline">The fast, beautiful notepad for Mac. Never lose a tab.</p>
+    </div>
+  </header>
+
+  <div class="download">
+    <a class="button" href="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.0/Nimopad-0.1.0.dmg" data-download="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.0/Nimopad-0.1.0.dmg" download>
+      Download Nimopad <!--version-->0.1.0<!--/version-->
+    </a>
+    <span class="meta">Disk image · <!--size-->3.5 MB<!--/size--> · released <!--date-->2026-12-12<!--/date--></span>
+  </div>
+  <p class="meta">For macOS <!--min-macos-->15<!--/min-macos--> or later · one app for Apple silicon and Intel Macs</p>
+
+  <section>
+    <h2>System requirements</h2>
+    <div class="card grid">
+      <div><b>macOS <!--min-macos-->15<!--/min-macos--> Sequoia or later</b><span>Including macOS 26 Tahoe. On older macOS, the Mac says the app needs a newer system and won't open it.</span></div>
+      <div><b>Apple silicon or Intel</b><span>Runs natively on M1–M5 and on Intel Macs that can run macOS 15 — no Rosetta needed.</span></div>
+      <div><b>About 10 MB of disk space</b><span>Works offline. Big files open in a fast read-only viewer.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Install</h2>
+    <div class="card">
+      <ol>
+        <li>Open the downloaded <code>Nimopad-<!--version-->0.1.0<!--/version-->.dmg</code>.</li>
+        <li>Drag <b>Nimopad</b> onto the <b>Applications</b> folder.</li>
+        <li>Open Nimopad from Applications (or Spotlight: <kbd>⌘ Space</kbd>, type “Nimopad”).</li>
+      </ol>
+      <p class="note">If your Mac says Nimopad “can't be opened” or “Apple could not verify” it: open
+        <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b> next to Nimopad.
+        (This early version isn't notarized by Apple yet.)</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Updates</h2>
+    <div class="card">
+      Nimopad checks for new versions itself — <b>Help → Check for Updates…</b>, or automatically if you allow it
+      (Settings → Updates). Each update is signed, and Nimopad installs it only if the signature matches.
+      Checking for updates sends nothing about you or your files.
+    </div>
+  </section>
+
+  <section>
+    <h2>What's new in <!--version-->0.1.0<!--/version--></h2>
+    <div class="card notes"><!--notes--><p>First build for the website.</p>
+<h3>Editing</h3>
+<ul>
+<li>Forever tabs: every tab, saved or not, comes back after you quit or restart</li>
+<li>Syntax colours for 32 languages, Paper (light) and Ink (dark) themes</li>
+<li>Multiple cursors: ⌥-click, ⌘D (next match), ⇧⌘L (all matches), ⌥⌘↑/↓</li>
+<li>Markdown preview (⇧⌘M), command palette (⇧⌘P) and 28 offline text tools</li>
+</ul>
+<h3>Finding and comparing</h3>
+<ul>
+<li>Find in Files (⇧⌘F) with Replace All and Save All (⌥⌘S)</li>
+<li>Compare two tabs, a file, the clipboard or the saved version (⌥⌘C)</li>
+<li>Files over 50 MB open instantly in a read-only viewer</li>
+</ul>
+<h3>Window</h3>
+<ul>
+<li>Slim toolbar that wraps onto more rows in narrow windows</li>
+<li>Redesigned sidebar: filter files (⌥⌘O), New File / Rename / Move to Trash, drag to move, follows the tab you&#x27;re on</li>
+</ul>
+<h3>Updates</h3>
+<ul>
+<li>Help ▸ Check for Updates…, automatic checks in Settings ▸ Updates</li>
+</ul><!--/notes--></div>
+  </section>
+
+  <footer>
+    Your text never leaves your Mac. · <a href="https://github.com/sumankalyan123/nimopad">Source code</a> · <a href="https://github.com/sumankalyan123/nimopad/releases">All versions</a> · © 2026 Nimopad
+  </footer>
+</main>
+</body>
+</html>

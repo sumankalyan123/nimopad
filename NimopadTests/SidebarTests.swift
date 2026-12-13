@@ -72,6 +72,15 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(rowView.guideCount, 2, "one guide for src, one for util")
     }
 
+    func testSidebarTextIsNotBlendedWithTheBlur() throws {
+        // A vibrant appearance blends labels with the window blur (names came out dim).
+        // (On macOS 26 the split view wraps sidebars in a vibrant glass view; ours opts out.)
+        XCTAssertFalse(sidebar.view.effectiveAppearance.allowsVibrancy)
+        XCTAssertFalse(outline.effectiveAppearance.allowsVibrancy)
+        XCTAssertFalse(sidebar.filterField.effectiveAppearance.allowsVibrancy)
+        XCTAssertEqual(sidebar.view.effectiveAppearance.isDark, NSApp.effectiveAppearance.isDark, "still follows light/dark")
+    }
+
     func testBuildFoldersAreQuiet() throws {
         let root = try open().root
         XCTAssertTrue(try XCTUnwrap(node("build", in: root)).isQuiet)

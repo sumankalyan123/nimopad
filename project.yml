@@ -12,9 +12,11 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     MACOSX_DEPLOYMENT_TARGET: "15.0"
+    # The version people see (major.minor.fix). Raise it for each release — see docs/05-releasing.md.
     MARKETING_VERSION: "0.1.0"
+    # The build number. tools/release.sh sets it to the number of git commits, so it only goes up.
     CURRENT_PROJECT_VERSION: "1"
-    # "Sign to Run Locally" for now. We switch to your Apple team before TestFlight / App Store.
+    # "Sign to Run Locally" for now. tools/release.sh signs with your Developer ID once you have one.
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: "-"
     ENABLE_HARDENED_RUNTIME: YES
@@ -24,6 +26,10 @@ settings:
 packages:
   NimoCore:
     path: Packages/NimoCore
+  # Updates for the website version (Help ▸ Check for Updates…). https://sparkle-project.org
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.10.0
 
 targets:
   Nimopad:
@@ -31,18 +37,39 @@ targets:
     platform: macOS
     sources:
       - path: Nimopad
+      # Release notes, shown in Help ▸ What's New in Nimopad.
+      - path: CHANGELOG.md
+        buildPhase: resources
     dependencies:
       - package: NimoCore
+      - package: Sparkle
     entitlements:
       path: Nimopad/Resources/Nimopad.entitlements
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.files.user-selected.read-write: true
         com.apple.security.files.bookmarks.app-scope: true
+        # Only to fetch the update feed and download updates (never your text).
+        com.apple.security.network.client: true
+        # Sparkle's installer runs outside the sandbox and talks to Nimopad through these.
+        com.apple.security.temporary-exception.mach-lookup.global-name:
+          - $(PRODUCT_BUNDLE_IDENTIFIER)-spks
+          - $(PRODUCT_BUNDLE_IDENTIFIER)-spki
     info:
       path: Nimopad/Resources/Info.plist
       properties:
-        CFBundleDisplayName: Nimopad
+        CFBundleDisplayName: $(NIMO_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        # Updates (Sparkle). The feed lists every version; each download is checked against
+        # this public key before it's installed. Nothing about you or your files is sent.
+        SUFeedURL: https://sumankalyan123.github.io/nimopad/appcast.xml
+        SUPublicEDKey: $(NIMO_UPDATE_PUBLIC_KEY)
+        SUEnableInstallerLauncherService: true
+        SUEnableSystemProfiling: false
+        SUScheduledCheckInterval: 86400
+        NimoReleasesPage: https://sumankalyan123.github.io/nimopad/
         LSApplicationCategoryType: public.app-category.developer-tools
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: "© 2026 Nimopad"
@@ -62,12 +89,18 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.nimopad.Nimopad
         PRODUCT_NAME: Nimopad
+        NIMO_DISPLAY_NAME: Nimopad
+        NIMO_UPDATE_PUBLIC_KEY: j2TazJPsuqoNyGU2k6GNFwca0M29t7pOYzrDfcpI+ZA=
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
         Debug:
           # Keep every NimoCore symbol in Debug so the tests (which use the app's copy) link.
           DEAD_CODE_STRIPPING: NO
+          # The copy Xcode runs is a separate app ("Nimopad Dev") with its own tabs and
+          # settings, so it never touches the Nimopad you installed and use every day.
+          PRODUCT_BUNDLE_IDENTIFIER: app.nimopad.Nimopad.debug
+          NIMO_DISPLAY_NAME: Nimopad Dev
 
   NimopadTests:
     type: bundle.unit-test

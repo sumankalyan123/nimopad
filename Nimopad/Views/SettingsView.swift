@@ -105,14 +105,54 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            UpdatesSection()
+
             Section("Privacy") {
-                Label("Nimopad never connects to the internet. Your text stays on this Mac.", systemImage: "lock.shield")
+                Label("Your text never leaves this Mac. Nimopad only goes online to check for updates, if you let it — and sends nothing about you or your files.", systemImage: "lock.shield")
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Settings ▸ Updates (the website version, through Sparkle).
+private struct UpdatesSection: View {
+    @State private var automaticallyChecks = Updates.shared.automaticallyChecks
+    @State private var automaticallyDownloads = Updates.shared.automaticallyDownloads
+    @State private var lastCheck = Updates.shared.lastCheck
+
+    var body: some View {
+        Section {
+            Toggle("Check for updates automatically", isOn: $automaticallyChecks)
+                .onChange(of: automaticallyChecks) { _, value in Updates.shared.automaticallyChecks = value }
+            Toggle("Download and install updates in the background", isOn: $automaticallyDownloads)
+                .disabled(!automaticallyChecks)
+                .onChange(of: automaticallyDownloads) { _, value in Updates.shared.automaticallyDownloads = value }
+            LabeledContent("Version \(AppInfo.version) (\(AppInfo.build))") {
+                Button("Check Now") {
+                    Updates.shared.checkForUpdates(nil)
+                    lastCheck = Updates.shared.lastCheck
+                }
+                .disabled(!Updates.isEnabled)
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Group {
+                if !Updates.isEnabled {
+                    Text("Updates are off in this copy (Nimopad Dev, run from Xcode).")
+                } else if let lastCheck {
+                    Text("Last checked \(lastCheck.formatted(.relative(presentation: .named))). New versions are installed only if they're signed by Nimopad.")
+                } else {
+                    Text("New versions are installed only if they're signed by Nimopad. Help ▸ Check for Updates… works any time.")
+                }
+            }
+            .foregroundStyle(.secondary)
+        }
+        .disabled(!Updates.isEnabled)
     }
 }
 
