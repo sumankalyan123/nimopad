@@ -6,6 +6,28 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.1.3</title>
+      <pubDate>Sun, 13 Dec 2026 17:02:58 GMT</pubDate>
+      <sparkle:version>45</sparkle:version>
+      <sparkle:shortVersionString>0.1.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>Keeping your text safe.</p>
+<ul>
+<li><b>Format JSON only re-indents.</b> Key order, numbers (like <code>19.90</code>) and repeated keys stay exactly as you wrote them. Sort JSON Keys no longer changes numbers either.</li>
+<li><b>Files changed by other apps</b> (git, a formatter, another editor) reload by themselves. If you have unsaved edits in that tab, Nimopad asks whether to keep your edits or load the file.</li>
+<li>The same happens when a file changed while Nimopad was closed, so saving can&#x27;t silently replace the newer version.</li>
+<li>If Nimopad can&#x27;t store your unsaved text (for example, the disk is full), it tells you, keeps trying, and asks about unsaved changes when you quit.</li>
+<li>Tabs of files that aren&#x27;t available (for example, on a drive that isn&#x27;t connected) are kept and come back when the files do.</li>
+<li>A damaged list of open tabs is restored from a backup copy.</li>
+<li>Find in very large files no longer crashes Nimopad.</li>
+<li>UTF-8 files with a byte-order mark and a damaged character now open.</li>
+<li>Files dropped onto the editor or the start screen open in tabs (hold ⌥ to insert the path instead).</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.3/Nimopad-0.1.3.dmg" type="application/octet-stream" sparkle:edSignature="kgEZHgT58Whk9NucZvQ5ZO308rot/pGoac2tnRbucwme7ysRGPwv7qBAwnD7HELQtAHbcKiHS/yhnSg2ehxtDQ==" length="3595435" />
+    </item>
+    <item>
       <title>Nimopad 0.1.2</title>
       <pubDate>Sun, 13 Dec 2026 16:43:32 GMT</pubDate>
       <sparkle:version>41</sparkle:version>
