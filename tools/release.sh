@@ -6,7 +6,8 @@
 #
 # Makes, in dist/<version>/:
 #   Nimopad-<version>.dmg    the download (Intel + Apple silicon in one app)
-#   Nimopad.app              the same app, unpacked
+#   source-commit.txt        the commit it was built from (tools/publish.sh tags it)
+# (Only the .dmg: an unpacked Nimopad.app here would show up in Spotlight as a second Nimopad.)
 # and updates website/appcast.xml (the update feed) and website/index.html (download page).
 # Publish both with tools/publish.sh.
 #
@@ -96,8 +97,7 @@ wait $SMOKE_PID 2>/dev/null || true
 rm -rf "$WORK/smoke"
 say "Launch check passed"
 
-rm -rf "$OUT/Nimopad.app"
-ditto "$APP" "$OUT/Nimopad.app"
+rm -rf "$OUT/Nimopad.app"   # older releases left one here
 
 say "Making the disk image…"
 DMG="$OUT/Nimopad-$VERSION.dmg"
