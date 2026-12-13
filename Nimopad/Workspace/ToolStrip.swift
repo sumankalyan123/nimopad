@@ -44,18 +44,18 @@ struct StripTool {
             .init(id: "closeTab", title: "Close Tab", symbol: "xmark.square", help: "Close Tab (⌘W)", group: "file",
                   kind: .action(#selector(WorkspaceWindowController.closeTab(_:))), isDefault: false),
             .init(id: "print", title: "Print", symbol: "printer", help: "Print… (⌘P)", group: "file",
-                  kind: .action(#selector(NSDocument.printDocument(_:))), isDefault: true),
+                  kind: .action(#selector(NSDocument.printDocument(_:))), isDefault: false),
 
             .init(id: "undo", title: "Undo", symbol: "arrow.uturn.backward", help: "Undo (⌘Z)", group: "edit",
-                  kind: .action(Selector(("undo:"))), isDefault: true),
+                  kind: .action(Selector(("undo:"))), isDefault: false),
             .init(id: "redo", title: "Redo", symbol: "arrow.uturn.forward", help: "Redo (⇧⌘Z)", group: "edit",
-                  kind: .action(Selector(("redo:"))), isDefault: true),
+                  kind: .action(Selector(("redo:"))), isDefault: false),
             .init(id: "cut", title: "Cut", symbol: "scissors", help: "Cut (⌘X)", group: "edit",
-                  kind: .action(#selector(NSText.cut(_:))), isDefault: true),
+                  kind: .action(#selector(NSText.cut(_:))), isDefault: false),
             .init(id: "copy", title: "Copy", symbol: "doc.on.doc", help: "Copy (⌘C)", group: "edit",
-                  kind: .action(#selector(NSText.copy(_:))), isDefault: true),
+                  kind: .action(#selector(NSText.copy(_:))), isDefault: false),
             .init(id: "paste", title: "Paste", symbol: "doc.on.clipboard", help: "Paste (⌘V)", group: "edit",
-                  kind: .action(#selector(NSText.paste(_:))), isDefault: true),
+                  kind: .action(#selector(NSText.paste(_:))), isDefault: false),
 
             .init(id: "find", title: "Find", symbol: "magnifyingglass", help: "Find and Replace (⌘F)", group: "find",
                   kind: .action(#selector(EditorViewController.showFindBar(_:))), isDefault: true),
@@ -230,36 +230,44 @@ final class ToolStripMenu: NSObject, NSMenuDelegate {
 }
 
 /// The slim tool strip above the tabs: flat icons, no bubbles, same colour as the tab row.
-/// The first row sits in the title bar row (in line with the traffic lights). When the
-/// window is too narrow for every button, whole groups move down to a second (third…) row
-/// and the strip grows taller — the tabs simply move down with it.
+/// It sits in the title bar row (in line with the traffic lights) and is always one row:
+/// when the window is too narrow for every button, whole groups from the end move into
+/// the » menu, like Safari's and Xcode's toolbars.
 @MainActor
 final class ToolStripView: NSView {
     static let buttonSize: CGFloat = 26
     static let dividerWidth: CGFloat = 9
     static let spacing: CGFloat = 2
-    static let rowPitch: CGFloat = 32
     private static let margin: CGFloat = 10
     private static let gapBeforeTrailing: CGFloat = 8
+    private static let gapBeforeOverflow: CGFloat = 6
     private static let bottomPadding: CGFloat = 22
-    /// Height of a one-row strip (first row centred in a 32-point title bar).
+    /// Height of the strip (its row centred in a 32-point title bar).
     static let height: CGFloat = 38
 
     private(set) var buttons: [String: StripButton] = [:]
     /// Left-side buttons in their groups, in order; `dividers[i]` sits before `groups[i + 1]`.
     private var groups: [[StripButton]] = []
     private var dividers: [StripDivider] = []
-    /// Buttons kept at the right end of the first row (the command palette).
+    /// Buttons kept at the right end (the command palette).
     private var trailingButtons: [StripButton] = []
-    /// Button ids on each row, as last laid out.
-    private(set) var rows: [[String]] = [[]]
+    /// » : the buttons that don't fit, as a menu.
+    let overflowButton = StripButton(tool: StripTool(id: "overflow", title: "More Buttons", symbol: "chevron.right.2",
+                                                     help: "More buttons", group: "overflow", kind: .local({}), isDefault: false))
+    /// Ids of the buttons in the » menu, as last laid out.
+    private(set) var overflowIDs: [String] = []
     private var firstRowCenter: CGFloat = 16
+    /// A hairline along the bottom, for when nothing sits under the strip (no tab row).
+    var drawsBottomLine = false { didSet { if drawsBottomLine != oldValue { needsDisplay = true } } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         clipsToBounds = true
         setContentHuggingPriority(.required, for: .vertical)
         setContentCompressionResistancePriority(.required, for: .vertical)
+        overflowButton.target = self
+        overflowButton.action = #selector(showOverflowMenu(_:))
+        overflowButton.setAccessibilityLabel("More toolbar buttons")
         NotificationCenter.default.addObserver(self, selector: #selector(rebuild), name: ToolStripConfig.didChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshFromNotification), name: EditorSettings.didChange, object: nil)
         setAccessibilityRole(.toolbar)
@@ -299,112 +307,159 @@ final class ToolStripView: NSView {
                 lastGroup = tool.group
             }
         }
+        addSubview(overflowButton)
         refresh()
         needsLayout = true
-        invalidateIntrinsicContentSize()
     }
 
-    // MARK: Rows
+    // MARK: Layout
 
-    private struct Slot {
-        let view: NSView
-        let row: Int
-        let x: CGFloat
+    private struct Plan {
+        var slots: [(view: NSView, x: CGFloat)] = []
+        var overflow: [StripButton] = []
+        var overflowX: CGFloat = 0
     }
 
-    /// Where every button and divider goes for a strip `width` wide whose first row starts
-    /// at `startX`. Groups stay together; a group only splits if it's wider than a row.
-    private func arrange(width: CGFloat, startX: CGFloat) -> (slots: [Slot], rowCount: Int) {
+    /// Where every button and divider goes in a strip `width` wide whose row starts at
+    /// `startX`. Groups stay together: once one doesn't fit, it and every later group go
+    /// into the » menu (so the order never changes).
+    private func plan(width: CGFloat, startX: CGFloat) -> Plan {
         let size = Self.buttonSize, gap = Self.spacing
+        let separator = gap + Self.dividerWidth + gap
+        func groupWidth(_ group: [StripButton]) -> CGFloat { CGFloat(group.count) * (size + gap) - gap }
         let trailingWidth = trailingButtons.isEmpty ? 0
             : CGFloat(trailingButtons.count) * (size + gap) - gap + Self.gapBeforeTrailing
-        func limit(_ row: Int) -> CGFloat { width - Self.margin - (row == 0 ? trailingWidth : 0) }
-        let separator = gap + Self.dividerWidth + gap
+        let total = groups.enumerated().reduce(CGFloat(0)) { $0 + groupWidth($1.element) + ($1.offset > 0 ? separator : 0) }
+        var limit = width - Self.margin - trailingWidth
+        if startX + total > limit { limit -= Self.gapBeforeOverflow + size }     // room for »
 
-        var slots: [Slot] = []
-        var row = 0
+        var plan = Plan()
         var x = startX
-        var rowIsEmpty = true
+        var isFull = false
         for (index, group) in groups.enumerated() {
-            let groupWidth = CGFloat(group.count) * (size + gap) - gap
-            let lead = rowIsEmpty ? 0 : separator
-            if !rowIsEmpty && x + lead + groupWidth > limit(row) {
-                row += 1; x = startX; rowIsEmpty = true
-            }
-            if !rowIsEmpty, index > 0 {
-                slots.append(Slot(view: dividers[index - 1], row: row, x: x + gap))
-                x += separator
-            }
-            for button in group {
-                if !rowIsEmpty && x + (slots.last?.view is StripDivider ? 0 : gap) + size > limit(row) {
-                    row += 1; x = startX; rowIsEmpty = true        // group wider than a whole row
+            if isFull { plan.overflow += group; continue }
+            let lead = plan.slots.isEmpty ? 0 : separator
+            if x + lead + groupWidth(group) <= limit {
+                if !plan.slots.isEmpty { plan.slots.append((dividers[index - 1], x + gap)); x += separator }
+                for (position, button) in group.enumerated() {
+                    if position > 0 { x += gap }
+                    plan.slots.append((button, x))
+                    x += size
                 }
-                if !rowIsEmpty && !(slots.last?.view is StripDivider) { x += gap }
-                slots.append(Slot(view: button, row: row, x: x))
-                x += size
-                rowIsEmpty = false
+                continue
+            }
+            isFull = true
+            if plan.slots.isEmpty {
+                // Even the first group is too wide for the window: as much of it as fits.
+                for button in group {
+                    let start = plan.slots.isEmpty ? x : x + gap
+                    if plan.overflow.isEmpty && start + size <= limit { plan.slots.append((button, start)); x = start + size }
+                    else { plan.overflow.append(button) }
+                }
+            } else {
+                plan.overflow += group
             }
         }
-        return (slots, row + 1)
+        plan.overflowX = x + Self.gapBeforeOverflow
+        return plan
     }
 
-    /// Button ids per row for a strip `width` wide (first row starting at the left margin).
-    func rows(forWidth width: CGFloat) -> [[String]] {
-        let result = arrange(width: width, startX: Self.margin)
-        var rows = Array(repeating: [String](), count: result.rowCount)
-        for slot in result.slots { if let button = slot.view as? StripButton { rows[slot.row].append(button.tool.id) } }
-        return rows
-    }
-
-    static func height(rows: Int, firstRowCenter: CGFloat = 16) -> CGFloat {
-        firstRowCenter + CGFloat(max(rows, 1) - 1) * rowPitch + bottomPadding
+    /// The ids shown in the strip and in the » menu for a strip `width` wide.
+    func split(forWidth width: CGFloat) -> (shown: [String], overflow: [String]) {
+        let plan = plan(width: width, startX: Self.margin)
+        return (plan.slots.compactMap { ($0.view as? StripButton)?.tool.id } + trailingButtons.map(\.tool.id),
+                plan.overflow.map(\.tool.id))
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: Self.height(rows: rows.count, firstRowCenter: firstRowCenter))
+        NSSize(width: NSView.noIntrinsicMetric, height: firstRowCenter + Self.bottomPadding)
     }
 
     override func layout() {
         super.layout()
-        // First row: centred on the traffic lights (the middle of the title bar), and clear
+        // The row is centred on the traffic lights (the middle of the title bar), and clear
         // of them when the strip reaches the window's left edge (sidebar hidden).
         var startX = Self.margin
         if let window, let zoom = window.standardWindowButton(.zoomButton) {
             let titleBarHeight = window.frame.height - window.contentLayoutRect.maxY
-            if titleBarHeight > 0 { firstRowCenter = (titleBarHeight / 2).rounded() }
+            if titleBarHeight > 0 {
+                let center = (titleBarHeight / 2).rounded()
+                if center != firstRowCenter {
+                    firstRowCenter = center
+                    // A size change made during a layout pass is only picked up by the next one.
+                    DispatchQueue.main.async { [self] in invalidateIntrinsicContentSize() }
+                }
+            }
             let lights = zoom.convert(zoom.bounds, to: self)
             if lights.maxX > 0 { startX = lights.maxX + 12 }
         }
-        let result = arrange(width: bounds.width, startX: startX)
+        let plan = plan(width: bounds.width, startX: startX)
         let size = Self.buttonSize
+        func place(_ view: NSView, x: CGFloat) {
+            let height = view is StripDivider ? 16 : size
+            view.frame = NSRect(x: x, y: (firstRowCenter - height / 2).rounded(),
+                                width: view is StripDivider ? Self.dividerWidth : size, height: height)
+            view.isHidden = false
+        }
         var placed = Set<ObjectIdentifier>()
-        var newRows = Array(repeating: [String](), count: result.rowCount)
-        for slot in result.slots {
-            let center = firstRowCenter + CGFloat(slot.row) * Self.rowPitch
-            let height = slot.view is StripDivider ? 16 : size
-            slot.view.frame = NSRect(x: slot.x, y: (center - height / 2).rounded(), width: slot.view is StripDivider ? Self.dividerWidth : size, height: height)
-            slot.view.isHidden = false
+        for slot in plan.slots {
+            place(slot.view, x: slot.x)
             placed.insert(ObjectIdentifier(slot.view))
-            if let button = slot.view as? StripButton { newRows[slot.row].append(button.tool.id) }
         }
         for divider in dividers where !placed.contains(ObjectIdentifier(divider)) { divider.isHidden = true }
+        for button in plan.overflow { button.isHidden = true }
+        overflowButton.isHidden = plan.overflow.isEmpty
+        if !plan.overflow.isEmpty { place(overflowButton, x: plan.overflowX) }
+        overflowIDs = plan.overflow.map(\.tool.id)
         var x = bounds.width - Self.margin
         for button in trailingButtons.reversed() {
             x -= size
-            button.frame = NSRect(x: x, y: (firstRowCenter - size / 2).rounded(), width: size, height: size)
+            place(button, x: x)
             x -= Self.spacing
-        }
-        if newRows != rows {
-            let heightChanged = newRows.count != rows.count
-            rows = newRows
-            // A size change made during a layout pass is only picked up by the next one.
-            if heightChanged { DispatchQueue.main.async { [self] in invalidateIntrinsicContentSize() } }
         }
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         needsLayout = true
+    }
+
+    // MARK: » menu
+
+    /// The buttons that didn't fit, as menu items (same icons, checkmarks for on/off).
+    func makeOverflowMenu() -> NSMenu {
+        refresh()
+        let menu = NSMenu(title: "More Buttons")
+        menu.autoenablesItems = false
+        var lastGroup: String?
+        for id in overflowIDs {
+            guard let button = buttons[id] else { continue }
+            let tool = button.tool
+            if let lastGroup, lastGroup != tool.group { menu.addItem(.separator()) }
+            lastGroup = tool.group
+            let item: NSMenuItem
+            if case .language = tool.kind {
+                item = NSMenuItem(title: tool.title, action: nil, keyEquivalent: "")
+                let languages = NSMenu(title: tool.title)
+                FormatMenus.languageItems().forEach(languages.addItem)
+                item.submenu = languages
+            } else {
+                item = ClosureMenuItem(title: tool.title) { [weak self, weak button] in
+                    guard let self, let button else { return }
+                    self.buttonClicked(button)
+                }
+            }
+            item.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: nil)
+            item.toolTip = tool.help
+            item.isEnabled = button.isEnabled
+            item.state = button.isOn ? .on : .off
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func showOverflowMenu(_ sender: StripButton) {
+        makeOverflowMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
     }
 
     // MARK: Actions
@@ -457,8 +512,13 @@ final class ToolStripView: NSView {
     override func menu(for event: NSEvent) -> NSMenu? { ToolStripMenu.shared.makeMenu() }
 
     override func draw(_ dirtyRect: NSRect) {
-        Theme.current(for: effectiveAppearance).tabBarBackground.setFill()
+        let theme = Theme.current(for: effectiveAppearance)
+        theme.tabBarBackground.setFill()
         dirtyRect.intersection(bounds).fill()
+        if drawsBottomLine {
+            theme.separator.setFill()
+            NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).intersection(dirtyRect).fill()
+        }
     }
 
     override func viewDidChangeEffectiveAppearance() {

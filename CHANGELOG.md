@@ -5,6 +5,16 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.1.1 — 2026-12-13
+
+A tidier window.
+
+- The toolbar always stays on one row. Buttons that don't fit move into a **»** menu at its end.
+- Fewer toolbar buttons by default. Cut, Copy, Paste, Undo, Redo and Print can be turned back on by right-clicking the toolbar.
+- The tab row hides while no tab is open, and **+** now sits right after the last tab.
+- The sidebar shows only what you can use: Open Tabs appears once a tab is open, and the filter box once there's something to filter.
+- The start screen shows the version, with a link to What's New.
+
 ## 0.1.0 — 2026-12-12
 
 First build for the website.

@@ -24,6 +24,9 @@ final class WorkspaceContentViewController: NSViewController {
     private var toolStripHeight: NSLayoutConstraint!
     private var tabBarHeight: NSLayoutConstraint!
     var tabsInTitleBar: Bool { toolStrip.isHidden }
+    /// With no tab open (and the toolbar showing) the tab row is hidden: the start screen
+    /// sits right under the toolbar instead of under an empty strip.
+    var showsTabRow: Bool { !tabBar.isHidden }
     /// True when no tab is open and the welcome screen is showing.
     var isShowingWelcome: Bool { !welcome.isHidden }
 
@@ -34,6 +37,8 @@ final class WorkspaceContentViewController: NSViewController {
             root.addSubview(subview)
         }
         welcome.translatesAutoresizingMaskIntoConstraints = false
+        // The start screen fits itself to the space; it must never hold the window wide.
+        welcome.sizingOptions = []
         welcome.isHidden = true
         editorHost.addSubview(welcome)
         // Visible: the strip's own height (one row, or more in a narrow window). Hidden: 0.
@@ -93,6 +98,14 @@ final class WorkspaceContentViewController: NSViewController {
     var onTabBarLayout: ((CGFloat, CGFloat, Bool) -> Void)?
     private var lastTabBarLayout: (CGFloat, CGFloat, Bool)?
 
+    /// The first layout can run before the window exists (and nothing may change after
+    /// that, e.g. with no tabs open): report again once the window is on screen.
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        lastTabBarLayout = nil
+        view.needsLayout = true
+    }
+
     override func viewDidLayout() {
         super.viewDidLayout()
         guard let window = view.window, let contentHeight = window.contentView?.bounds.height else { return }
@@ -119,7 +132,16 @@ final class WorkspaceContentViewController: NSViewController {
         let visible = ToolStripConfig.isVisible
         toolStrip.isHidden = !visible
         toolStripHeight.isActive = !visible
-        tabBarHeight.constant = visible ? TabBarView.belowToolbarHeight : TabBarView.height
+        updateTabRow()
+    }
+
+    /// The tab row shows when there are tabs, or when it's the title bar (toolbar hidden).
+    private func updateTabRow() {
+        let toolbar = ToolStripConfig.isVisible
+        let hidden = toolbar && visibleEditor == nil
+        tabBar.isHidden = hidden
+        tabBarHeight.constant = hidden ? 0 : (toolbar ? TabBarView.belowToolbarHeight : TabBarView.height)
+        toolStrip.drawsBottomLine = hidden
         tabBar.needsLayout = true
     }
 
@@ -132,6 +154,7 @@ final class WorkspaceContentViewController: NSViewController {
         }
         visibleEditor = editor
         welcome.isHidden = editor != nil
+        updateTabRow()
         if editor == nil { refreshWelcome() }
         guard let editor, editor.view.superview !== editorHost else { return }
         addChild(editor)
@@ -155,7 +178,8 @@ final class WorkspaceContentViewController: NSViewController {
             onOpenFile: { NSDocumentController.shared.openDocument(nil) },
             onOpenFolder: { workspace.openFolderPanel(nil) },
             onOpenRecent: { workspace.open($0) },
-            onCommandPalette: { workspace.showCommandPalette(nil) })
+            onCommandPalette: { workspace.showCommandPalette(nil) },
+            onWhatsNew: { WhatsNewWindowController.shared.showAll() })
     }
 }
 
@@ -225,8 +249,11 @@ final class TabBarView: NSView {
             scrollView.topAnchor.constraint(equalTo: topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
             leadingInset,
-            scrollView.trailingAnchor.constraint(equalTo: addButton.leadingAnchor, constant: -2),
-            addButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            // + follows the last tab (as in browsers) and stops at the right edge; the tabs
+            // scroll when they don't fit.
+            addButton.leadingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: 2),
+            addButton.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            fitTabs,
             addButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             addButton.widthAnchor.constraint(equalToConstant: 26),
             addButton.heightAnchor.constraint(equalToConstant: 26),
@@ -244,6 +271,16 @@ final class TabBarView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
+
+    /// The tabs' area is as wide as the tabs (weaker than the right-edge limit).
+    private lazy var fitTabs: NSLayoutConstraint = {
+        let constraint = scrollView.widthAnchor.constraint(equalTo: scrollView.documentView!.widthAnchor)
+        constraint.priority = .init(200)
+        return constraint
+    }()
+
+    /// Where the + button is (for tests).
+    var addButtonFrame: NSRect { addButton.frame }
 
     /// Room for the traffic lights when the sidebar is hidden.
     private lazy var leadingInset = scrollView.leadingAnchor.constraint(equalTo: leadingAnchor)

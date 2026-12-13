@@ -24,6 +24,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     private let searchingPlaceholder = SidebarPlaceholder(.searching)
     private var topBarHeight: NSLayoutConstraint!
     private var filterCenter: NSLayoutConstraint!
+    private var bottomBarHeight: NSLayoutConstraint!
+    /// Where the tab row was last reported (to line up again when the filter box comes or goes).
+    private var lastTabBarLayout: (bottom: CGFloat, height: CGFloat, inTitleBar: Bool)?
     /// The tab whose file the tree last scrolled to (so edits don't keep scrolling it).
     private weak var lastFollowedDocument: TextDocument?
 
@@ -123,8 +126,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             bottomBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             bottomBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             bottomBar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            bottomBar.heightAnchor.constraint(equalToConstant: SidebarMetrics.bottomBarHeight),
         ])
+        bottomBarHeight = bottomBar.heightAnchor.constraint(equalToConstant: SidebarMetrics.bottomBarHeight)
+        bottomBarHeight.isActive = true
         view = root
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged),
                                                name: EditorSettings.didChange, object: nil)
@@ -132,24 +136,52 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                                                name: NSWindow.didBecomeKeyNotification, object: nil)
         outlineView.reloadData()
         expandSections()
+        updateChrome()
     }
 
     /// Lines the filter box up with the tab row (and the list's top with the editor's).
     /// `tabBarBottom` is measured from the top of the window.
     func alignWithTabBar(bottom tabBarBottom: CGFloat, height tabBarHeight: CGFloat, inTitleBar: Bool) {
         _ = view
+        lastTabBarLayout = (tabBarBottom, tabBarHeight, inTitleBar)
         guard let window = view.window, let contentHeight = window.contentView?.bounds.height else { return }
         let sidebarTop = contentHeight - view.convert(view.bounds, to: nil).maxY
-        // Tabs up in the title bar (toolbar hidden): that row has the traffic lights here,
-        // so the filter gets its own row below it.
-        let height = inTitleBar ? tabBarBottom - sidebarTop + 38 : tabBarBottom - sidebarTop
-        let center = inTitleBar ? 19 : tabBarHeight / 2
-        guard abs(topBarHeight.constant - height) > 0.5 || abs(-filterCenter.constant - center) > 0.5 else { return }
+        // Tabs up in the title bar (toolbar hidden), or no tab row at all: the filter box
+        // gets its own row below. Without a filter box the top bar just ends with the row.
+        let ownRow = inTitleBar || tabBarHeight < 1
+        let filterRow: CGFloat = filterBox.isHidden ? 0 : 38
+        let height = ownRow ? tabBarBottom - sidebarTop + filterRow : tabBarBottom - sidebarTop
+        let center = ownRow ? 19 : tabBarHeight / 2
+        let minimum = filterBox.isHidden ? 0 : SidebarMetrics.filterHeight + 8
+        let target = max(height, minimum)
+        guard abs(topBarHeight.constant - target) > 0.5 || abs(-filterCenter.constant - center) > 0.5 else { return }
         // Constraint changes made during a layout pass only apply in the next one.
         DispatchQueue.main.async { [self] in
-            topBarHeight.constant = max(height, SidebarMetrics.filterHeight + 8)
+            topBarHeight.constant = target
             filterCenter.constant = -center
         }
+    }
+
+    private var hasFolders: Bool { !(workspace?.folders.isEmpty ?? true) }
+    private var hasTabs: Bool { !(workspace?.tabs.isEmpty ?? true) }
+    /// Open Tabs shows only when there are tabs to list (and, while filtering, matching ones).
+    private var showsOpenTabs: Bool { EditorSettings.sidebarShowsOpenTabs && !visibleTabs.isEmpty }
+    var isShowingFilterBox: Bool { !filterBox.isHidden }
+    var isShowingBottomBar: Bool { !bottomBar.isHidden }
+
+    /// The filter box shows when there's something to filter; the bottom Open Folder… only
+    /// once a folder is open (before that, the "No folder open" message has the button).
+    private func updateChrome() {
+        let showFilter = hasFolders || hasTabs || isFiltering
+        if filterBox.isHidden == showFilter {
+            if !showFilter, let editor = filterField.currentEditor(), view.window?.firstResponder === editor {
+                view.window?.makeFirstResponder(nil)
+            }
+            filterBox.isHidden = !showFilter
+            if let last = lastTabBarLayout { alignWithTabBar(bottom: last.bottom, height: last.height, inTitleBar: last.inTitleBar) }
+        }
+        bottomBar.isHidden = !hasFolders
+        bottomBarHeight.constant = hasFolders ? SidebarMetrics.bottomBarHeight : 0
     }
 
     private func appearanceChanged() {
@@ -162,7 +194,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     @objc private func settingsChanged() {
         guard isViewLoaded else { return }
         let showsTabs = outlineView.row(forItem: openTabsSection) >= 0
-        if showsTabs != EditorSettings.sidebarShowsOpenTabs { reloadKeepingState() }
+        if showsTabs != showsOpenTabs { reloadKeepingState() }
     }
 
     /// Picks up files added or removed outside Nimopad when you come back to the window.
@@ -175,17 +207,14 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func reloadOpenTabs() {
         _ = view
-        guard outlineView.row(forItem: openTabsSection) >= 0 || EditorSettings.sidebarShowsOpenTabs else {
-            syncSelectionWithActiveTab()
-            return
-        }
-        if outlineView.row(forItem: openTabsSection) < 0 {
-            reloadKeepingState()
-        } else {
+        let shown = outlineView.row(forItem: openTabsSection) >= 0
+        if shown != showsOpenTabs { reloadKeepingState(); return }      // the section comes or goes
+        if shown {
             outlineView.reloadItem(openTabsSection, reloadChildren: true)
             if !Self.openTabsCollapsed { outlineView.expandItem(openTabsSection) }
             updateHeaderCell(openTabsSection)
         }
+        updateChrome()
         syncSelectionWithActiveTab()
         outlineView.refreshHover()
     }
@@ -208,6 +237,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.reloadData()
         expandSections()
         for node in expanded { outlineView.expandItem(node) }
+        updateChrome()
         syncSelectionWithActiveTab()
         outlineView.refreshHover()
     }
@@ -405,8 +435,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         case nil:
             let folders = workspace?.folders.map(\.root) ?? []
             // While filtering, Open Tabs only shows when a tab matches.
-            let showsTabs = EditorSettings.sidebarShowsOpenTabs && (!isFiltering || !visibleTabs.isEmpty)
-            var items: [Any] = showsTabs ? [openTabsSection] : []
+            var items: [Any] = showsOpenTabs ? [openTabsSection] : []
             items += folders as [Any]
             if folders.isEmpty && !isFiltering { items.append(noFolderPlaceholder) }
             if isFiltering && filterResults.values.allSatisfy(\.isEmpty)
@@ -455,7 +484,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if let placeholder = item as? SidebarPlaceholder {
             switch placeholder.kind {
             case .noFolder:
-                return SidebarMessageCell(text: "No folder open", detail: "Open one to browse its files here,\nor drop a folder on the sidebar.",
+                return SidebarMessageCell(text: "No folder open", detail: "Drop a folder here, or",
                                           showsButton: true) { [weak self] in self?.workspace?.openFolderPanel(nil) }
             case .noMatches:
                 return SidebarMessageCell(text: "No files match “\(filterQuery)”", detail: nil, showsButton: false, onButton: nil)
@@ -619,6 +648,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     /// View ▸ Filter Files… (⌥⌘O)
     func focusFilter() {
         _ = view
+        guard !filterBox.isHidden else { NSSound.beep(); return }      // nothing to filter yet
         view.window?.makeFirstResponder(filterField)
     }
 
