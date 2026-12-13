@@ -104,4 +104,34 @@ struct TextToolsTests {
         #expect(Set(TextTool.all.map(\.id)).count == TextTool.all.count)
         #expect(TextTool.all.count >= 25)
     }
+
+    @Test("Format JSON only re-indents: key order, numbers and duplicate keys are kept")
+    func jsonKeepsContent() throws {
+        let input = #"{"zeta":1,"alpha":2,"mid":{"y":1,"x":2},"price":19.90,"id":12345678901234567890,"dup":1,"dup":2,"e":1.5E+3,"s":"a\/b \u00e9","empty":{},"list":[]}"#
+        let formatted = try run("json.format", input)
+        #expect(formatted == """
+        {
+          "zeta": 1,
+          "alpha": 2,
+          "mid": {
+            "y": 1,
+            "x": 2
+          },
+          "price": 19.90,
+          "id": 12345678901234567890,
+          "dup": 1,
+          "dup": 2,
+          "e": 1.5E+3,
+          "s": "a\\/b \\u00e9",
+          "empty": {},
+          "list": []
+        }
+        """)
+        #expect(try run("json.minify", formatted) == input, "minify gives back exactly the original")
+        let sorted = try run("json.sortKeys", input)
+        #expect(sorted.contains("\"price\": 19.90"), "sorting keys doesn't rewrite numbers")
+        #expect(sorted.range(of: "\"alpha\"")!.lowerBound < sorted.range(of: "\"zeta\"")!.lowerBound)
+        #expect(sorted.components(separatedBy: "\"dup\"").count == 3, "both duplicate keys stay")
+    }
+
 }

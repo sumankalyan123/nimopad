@@ -5,6 +5,20 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.1.3 — 2026-12-13
+
+Keeping your text safe.
+
+- **Format JSON only re-indents.** Key order, numbers (like `19.90`) and repeated keys stay exactly as you wrote them. Sort JSON Keys no longer changes numbers either.
+- **Files changed by other apps** (git, a formatter, another editor) reload by themselves. If you have unsaved edits in that tab, Nimopad asks whether to keep your edits or load the file.
+- The same happens when a file changed while Nimopad was closed, so saving can't silently replace the newer version.
+- If Nimopad can't store your unsaved text (for example, the disk is full), it tells you, keeps trying, and asks about unsaved changes when you quit.
+- Tabs of files that aren't available (for example, on a drive that isn't connected) are kept and come back when the files do.
+- A damaged list of open tabs is restored from a backup copy.
+- Find in very large files no longer crashes Nimopad.
+- UTF-8 files with a byte-order mark and a damaged character now open.
+- Files dropped onto the editor or the start screen open in tabs (hold ⌥ to insert the path instead).
+
 ## 0.1.2 — 2026-12-13
 
 Fixes.

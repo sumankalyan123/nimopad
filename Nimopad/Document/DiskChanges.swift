@@ -1,0 +1,80 @@
+import AppKit
+
+/// Files changed by other apps (git, formatters, other editors) while they're open in
+/// Nimopad — or while Nimopad was closed, for tabs that came back with unsaved edits.
+///
+/// - A tab without unsaved edits is reloaded quietly (the cursor stays).
+/// - A tab with unsaved edits asks: keep my edits, or load the file from disk. Nothing is
+///   lost without a choice, and a later ⌘S never silently replaces the newer file.
+@MainActor
+enum DiskChanges {
+    private static var isAsking = false
+    private static var pendingCheck: Task<Void, Never>?
+    /// Tests answer instead of the dialog: return true to load the files from disk.
+    static var answerForTests: (([TextDocument]) -> Bool)?
+
+    /// Checks soon (macOS can report one change several times).
+    static func scheduleCheck() {
+        pendingCheck?.cancel()
+        pendingCheck = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            check()
+        }
+    }
+
+    static func check(_ documents: [TextDocument]? = nil) {
+        guard !isAsking else { return }
+        var edited: [TextDocument] = []
+        for document in documents ?? WorkspaceWindowController.shared.tabs where document.changedOnDiskDate != nil {
+            if document.isDocumentEdited {
+                edited.append(document)
+            } else {
+                try? document.reloadFromDisk()
+            }
+        }
+        guard !edited.isEmpty else { return }
+        if let answer = answerForTests {
+            resolve(edited, loadFromDisk: answer(edited))
+            return
+        }
+        ask(edited)
+    }
+
+    private static func ask(_ documents: [TextDocument]) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let names = documents.map { "“\($0.displayName ?? "Untitled")”" }
+        alert.messageText = documents.count == 1
+            ? "\(names[0]) was changed by another app"
+            : "\(documents.count) files were changed by another app"
+        alert.informativeText = (documents.count > 1 ? names.prefix(8).joined(separator: ", ") + ".\n\n" : "")
+            + "You have unsaved edits in Nimopad. Keep your edits (saving will replace the file on disk), "
+            + "or load the file from disk (your edits are discarded)."
+        alert.addButton(withTitle: "Keep My Edits")
+        alert.addButton(withTitle: "Load from Disk")
+        isAsking = true
+        let handle: (NSApplication.ModalResponse) -> Void = { response in
+            isAsking = false
+            resolve(documents, loadFromDisk: response == .alertSecondButtonReturn)
+        }
+        if let window = WorkspaceWindowController.shared.window, window.isVisible, window.attachedSheet == nil {
+            alert.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            handle(alert.runModal())
+        }
+    }
+
+    private static func resolve(_ documents: [TextDocument], loadFromDisk: Bool) {
+        for document in documents {
+            guard let disk = document.changedOnDiskDate else { continue }
+            if loadFromDisk {
+                try? document.reloadFromDisk()
+            } else {
+                // Their decision: saving now replaces the disk version without asking again.
+                document.fileModificationDate = disk
+            }
+        }
+        SessionManager.shared.stateDidChange()
+    }
+}

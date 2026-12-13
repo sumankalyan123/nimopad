@@ -30,6 +30,20 @@ final class SessionManager {
     private var dirty = Set<ObjectIdentifier>()
     /// Whether each tab had a snapshot at the last write (to notice saves / reverts).
     private var hadSnapshot: [UUID: Bool] = [:]
+    /// Tabs whose file couldn't be reopened (e.g. on a drive that isn't connected). They stay
+    /// in the session so they come back once the file is there again (for up to 30 days).
+    private(set) var unavailableTabs: [SessionTab] = []
+    static let unavailableTabLifetime: TimeInterval = 30 * 24 * 3600
+
+    /// The last write failed: unsaved text may exist only in memory. While this is true,
+    /// quitting asks to save like any Mac app, and writes are retried.
+    private(set) var lastWriteFailed = false
+    /// After a failure every edited tab's text is written again, not only changed ones.
+    private var rewriteAllSnapshots = false
+    private var warnedAboutFailure = false
+    private var retryTask: Task<Void, Never>?
+    /// Shows a write failure (tests replace it).
+    var onWriteFailure: (String) -> Void = { message in SessionManager.showWriteFailure(message) }
 
     init(store: SessionStore) {
         self.store = store
@@ -57,13 +71,16 @@ final class SessionManager {
         scheduleWrite()
     }
 
-    /// Called when the app is about to quit: write everything now and keep it.
-    func prepareForTermination() {
+    /// Called when the app is about to quit: write everything now and keep it. Returns
+    /// false if that failed — then quitting must ask to save instead of relying on it.
+    @discardableResult
+    func prepareForTermination() -> Bool {
         // Only once: AppKit closes the documents while quitting, and a second write would
         // record an empty tab list.
-        guard isEnabled, !isTerminating else { return }
-        writeNow(synchronously: true)
+        guard isEnabled, !isTerminating else { return true }
+        guard writeNow(synchronously: true) == nil else { return false }
         isTerminating = true
+        return true
     }
 
     private func scheduleWrite() {
@@ -78,8 +95,10 @@ final class SessionManager {
 
     // MARK: Writing
 
-    /// Writes the tab list and any changed snapshots.
-    func writeNow(synchronously: Bool) {
+    /// Writes the tab list and any changed snapshots. When `synchronously`, returns the
+    /// failure (nil = written); otherwise failures are reported when the write finishes.
+    @discardableResult
+    func writeNow(synchronously: Bool) -> String? {
         pendingWrite?.cancel()
         let documents = orderedDocuments()
         var tabs: [SessionTab] = []
@@ -100,10 +119,11 @@ final class SessionManager {
                 selectionLocation: selection.location,
                 selectionLength: selection.length,
                 isPinned: document.isPinned ? true : nil,
-                languageID: document.languageIsManual ? document.language.id : nil))
+                languageID: document.languageIsManual ? document.language.id : nil,
+                diskModificationDate: document.fileURL == nil ? nil : document.fileModificationDate))
 
             let key = ObjectIdentifier(document)
-            if edited && (dirty.contains(key) || hadSnapshot[document.sessionID] != true) {
+            if edited && (dirty.contains(key) || hadSnapshot[document.sessionID] != true || rewriteAllSnapshots) {
                 snapshotWrites.append((document.sessionID, document.textStorage.string))
             } else if !edited && hadSnapshot[document.sessionID] == true {
                 snapshotWrites.append((document.sessionID, nil))
@@ -111,6 +131,11 @@ final class SessionManager {
             hadSnapshot[document.sessionID] = edited
         }
         dirty.removeAll()
+        rewriteAllSnapshots = false
+        // Unavailable files stay listed (unless one has been opened again meanwhile).
+        let openPaths = Set(documents.compactMap { $0.fileURL?.standardizedFileURL.path })
+        unavailableTabs.removeAll { tab in tab.filePath.map { openPaths.contains(URL(fileURLWithPath: $0).standardizedFileURL.path) } ?? false }
+        tabs += unavailableTabs
 
         let workspace = WorkspaceWindowController.shared
         let folderBookmarks = workspace.folders.compactMap(\.bookmark)
@@ -119,14 +144,63 @@ final class SessionManager {
                                  sidebarWidth: Double(workspace.sidebarWidth))
         let keep = Set(tabs.filter(\.hasSnapshot).map(\.id))
         let writes = snapshotWrites   // immutable copy for the background queue
-        let work: @Sendable () -> Void = { [store] in
+        let work: @Sendable () -> String? = { [store] in
+            var failure: String?
             for (id, text) in writes {
-                if let text { try? store.writeSnapshot(text, for: id) } else { store.deleteSnapshot(for: id) }
+                if let text {
+                    do { try store.writeSnapshot(text, for: id) } catch { failure = failure ?? error.localizedDescription }
+                } else {
+                    store.deleteSnapshot(for: id)
+                }
             }
-            try? store.saveState(state)
-            store.pruneSnapshots(keeping: keep)
+            do { try store.saveState(state) } catch { failure = failure ?? error.localizedDescription }
+            if failure == nil { store.pruneSnapshots(keeping: keep) }
+            return failure
         }
-        if synchronously { ioQueue.sync(execute: work) } else { ioQueue.async(execute: work) }
+        if synchronously {
+            let failure = ioQueue.sync(execute: work)
+            writeFinished(failure: failure)
+            return failure
+        }
+        ioQueue.async { [weak self] in
+            let failure = work()
+            Task { @MainActor [weak self] in self?.writeFinished(failure: failure) }
+        }
+        return nil
+    }
+
+    private func writeFinished(failure: String?) {
+        guard let failure else {
+            lastWriteFailed = false
+            warnedAboutFailure = false
+            return
+        }
+        lastWriteFailed = true
+        rewriteAllSnapshots = true
+        if !warnedAboutFailure {
+            warnedAboutFailure = true
+            onWriteFailure(failure)
+        }
+        // Try again in a while (the disk may have space again, the folder be fixed…).
+        retryTask?.cancel()
+        retryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, let self, self.lastWriteFailed, !self.isTerminating else { return }
+            self.writeNow(synchronously: false)
+        }
+    }
+
+    /// "Nimopad can't keep your unsaved text": a sheet on the workspace window.
+    static func showWriteFailure(_ message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Nimopad can't keep your unsaved changes right now"
+        alert.informativeText = "Saving them for the next launch failed: \(message)\n\nNimopad keeps trying. Until it works, save your files yourself (⌘S); quitting will ask about unsaved changes."
+        if let window = WorkspaceWindowController.shared.window, window.isVisible {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
     }
 
     /// Waits until queued background writes are done (used by tests).
@@ -145,11 +219,28 @@ final class SessionManager {
 
     // MARK: Restoring
 
+    /// What happened while bringing the last session back (for a message at launch).
+    struct RestoreReport {
+        var restoredCount = 0
+        /// Tabs whose file couldn't be reopened; they're kept for later.
+        var unavailable: [SessionTab] = []
+        var recoveredFromCorruption = false
+        var restoredFromBackup = false
+        var needsMessage: Bool { !unavailable.isEmpty || recoveredFromCorruption }
+    }
+
     /// Reopens every tab of the last session. Returns how many tabs came back.
     @discardableResult
-    func restore() async -> Int {
-        guard isEnabled else { return 0 }
-        let state = store.loadState().state
+    func restore() async -> Int { await restoreSession().restoredCount }
+
+    func restoreSession() async -> RestoreReport {
+        var report = RestoreReport()
+        guard isEnabled else { return report }
+        let loaded = store.loadState()
+        let state = loaded.state
+        report.recoveredFromCorruption = loaded.recoveredFromCorruption
+        report.restoredFromBackup = loaded.restoredFromBackup
+        unavailableTabs = []
         let workspace = WorkspaceWindowController.shared
         for bookmark in state.folderBookmarks ?? [] {
             if let url = Self.resolve(bookmark) { workspace.openFolder(url, bookmark: bookmark) }
@@ -160,13 +251,61 @@ final class SessionManager {
                 restored[tab.id] = document
                 if tab.isPinned == true && !document.isPinned { workspace.togglePin(document) }
                 if let id = tab.languageID, let language = Language.with(id: id) { document.setLanguage(language) }
+            } else if !tab.isUntitled, !tab.hasSnapshot {
+                // A file that isn't there right now: keep its tab for later (30 days at most).
+                var kept = tab
+                kept.unavailableSince = tab.unavailableSince ?? Date()
+                if Date().timeIntervalSince(kept.unavailableSince!) < Self.unavailableTabLifetime {
+                    unavailableTabs.append(kept)
+                    report.unavailable.append(kept)
+                }
             }
         }
         if let id = state.selectedTabID, let document = restored[id] {
             workspace.activate(document)
         }
         writeNow(synchronously: false)
-        return restored.count
+        report.restoredCount = restored.count
+        return report
+    }
+
+    /// Stops remembering the files that couldn't be reopened.
+    func forgetUnavailableTabs() {
+        unavailableTabs = []
+        scheduleWrite()
+    }
+
+    /// The launch message: tabs that couldn't come back, or a damaged tab list.
+    static func showReport(_ report: RestoreReport) {
+        guard report.needsMessage else { return }
+        let alert = NSAlert()
+        var lines: [String] = []
+        if report.recoveredFromCorruption {
+            alert.messageText = "Nimopad's list of open tabs was damaged"
+            lines.append(report.restoredFromBackup
+                ? "Your tabs were brought back from a backup copy."
+                : "Tabs with unsaved text were recovered; other files may need to be opened again.")
+        }
+        if !report.unavailable.isEmpty {
+            if !report.recoveredFromCorruption {
+                alert.messageText = report.unavailable.count == 1
+                    ? "A file couldn't be reopened" : "\(report.unavailable.count) files couldn't be reopened"
+            }
+            let names = report.unavailable.prefix(8).map { "• " + ($0.filePath ?? $0.title) }
+            lines.append(names.joined(separator: "\n") + (report.unavailable.count > 8 ? "\n…" : ""))
+            lines.append("They may be on a drive that isn't connected. Their tabs come back when the files are available again.")
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Forget Them")
+        }
+        alert.informativeText = lines.joined(separator: "\n\n")
+        let handle: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .alertSecondButtonReturn { SessionManager.shared.forgetUnavailableTabs() }
+        }
+        if let window = WorkspaceWindowController.shared.window, window.isVisible {
+            alert.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            handle(alert.runModal())
+        }
     }
 
     private func restore(_ tab: SessionTab) async -> TextDocument? {
@@ -178,7 +317,12 @@ final class SessionManager {
             if FileManager.default.fileExists(atPath: url.path),
                let document = WorkspaceWindowController.shared.openFile(url, preview: false, reportErrors: false) {
                 document.sessionID = tab.id
-                if let snapshot { document.restoreUnsavedText(snapshot) }
+                if let snapshot {
+                    document.restoreUnsavedText(snapshot)
+                    // The edits were made on this version of the file. If the file changed
+                    // since (git pull, another editor…), DiskChanges asks before anything is lost.
+                    if let base = tab.diskModificationDate { document.fileModificationDate = base }
+                }
                 document.restoreSelection(location: tab.selectionLocation, length: tab.selectionLength)
                 return document
             }
@@ -208,7 +352,11 @@ final class SessionManager {
 
 /// Quitting never asks to save: forever tabs keep unsaved text for the next launch.
 final class NimoDocumentController: NSDocumentController {
-    override var hasEditedDocuments: Bool { false }
+    /// Normally false (forever tabs keep unsaved text). True while the session can't be
+    /// written, so quitting asks to save like any Mac app.
+    override var hasEditedDocuments: Bool {
+        SessionManager.shared.lastWriteFailed ? super.hasEditedDocuments : false
+    }
 
     /// Quitting (or logging out) asks the document controller to review unsaved documents
     /// — that would show "Do you want to save changes to report.sql?" for every edited
@@ -216,7 +364,12 @@ final class NimoDocumentController: NSDocumentController {
     /// AppKit "all reviewed, go ahead".
     override func reviewUnsavedDocuments(withAlertTitle title: String?, cancellable: Bool, delegate: Any?,
                                          didReviewAllSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
-        SessionManager.shared.prepareForTermination()
+        guard SessionManager.shared.prepareForTermination() else {
+            // The unsaved text couldn't be kept: ask about each document instead.
+            super.reviewUnsavedDocuments(withAlertTitle: title, cancellable: cancellable, delegate: delegate,
+                                         didReviewAllSelector: didReviewAllSelector, contextInfo: contextInfo)
+            return
+        }
         guard let target = delegate as AnyObject?, let selector = didReviewAllSelector,
               let implementation = target.method(for: selector) else { return }
         // - (void)documentController:(NSDocumentController *)c didReviewAll:(BOOL)flag contextInfo:(void *)info

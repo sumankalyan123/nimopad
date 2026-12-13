@@ -52,9 +52,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        SessionManager.shared.prepareForTermination()   // keep every tab, saved or not
-        WorkspaceWindowController.shared.isTerminating = true
-        return .terminateNow
+        // Keep every tab, saved or not…
+        if SessionManager.shared.prepareForTermination() {
+            WorkspaceWindowController.shared.isTerminating = true
+            return .terminateNow
+        }
+        // …unless that can't be written right now: then ask about unsaved changes, like any Mac app.
+        guard NSDocumentController.shared.documents.contains(where: \.isDocumentEdited) else {
+            WorkspaceWindowController.shared.isTerminating = true
+            return .terminateNow
+        }
+        NSDocumentController.shared.reviewUnsavedDocuments(
+            withAlertTitle: "Quit", cancellable: true, delegate: self,
+            didReviewAllSelector: #selector(documentController(_:didReviewAll:contextInfo:)), contextInfo: nil)
+        return .terminateLater
+    }
+
+    @objc private func documentController(_ controller: NSDocumentController, didReviewAll: Bool,
+                                          contextInfo: UnsafeMutableRawPointer?) {
+        if didReviewAll { WorkspaceWindowController.shared.isTerminating = true }
+        NSApp.reply(toApplicationShouldTerminate: didReviewAll)
+    }
+
+    /// Back in Nimopad: pick up files other apps changed meanwhile.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard !restoringSession, !Self.isRunningTests else { return }
+        DiskChanges.check()
     }
 
     /// Files and folders from Finder, the Dock, or `open` on the command line.
@@ -123,11 +146,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if restoringSession {
             Task { @MainActor in
-                let restored = await SessionManager.shared.restore()
+                let report = await SessionManager.shared.restoreSession()
                 restoringSession = false
-                if restored == 0 && NSDocumentController.shared.documents.isEmpty {
+                if report.restoredCount == 0 && NSDocumentController.shared.documents.isEmpty {
                     WorkspaceWindowController.shared.showWelcome()
                 }
+                SessionManager.showReport(report)
+                // Files changed while Nimopad was closed (tabs with unsaved edits are asked about).
+                DiskChanges.check()
             }
         } else if !Self.isRunningTests {
             DispatchQueue.main.async {

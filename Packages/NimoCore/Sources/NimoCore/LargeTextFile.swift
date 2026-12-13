@@ -201,13 +201,15 @@ public final class LargeTextFile: @unchecked Sendable {   // the index is guarde
                 // Look for the anchor byte in both cases; check the needle around each hit.
                 let byte = needle[anchor]
                 let variants: [UInt8] = Self.isASCIILetter(byte) ? [Self.fold(byte), Self.fold(byte) - 32] : [byte]
-                var next = variants.map { v -> Int? in Self.memchrOffset(base, v, from: lower + anchor, to: upper + anchor) }
+                // Never past the end of the file: `upper` can be `total` (reading beyond the mapping crashed).
+                let scanEnd = min(upper + anchor, total)
+                var next = variants.map { v -> Int? in Self.memchrOffset(base, v, from: lower + anchor, to: scanEnd) }
                 var checked = 0
                 while true {
                     guard let (which, position) = next.enumerated().compactMap({ e in e.element.map { (e.offset, $0) } }).min(by: { $0.1 < $1.1 }) else { return nil }
                     let candidate = position - anchor
                     if candidate >= lower, candidate < upper, matches(at: candidate) { return candidate }
-                    next[which] = Self.memchrOffset(base, variants[which], from: position + 1, to: upper + anchor)
+                    next[which] = Self.memchrOffset(base, variants[which], from: position + 1, to: scanEnd)
                     checked += 1
                     if checked & 0xFFFF == 0, isCancelled() { return nil }
                 }

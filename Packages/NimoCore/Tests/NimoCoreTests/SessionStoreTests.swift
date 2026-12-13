@@ -119,4 +119,18 @@ struct SessionStoreTests {
         store.deleteSnapshot(for: id)
         #expect(store.readSnapshot(for: id) == nil)
     }
+
+    @Test("A damaged session.json comes back from the backup copy")
+    func damagedUsesBackup() throws {
+        let saved = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let tab = SessionTab(title: "notes.txt", fileBookmark: Data([1, 2, 3]), filePath: "/x/notes.txt",
+                             hasSnapshot: false, diskModificationDate: saved, unavailableSince: saved)
+        try store.saveState(SessionState(tabs: [tab]))
+        try Data("{ broken".utf8).write(to: folder.appendingPathComponent("session.json"))
+        let loaded = store.loadState()
+        #expect(loaded.recoveredFromCorruption)
+        #expect(loaded.restoredFromBackup)
+        #expect(loaded.state.tabs == [tab], "file tabs are not lost, with their dates")
+    }
+
 }

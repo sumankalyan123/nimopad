@@ -311,6 +311,21 @@ struct LargeTextFileTests {
         #expect(file.line(199_999) == "row 199999 with some text")
         #expect(file.line(123_456) == "row 123456 with some text")
     }
+
+    @Test("Case-insensitive find in a page-sized file never reads past the end")
+    func findAtPageBoundary() throws {
+        let page = Int(getpagesize())
+        var bytes = [UInt8](repeating: 0x61, count: page * 4)          // "aaaa…", exactly 4 pages
+        for i in Swift.stride(from: 79, to: bytes.count, by: 80) { bytes[i] = 0x0A }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("nimo-aligned-\(UUID().uuidString).log")
+        try Data(bytes).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = try LargeTextFile(url: url, indexNow: true)
+        #expect(file.find("aQ", from: 0, forward: true, caseSensitive: false) == nil)   // used to crash
+        #expect(file.find("aQ", from: page * 4, forward: false, caseSensitive: false) == nil)
+        #expect(file.find("AA", from: 0, forward: true, caseSensitive: false)?.byteOffset == 0)
+    }
+
 }
 
 @Suite("Folder scanning")

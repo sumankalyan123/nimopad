@@ -41,10 +41,14 @@ public enum TextCodec {
 
         if let bomEncoding = encodingFromBOM(data) {
             let body = data.dropFirst(bomEncoding.byteOrderMark.count)
-            guard let text = String(data: Data(body), encoding: bomEncoding.stringEncoding) else {
-                throw TextCodecError.undecodable(bomEncoding)
+            if let text = String(data: Data(body), encoding: bomEncoding.stringEncoding) {
+                return DecodedText(text: text, encoding: bomEncoding, hasBOM: true)
             }
-            return DecodedText(text: text, encoding: bomEncoding, hasBOM: true)
+            // UTF-8 with a BOM and a few broken bytes: open it like UTF-8 without a BOM does
+            // (broken bytes shown as �, and Save refuses to overwrite until it's sorted out).
+            guard bomEncoding == .utf8 else { throw TextCodecError.undecodable(bomEncoding) }
+            return DecodedText(text: String(decoding: body, as: UTF8.self), encoding: .utf8, hasBOM: true,
+                               hadInvalidBytes: true)
         }
 
         if let utf16 = guessUTF16WithoutBOM(data),

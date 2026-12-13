@@ -97,6 +97,35 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         updateChangeCount(.changeDone)
     }
 
+    // MARK: Changes made by other apps
+
+    /// The file's date on disk when it differs from the version in this tab (another app
+    /// changed it), else nil.
+    var changedOnDiskDate: Date? {
+        guard !isLargeFile, let url = fileURL, let known = fileModificationDate,
+              // Straight from the file system (URL resource values are cached per URL).
+              let disk = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
+              abs(disk.timeIntervalSince(known)) > 0.000_5 else { return nil }
+        return disk
+    }
+
+    /// Loads the file again from disk (the cursor stays where it was, as far as possible).
+    func reloadFromDisk() throws {
+        guard let url = fileURL else { return }
+        let selection = editor?.textView.selectedRange()
+        try revert(toContentsOf: url, ofType: fileType ?? Self.typeName)
+        undoManager?.removeAllActions()          // the old edits don't apply to the new text
+        if let selection {
+            restoreSelection(location: min(selection.location, (textStorage.string as NSString).length), length: 0)
+        }
+    }
+
+    /// macOS says another app changed the file.
+    override nonisolated func presentedItemDidChange() {
+        super.presentedItemDidChange()
+        Task { @MainActor in DiskChanges.scheduleCheck() }
+    }
+
     func restoreSelection(location: Int, length: Int) {
         guard let textView = editor?.textView else { return }
         let textLength = textStorage.length
@@ -222,6 +251,9 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
             } catch TextCodecError.binaryData {
                 throw Self.error("“\(fileURL?.lastPathComponent ?? "This file")” looks like a binary file.",
                                  "Nimopad opens text files only.")
+            } catch TextCodecError.undecodable(let encoding) {
+                throw Self.error("“\(fileURL?.lastPathComponent ?? "This file")” can't be read as \(encoding.label).",
+                                 "The file may be damaged, or its start marks it as \(encoding.label) by mistake.")
             }
             apply(decoded)
         }
