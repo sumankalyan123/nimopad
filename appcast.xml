@@ -6,6 +6,26 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.1.2</title>
+      <pubDate>Sun, 13 Dec 2026 16:43:32 GMT</pubDate>
+      <sparkle:version>41</sparkle:version>
+      <sparkle:shortVersionString>0.1.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>Fixes.</p>
+<ul>
+<li><b>Print</b> (⌘P) works. It used to close Nimopad.</li>
+<li>Moving a file to the Trash from the sidebar closes its tab. If the tab has unsaved changes it stays open, so nothing is lost, and Save asks where to put it.</li>
+<li>Renaming or moving files in the sidebar keeps their tabs pointing at them, also in folders opened through a link.</li>
+<li>Saving keeps a file&#x27;s line endings consistent: pasted text and text tools no longer mix Mac and Windows line breaks. Files that already had mixed line endings are saved as they came.</li>
+<li>Format JSON no longer changes text inside quotes.</li>
+<li>⌘W closes Settings, About and other small windows. With no tabs open it does nothing, instead of quitting Nimopad.</li>
+<li>Word Wrap is now ⌥⌘Z, so ⌥Z types Ω again.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.2/Nimopad-0.1.2.dmg" type="application/octet-stream" sparkle:edSignature="zAL6q7eVkqUE1PMKRPX6Sw/NNzytkL3W46rn+9QqTFMISxXRcW+IHkjM/Gs7OpO8+j8oj2RUZue699B1d2ScAg==" length="3515553" />
+    </item>
+    <item>
       <title>Nimopad 0.1.1</title>
       <pubDate>Sun, 13 Dec 2026 15:46:14 GMT</pubDate>
       <sparkle:version>37</sparkle:version>
