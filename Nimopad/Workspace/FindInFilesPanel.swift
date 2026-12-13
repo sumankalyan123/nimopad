@@ -165,10 +165,13 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         NSLayoutConstraint.activate([
             row1.topAnchor.constraint(equalTo: topAnchor, constant: 10),
             row1.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            row1.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            // The rows reach the right edge when there's room. In a narrow window they run
+            // past it and are clipped, so the (often hidden) panel never holds the window wide.
+            // (Below the split view's holding priorities, so the window's size wins.)
+            row1.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).withPriority(.init(200)),
             row2.topAnchor.constraint(equalTo: row1.bottomAnchor, constant: 6),
             row2.leadingAnchor.constraint(equalTo: row1.leadingAnchor),
-            row2.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            row2.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10).withPriority(.init(200)),
             findField.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
             replaceField.widthAnchor.constraint(equalTo: findField.widthAnchor),
             filesField.widthAnchor.constraint(equalToConstant: 120),
@@ -178,7 +181,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-        findField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        // Looser than the rows' pull to the right edge, so the find field takes the spare width.
+        findField.setContentHuggingPriority(.init(190), for: .horizontal)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Find in Files")
         updateStatus()
@@ -618,5 +622,13 @@ final class FindResultsOutlineView: NSOutlineView {
             return
         }
         super.keyDown(with: event)
+    }
+}
+
+extension NSLayoutConstraint {
+    /// The same constraint with a lower priority (for chaining inside `activate`).
+    func withPriority(_ priority: NSLayoutConstraint.Priority) -> NSLayoutConstraint {
+        self.priority = priority
+        return self
     }
 }

@@ -10,67 +10,98 @@ struct WelcomeView: View {
     var onOpenFolder: () -> Void = {}
     var onOpenRecent: (URL) -> Void = { _ in }
     var onCommandPalette: () -> Void = {}
+    var version: String = AppInfo.version
+    var onWhatsNew: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(alignment: .top, spacing: 56) {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 14) {
-                    NimoMark(size: 56, dark: true)
-                        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Nimopad").font(.system(size: 30, weight: .semibold)).tracking(-0.6)
-                        Text("The fast, beautiful notepad for Mac.").foregroundStyle(.secondary)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    ActionRow(symbol: "square.and.pencil", title: "New Tab", shortcut: "⌘N", action: onNewTab)
-                    ActionRow(symbol: "doc", title: "Open File…", shortcut: "⌘O", action: onOpenFile)
-                    ActionRow(symbol: "folder", title: "Open Folder…", shortcut: "⇧⌘O", action: onOpenFolder)
-                    ActionRow(symbol: "command", title: "Command Palette", shortcut: "⇧⌘P", action: onCommandPalette)
-                }
-                .padding(.top, 6)
+        // Two columns when there's room; just the actions in a narrow window.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 56) {
+                actions
+                recentAndTips
             }
-            .frame(width: 300, alignment: .leading)
+            actions
+        }
+        .padding(48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) { footer }
+    }
 
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle("Recent")
-                    if recent.isEmpty {
-                        Text("Files and folders you open will show up here.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    } else {
-                        ForEach(recent.prefix(7), id: \.self) { url in
-                            Button { onOpenRecent(url) } label: {
-                                HStack(spacing: 8) {
-                                    Image(nsImage: FileIcon.image(for: url, isDirectory: url.hasDirectoryPath, size: 12) ?? NSImage())
-                                    Text(url.lastPathComponent).lineLimit(1)
-                                    Text(Self.shortPath(url)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
-                                }
-                                .font(.callout)
-                                .contentShape(Rectangle())
+    private var actions: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 14) {
+                NimoMark(size: 56, dark: true)
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Nimopad").font(.system(size: 30, weight: .semibold)).tracking(-0.6)
+                    Text("The fast notepad for Mac.").foregroundStyle(.secondary)
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                ActionRow(symbol: "square.and.pencil", title: "New Tab", shortcut: "⌘N", action: onNewTab)
+                ActionRow(symbol: "doc", title: "Open File…", shortcut: "⌘O", action: onOpenFile)
+                ActionRow(symbol: "folder", title: "Open Folder…", shortcut: "⇧⌘O", action: onOpenFolder)
+                ActionRow(symbol: "command", title: "Command Palette", shortcut: "⇧⌘P", action: onCommandPalette)
+            }
+            .padding(.top, 6)
+        }
+        .frame(width: 300, alignment: .leading)
+    }
+
+    private var recentAndTips: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle("Recent")
+                if recent.isEmpty {
+                    Text("Files and folders you open will show up here.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    ForEach(recent.prefix(7), id: \.self) { url in
+                        Button { onOpenRecent(url) } label: {
+                            HStack(spacing: 8) {
+                                Image(nsImage: FileIcon.image(for: url, isDirectory: url.hasDirectoryPath, size: 12) ?? NSImage())
+                                Text(url.lastPathComponent).lineLimit(1)
+                                Text(Self.shortPath(url)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                             }
-                            .buttonStyle(.plain)
-                            .help(url.path)
+                            .font(.callout)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .help(url.path)
                     }
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle("Tips")
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle("Tips")
+                // A grid: the keys column is as wide as the widest key, so each tip reads as one line.
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                     Tip(keys: "⌘L", text: "Go to a line")
                     Tip(keys: "⇧⌘M", text: "Markdown preview")
                     Tip(keys: "⌥⌘P", text: "Pin the current tab")
                     Tip(keys: "⌃Tab", text: "Next tab")
                     Tip(keys: "⌥⌘I", text: "Show invisible characters")
-                    Label("Unsaved tabs are kept safely — even after a crash.", systemImage: "lock.shield")
-                        .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
                 }
+                Label("Unsaved tabs are kept safely — even after a crash.", systemImage: "lock.shield")
+                    .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
             }
-            .frame(width: 320, alignment: .leading)
         }
-        .padding(48)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: 320, alignment: .leading)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 6) {
+            Text("Version \(version)")
+            Text("·")
+            Button("What’s New", action: onWhatsNew)
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.nimoCaretOnLight)
+                .pointerStyle(.link)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.bottom, 18)
     }
 
     private static func shortPath(_ url: URL) -> String {
@@ -101,7 +132,7 @@ private struct ActionRow: View {
                 Image(systemName: symbol).frame(width: 20).foregroundStyle(Color.nimoCaretOnLight)
                 Text(title)
                 Spacer()
-                Text(shortcut).font(.callout.monospaced()).foregroundStyle(.tertiary)
+                Text(shortcut).font(.callout.monospaced()).foregroundStyle(.secondary)
             }
             .font(.body)
             .padding(.horizontal, 12)
@@ -119,12 +150,11 @@ private struct Tip: View {
     let keys: String
     let text: String
     var body: some View {
-        HStack(spacing: 10) {
+        GridRow {
             Text(keys)
                 .font(.caption.monospaced())
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.secondary.opacity(0.35)))
-                .frame(width: 64, alignment: .leading)
             Text(text).font(.callout)
         }
     }

@@ -267,8 +267,8 @@ final class WelcomeAndToolbarTests: XCTestCase {
 
     func testDefaultToolbarHasTheAgreedButtons() {
         XCTAssertEqual(ToolStripConfig.itemIDs,
-                       ["sidebar", "newTab", "open", "openFolder", "save", "print",
-                        "undo", "redo", "cut", "copy", "paste", "find", "findInFiles", "goToLine",
+                       ["sidebar", "newTab", "open", "openFolder", "save",
+                        "find", "findInFiles", "goToLine",
                         "wordWrap", "invisibles", "lineNumbers", "preview", "shiftLeft", "shiftRight", "language",
                         "smaller", "bigger", "compare", "pinTab", "tool.json.format", "tool.lines.sort", "tool.case.upper", "tool.case.lower",
                         "palette"])
@@ -295,22 +295,22 @@ final class WelcomeAndToolbarTests: XCTestCase {
     func testOldSavedListStillGetsNewDefaultButtons() {
         defer { ToolStripConfig.reset() }
         // An earlier version saved the whole list after the user added Copy and Go to Line.
-        ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs + ["copy", "goToLine"])
+        ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs + ["compare", "goToLine"])
         XCTAssertEqual(ToolStripConfig.itemIDs, ToolStripConfig.defaultIDs, "new default buttons appear")
         // A button removed back then stays removed.
         ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs.filter { $0 != "find" } + ["saveAs"])
         XCTAssertFalse(ToolStripConfig.itemIDs.contains("find"))
         XCTAssertTrue(ToolStripConfig.itemIDs.contains("saveAs"))
-        XCTAssertTrue(ToolStripConfig.itemIDs.contains("undo"))
+        XCTAssertTrue(ToolStripConfig.itemIDs.contains("findInFiles"))
     }
 
     func testChangesAreRememberedRelativeToTheDefaults() {
         defer { ToolStripConfig.reset() }
-        ToolStripConfig.toggle("undo")        // remove a default
+        ToolStripConfig.toggle("find")        // remove a default
         ToolStripConfig.toggle("saveAs")      // add an extra
-        XCTAssertFalse(ToolStripConfig.itemIDs.contains("undo"))
+        XCTAssertFalse(ToolStripConfig.itemIDs.contains("find"))
         XCTAssertTrue(ToolStripConfig.itemIDs.contains("saveAs"))
-        ToolStripConfig.toggle("undo")
+        ToolStripConfig.toggle("find")
         ToolStripConfig.toggle("saveAs")
         XCTAssertEqual(ToolStripConfig.itemIDs, ToolStripConfig.defaultIDs, "toggling back = the defaults again")
     }
@@ -323,28 +323,28 @@ final class WelcomeAndToolbarTests: XCTestCase {
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.count, StripTool.all.count + 2)
     }
 
-    func testNarrowWindowWrapsWholeGroupsOntoMoreRows() {
-        XCTAssertEqual(strip.rows(forWidth: 2000).count, 1, "everything fits on one row in a wide window")
-        let rows = strip.rows(forWidth: 420)
-        XCTAssertGreaterThan(rows.count, 1)
-        XCTAssertEqual(rows.flatMap { $0 }, ToolStripConfig.itemIDs.filter { $0 != "palette" },
-                       "every button is still there, in order — nothing hidden")
-        for (index, row) in rows.enumerated() {
-            let width = CGFloat(row.count) * (ToolStripView.buttonSize + ToolStripView.spacing)
-            XCTAssertLessThanOrEqual(width, 420, "row \(index) is too wide")
-        }
-        // Groups (e.g. undo…paste) are never split between rows when they fit on one.
+    func testNarrowWindowMovesWholeGroupsIntoTheOverflowMenu() {
+        let wide = strip.split(forWidth: 2000)
+        XCTAssertTrue(wide.overflow.isEmpty, "everything fits in a wide window")
+        XCTAssertEqual(Set(wide.shown), Set(ToolStripConfig.itemIDs))
+
+        let narrow = strip.split(forWidth: 420)
+        XCTAssertFalse(narrow.overflow.isEmpty)
+        XCTAssertTrue(narrow.shown.contains("palette"), "the command palette stays at the right end")
+        let left = narrow.shown.filter { $0 != "palette" }
+        XCTAssertEqual(left + narrow.overflow, ToolStripConfig.itemIDs.filter { $0 != "palette" },
+                       "nothing is lost and the order is kept: the strip, then the » menu")
+        // Groups (e.g. find…go to line) are never split between the strip and the menu.
         let groupOf = Dictionary(uniqueKeysWithValues: StripTool.all.map { ($0.id, $0.group) })
-        let rowOf = Dictionary(uniqueKeysWithValues: rows.enumerated().flatMap { index, row in row.map { ($0, index) } })
-        for group in Set(groupOf.values) where group != "end" {
-            let rowsUsed = Set(ToolStripConfig.itemIDs.filter { groupOf[$0] == group }.compactMap { rowOf[$0] })
-            XCTAssertLessThanOrEqual(rowsUsed.count, 1, "group \(group) split across rows")
+        for id in narrow.overflow where id != narrow.overflow.first {
+            XCTAssertFalse(left.contains { groupOf[$0] == groupOf[id] }, "group \(groupOf[id] ?? "") split")
         }
-        XCTAssertGreaterThan(ToolStripView.height(rows: 2), ToolStripView.height(rows: 1))
-        XCTAssertEqual(ToolStripView.height(rows: 1), ToolStripView.height)
+        if let first = narrow.overflow.first {
+            XCTAssertFalse(left.contains { groupOf[$0] == groupOf[first] }, "group split at the edge")
+        }
     }
 
-    func testStripGetsTallerWhenItWraps() {
+    func testStripStaysOneRowAndOffersTheRestInAMenu() throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
         let strip = ToolStripView()
         strip.translatesAutoresizingMaskIntoConstraints = false
@@ -355,14 +355,81 @@ final class WelcomeAndToolbarTests: XCTestCase {
             strip.topAnchor.constraint(equalTo: window.contentView!.topAnchor),
         ])
         window.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(strip.rows.count, 1)
-        let expectation = expectation(description: "height updates")
-        DispatchQueue.main.async {
-            window.contentView?.layoutSubtreeIfNeeded()
-            XCTAssertGreaterThan(strip.frame.height, ToolStripView.height)
-            expectation.fulfill()
+        XCTAssertFalse(strip.overflowIDs.isEmpty)
+        XCTAssertFalse(strip.overflowButton.isHidden, "» shows when buttons don't fit")
+        XCTAssertLessThanOrEqual(strip.frame.height, ToolStripView.height, "never a second row")
+        for id in strip.overflowIDs { XCTAssertTrue(try XCTUnwrap(strip.buttons[id]).isHidden) }
+        let visible = strip.buttons.values.filter { !$0.isHidden } + [strip.overflowButton]
+        for button in visible {
+            XCTAssertLessThanOrEqual(button.frame.maxX, strip.bounds.width, "\(button.tool.id) is cut off")
+            XCTAssertEqual(button.frame.midY, visible[0].frame.midY, accuracy: 0.5, "all on one row")
         }
-        wait(for: [expectation], timeout: 2)
+        let menu = strip.makeOverflowMenu()
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
+                       strip.overflowIDs.compactMap { StripTool.with(id: $0)?.title })
+        XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy { $0.image != nil })
+    }
+
+    func testOverflowMenuItemsWork() throws {
+        let strip = ToolStripView(frame: NSRect(x: 0, y: 0, width: 300, height: 38))
+        strip.layoutSubtreeIfNeeded()
+        XCTAssertTrue(strip.overflowIDs.contains("bigger"))
+        let original = EditorSettings.fontSize
+        defer { EditorSettings.fontSize = original }
+        EditorSettings.fontSize = 14
+        let item = try XCTUnwrap(strip.makeOverflowMenu().items.first { $0.title == "Bigger Text" })
+        _ = item.target?.perform(item.action, with: item)
+        XCTAssertEqual(EditorSettings.fontSize, 15)
+        let wrap = try XCTUnwrap(strip.makeOverflowMenu().items.first { $0.title == "Word Wrap" })
+        XCTAssertEqual(wrap.state, EditorSettings.wrapLines ? .on : .off, "on/off buttons show a checkmark")
+    }
+
+    func testWindowCanBeMadeNarrowAndTheToolbarAdapts() throws {
+        let window = try XCTUnwrap(workspace.window)
+        let original = window.frame
+        defer { window.setFrame(original, display: false) }
+        _ = newTab(); _ = newTab()
+        var frame = window.frame
+        frame.size.width = 640
+        window.setFrame(frame, display: true)
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(window.frame.width, 640, accuracy: 1, "nothing holds the window wide")
+        XCTAssertFalse(strip.overflowIDs.isEmpty, "a narrow window moves buttons into »")
+        XCTAssertFalse(strip.overflowButton.isHidden)
+        XCTAssertLessThanOrEqual(strip.overflowButton.frame.maxX, strip.bounds.width)
+        let content = workspace.content.view
+        XCTAssertLessThanOrEqual(content.convert(content.bounds, to: nil).maxX, 641, "the tabs and editor fit inside the window")
+    }
+
+    func testEmptyWindowHasNoTabRow() {
+        for case let document as TextDocument in NSDocumentController.shared.documents { document.close() }
+        XCTAssertTrue(workspace.content.isShowingWelcome)
+        XCTAssertFalse(workspace.content.showsTabRow, "no empty tab row above the start screen")
+        XCTAssertTrue(strip.drawsBottomLine)
+        let document = newTab()
+        XCTAssertTrue(workspace.content.showsTabRow)
+        XCTAssertFalse(strip.drawsBottomLine)
+        document.close()
+        XCTAssertFalse(workspace.content.showsTabRow)
+        // With the toolbar hidden the tab row is the title bar, so it stays.
+        ToolStripConfig.isVisible = false
+        defer { ToolStripConfig.isVisible = true }
+        XCTAssertTrue(workspace.content.showsTabRow)
+    }
+
+    func testPlusButtonFollowsTheLastTab() {
+        let bar = workspace.content.tabBar
+        _ = newTab()
+        workspace.window?.contentView?.layoutSubtreeIfNeeded()
+        let one = bar.addButtonFrame
+        _ = newTab()
+        workspace.window?.contentView?.layoutSubtreeIfNeeded()
+        let two = bar.addButtonFrame
+        XCTAssertGreaterThan(two.minX, one.minX, "+ moves right as tabs are added")
+        XCTAssertLessThan(one.maxX, bar.bounds.width - 40, "+ sits next to the tabs, not at the far edge")
+        for _ in 0..<30 { _ = newTab() }
+        workspace.window?.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(bar.addButtonFrame.maxX, bar.bounds.width - 9, "+ stays inside when the tabs scroll")
     }
 
     func testWordWrapButtonFollowsTheSetting() throws {

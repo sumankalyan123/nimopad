@@ -52,6 +52,39 @@ final class SidebarTests: XCTestCase {
 
     private func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: url(path).path) }
 
+    // MARK: Empty state
+
+    func testEmptySidebarShowsOnlyTheOpenFolderMessage() throws {
+        for case let document as TextDocument in NSDocumentController.shared.documents { document.close() }
+        XCTAssertTrue(workspace.tabs.isEmpty && workspace.folders.isEmpty)
+        let items = (0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) }
+        XCTAssertEqual(items.count, 1, "just the No folder open message (no Open Tabs 0)")
+        XCTAssertTrue(items.first is SidebarPlaceholder)
+        XCTAssertFalse(sidebar.isShowingFilterBox, "nothing to filter yet")
+        XCTAssertFalse(sidebar.isShowingBottomBar, "the message already has Open Folder…")
+
+        let document = TextDocument()
+        NSDocumentController.shared.addDocument(document)
+        document.makeWindowControllers()
+        document.showWindows()
+        XCTAssertTrue(sidebar.isShowingFilterBox, "tabs can be filtered")
+        XCTAssertGreaterThanOrEqual(outline.row(forItem: document), 0, "Open Tabs appears with the tab")
+        XCTAssertFalse(sidebar.isShowingBottomBar)
+
+        _ = try open()
+        XCTAssertTrue(sidebar.isShowingBottomBar, "add another folder from the bottom bar")
+        document.close()
+        XCTAssertTrue(sidebar.isShowingFilterBox, "a folder can be filtered")
+        XCTAssertFalse((0..<outline.numberOfRows).contains { outline.item(atRow: $0) is SidebarSection },
+                       "Open Tabs goes away with the last tab")
+    }
+
+    func testHiddenFilterBoxNeverKeepsTheFocus() {
+        for case let document as TextDocument in NSDocumentController.shared.documents { document.close() }
+        sidebar.focusFilter()
+        XCTAssertFalse(workspace.window?.firstResponder === sidebar.filterField.currentEditor())
+    }
+
     // MARK: Look
 
     func testRowsSitOnTheGridWithGuidesPerLevel() throws {
@@ -262,6 +295,10 @@ final class SidebarTests: XCTestCase {
     // MARK: Layout
 
     func testFilterBoxLinesUpWithTheTabs() throws {
+        let document = TextDocument()
+        NSDocumentController.shared.addDocument(document)
+        document.makeWindowControllers()
+        document.showWindows()
         let window = try XCTUnwrap(workspace.window)
         window.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))   // alignment is applied on the next pass
@@ -276,6 +313,38 @@ final class SidebarTests: XCTestCase {
         } else {
             XCTAssertEqual(filter.midY, tabs.midY, accuracy: 1, "filter box is level with the tabs")
         }
+    }
+
+    func testEmptyWindowSidebarTopEndsWithTheToolbar() throws {
+        for case let document as TextDocument in NSDocumentController.shared.documents { document.close() }
+        let window = try XCTUnwrap(workspace.window)
+        for _ in 0..<2 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        }
+        let strip = workspace.content.toolStrip
+        let toolbar = strip.convert(strip.bounds, to: nil)
+        let top = try XCTUnwrap(sidebar.filterField.superview?.superview)     // the sidebar's top bar
+        let topBar = top.convert(top.bounds, to: nil)
+        XCTAssertEqual(topBar.minY, toolbar.minY, accuracy: 1, "the sidebar's top line meets the toolbar's")
+    }
+
+    func testWithoutTabsTheFilterBoxSitsBelowTheToolbar() throws {
+        for case let document as TextDocument in NSDocumentController.shared.documents { document.close() }
+        _ = try open()
+        let window = try XCTUnwrap(workspace.window)
+        for _ in 0..<2 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertFalse(workspace.content.showsTabRow)
+        XCTAssertTrue(sidebar.isShowingFilterBox)
+        let strip = workspace.content.toolStrip
+        let toolbar = strip.convert(strip.bounds, to: nil)
+        let box = try XCTUnwrap(sidebar.filterField.superview)
+        let filter = box.convert(box.bounds, to: nil)
+        XCTAssertLessThanOrEqual(filter.maxY, toolbar.minY + 1, "the filter box has its own row under the toolbar")
+        XCTAssertGreaterThan(filter.minY, toolbar.minY - 40, "…right under it")
     }
 
     func testHiddenFindPanelLeavesTheEditorDownToTheStatusBar() throws {
