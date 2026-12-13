@@ -7,8 +7,8 @@
     <language>en</language>
     <item>
       <title>Nimopad 0.1.0</title>
-      <pubDate>Sat, 12 Dec 2026 17:13:52 GMT</pubDate>
-      <sparkle:version>27</sparkle:version>
+      <pubDate>Sun, 13 Dec 2026 10:38:13 GMT</pubDate>
+      <sparkle:version>31</sparkle:version>
       <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <description><![CDATA[
@@ -36,7 +36,7 @@
 <li>Help ▸ Check for Updates…, automatic checks in Settings ▸ Updates</li>
 </ul>
       ]]></description>
-      <enclosure url="https://sumankalyan123.github.io/nimopad/downloads/Nimopad-0.1.0.dmg" type="application/octet-stream" sparkle:edSignature="LLeLI6KS97xw14C9hz9HbrVsq6ZQzh6HfPjkmLFlbq7J/04kPSovJF/gO3PubP0evxccxb+n7lWaPygqnUszDw==" length="3471904" />
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.0/Nimopad-0.1.0.dmg" type="application/octet-stream" sparkle:edSignature="w6+ljegtJ9yCKj0KMuj8OBTam1r7nrhwGKP47cnEuEuMWMCIZW49TvV6+e62YsyDTzDu7w309xhIsJQ9hZN8Bw==" length="3471913" />
     </item>
   </channel>
 </rss>
