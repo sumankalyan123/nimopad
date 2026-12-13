@@ -39,7 +39,8 @@ MIN_MACOS=$(sed -n 's/^ *MACOSX_DEPLOYMENT_TARGET: *"\(.*\)"/\1/p' project.yml |
 [[ -n "$VERSION" ]] || fail "No MARKETING_VERSION in project.yml"
 BUILD=${NIMO_BUILD:-$(git rev-list --count HEAD)}
 KEY=${NIMO_UPDATE_KEY:-$HOME/.nimopad/update-signing-key}
-SITE_URL=${NIMO_SITE_URL:-https://sumankalyan123.github.io/nimopad-releases}
+SITE_URL=${NIMO_SITE_URL:-https://sumankalyan123.github.io/nimopad}
+DOWNLOADS_URL=${NIMO_DOWNLOADS_URL:-https://github.com/sumankalyan123/nimopad/releases/download}
 
 [[ -f "$KEY" ]] || fail "Update signing key not found at $KEY"
 if (( ! ALLOW_DIRTY )); then
