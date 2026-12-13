@@ -21,6 +21,13 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     let outlineView = FindResultsOutlineView()
     private let findButton = NSButton(title: "Find", target: nil, action: nil)
     private let replaceAllButton = NSButton(title: "Replace All", target: nil, action: nil)
+    /// Shown after a Replace All that wrote files directly: puts the originals back.
+    let undoReplaceButton = NSButton(title: "Undo Replace", target: nil, action: nil)
+    /// Above this many files, Replace All changes files that aren't open directly on disk
+    /// (opening hundreds of tabs at once would freeze Nimopad).
+    static let maxFilesAsTabs = 50
+    /// Originals of the files the last Replace All wrote directly, for Undo Replace.
+    private(set) var lastDirectWrites: [(url: URL, original: Data, written: Data)] = []
 
     /// Results so far, one group per file.
     private(set) var groups: [ResultGroup] = []
@@ -104,6 +111,10 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         findButton.keyEquivalent = ""
         replaceAllButton.target = self
         replaceAllButton.action = #selector(replaceAll(_:))
+        undoReplaceButton.target = self
+        undoReplaceButton.action = #selector(undoReplace(_:))
+        undoReplaceButton.bezelStyle = .push
+        undoReplaceButton.isHidden = true
         replaceAllButton.bezelStyle = .push
 
         let closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!,
@@ -127,7 +138,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             label.textColor = .secondaryLabelColor
         }
         let row1 = NSStackView(views: [findField, caseButton, wordButton, regexButton, inLabel, scopePopUp, filesLabel, filesField, findButton, closeButton])
-        let row2 = NSStackView(views: [replaceField, replaceAllButton, spinner, statusLabel])
+        let row2 = NSStackView(views: [replaceField, replaceAllButton, undoReplaceButton, spinner, statusLabel])
         for row in [row1, row2] {
             row.orientation = .horizontal
             row.spacing = 6
@@ -275,8 +286,10 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if response == .OK, let url = panel.url {
-                    _ = url.startAccessingSecurityScopedResource()   // kept while Nimopad runs
-                    if !self.chosenFolders.contains(url) { self.chosenFolders.append(url) }
+                    if !self.chosenFolders.contains(url) {
+                        _ = url.startAccessingSecurityScopedResource()   // once per folder, kept while Nimopad runs
+                        self.chosenFolders.append(url)
+                    }
                     self.reloadScopes()
                     self.select(scope: .folder(url))
                 } else {
@@ -316,6 +329,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             return
         }
         lastSearch = search
+        lastDirectWrites = []                 // Undo Replace is for the last Replace All only
+        undoReplaceButton.isHidden = true
         let filter = FileNameFilter(filesField.stringValue)
 
         // Open tabs: their current text (unsaved changes included) wins over the disk.
@@ -475,7 +490,9 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         let alert = NSAlert()
         let count = matchCount
         alert.messageText = "Replace \(count.formatted()) match\(count == 1 ? "" : "es") in \(groups.count.formatted()) file\(groups.count == 1 ? "" : "s")?"
-        alert.informativeText = "The changed files open as tabs, so you can check them, undo with ⌘Z, and save with File ▸ Save All (⌥⌘S)."
+        alert.informativeText = groups.count > Self.maxFilesAsTabs
+            ? "That's too many files to open as tabs. Files that are open change in their tabs; the others are changed directly on disk. You can put them back with Undo Replace (until you search again)."
+            : "The changed files open as tabs, so you can check them, undo with ⌘Z, and save with File ▸ Save All (⌥⌘S)."
         alert.addButton(withTitle: "Replace All")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { [weak self] response in
@@ -491,11 +508,23 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     func performReplaceAll() -> Int {
         guard let workspace, let search = lastSearch else { return 0 }
         let template = replaceField.stringValue
-        var total = 0
+        let writeDirectly = groups.count > Self.maxFilesAsTabs
+        var total = 0, written = 0, skipped = 0
+        lastDirectWrites = []
         for group in groups {
             let document: TextDocument?
             if group.url.scheme == Self.untitledScheme {
                 document = workspace.tabs.first { $0.sessionID.uuidString == group.url.host }
+            } else if let open = workspace.tabs.first(where: { $0.fileURL?.standardizedFileURL == group.url.standardizedFileURL }) {
+                document = open
+            } else if writeDirectly {
+                if let count = replaceOnDisk(group.url, search: search, template: template) {
+                    total += count
+                    written += 1
+                } else {
+                    skipped += 1
+                }
+                continue
             } else {
                 document = workspace.openFile(group.url, preview: false, reportErrors: false)
             }
@@ -507,9 +536,42 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         }
         groups = []
         outlineView.reloadData()
-        statusLabel.stringValue = "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"). Check the tabs, then File ▸ Save All (⌥⌘S)."
+        if writeDirectly {
+            statusLabel.stringValue = "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"); \(written.formatted()) file\(written == 1 ? "" : "s") changed on disk"
+                + (skipped > 0 ? ", \(skipped) skipped (unreadable or with damaged characters)." : ".")
+            undoReplaceButton.isHidden = lastDirectWrites.isEmpty
+        } else {
+            statusLabel.stringValue = "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"). Check the tabs, then File ▸ Save All (⌥⌘S)."
+        }
         replaceAllButton.isEnabled = false
         return total
+    }
+
+    /// Replaces in a file that isn't open, writing it back in its own encoding. Returns the
+    /// number of replacements, or nil if the file was skipped.
+    private func replaceOnDisk(_ url: URL, search: TextSearch, template: String) -> Int? {
+        guard let original = try? Data(contentsOf: url),
+              let decoded = try? TextCodec.decode(original),
+              !decoded.hadInvalidBytes else { return nil }                 // never damage a file further
+        let result = search.replacingMatches(in: decoded.text, with: template)
+        guard result.count > 0,
+              let data = try? TextCodec.encode(result.text, as: decoded.encoding, includeBOM: decoded.hasBOM),
+              (try? data.write(to: url)) != nil else { return nil }       // in place: keeps permissions
+        lastDirectWrites.append((url, original, data))
+        return result.count
+    }
+
+    /// Puts back the files the last Replace All changed on disk (not ones changed again since).
+    @objc func undoReplace(_ sender: Any?) {
+        var restored = 0, kept = 0
+        for write in lastDirectWrites {
+            guard (try? Data(contentsOf: write.url)) == write.written else { kept += 1; continue }
+            if (try? write.original.write(to: write.url)) != nil { restored += 1 }
+        }
+        lastDirectWrites = []
+        undoReplaceButton.isHidden = true
+        statusLabel.stringValue = "Put back \(restored.formatted()) file\(restored == 1 ? "" : "s")"
+            + (kept > 0 ? "; \(kept) changed again since, left as they are." : ".")
     }
 
     @objc func close(_ sender: Any?) {

@@ -136,6 +136,10 @@ struct LexerTests {
         #expect(kind(of: "#0B7D69", in: t) == .number)
         #expect(kind(of: "10px", in: t) == .number)
         #expect(kind(of: "/* c */", in: t) == .comment)
+        // Inside a comment that spans lines, "name: value;" is still comment text.
+        let inComment = lex("/* notes\n  color: red;\n*/\na { color: blue; }", .css)
+        #expect(kind(of: "  color: red;", in: inComment) == .comment)
+        #expect(!inComment.contains { $0.1 == .property }, "nothing inside the comment is coloured as a property")
     }
 
     @Test("Markdown: headings, code fences, inline styles, links")

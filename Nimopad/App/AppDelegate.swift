@@ -134,9 +134,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Updates (website version): schedules the automatic checks you allowed.
         Updates.shared.start()
-        // Test aid (also in release builds, for the update test): `-NimoQuitAfter 3` quits
+        // Test aid (Debug, update-test and launch-check copies only): `-NimoQuitAfter 3` quits
         // through the normal ⌘Q path after 3 s — which is when Sparkle installs an update.
-        let quitAfter = UserDefaults.standard.double(forKey: "NimoQuitAfter")
+        let quitAfter = AppInfo.allowsTestOptions ? UserDefaults.standard.double(forKey: "NimoQuitAfter") : 0
         if quitAfter > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + quitAfter) { NSApp.terminate(nil) }
         }

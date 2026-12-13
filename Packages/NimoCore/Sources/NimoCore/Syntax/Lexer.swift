@@ -347,8 +347,11 @@ public struct Lexer: Sendable {
         while i < n, isSpace(s[i]) { i += 1 }
         var keyEnd = i
         while keyEnd < n, isIdentPart(s[keyEnd]) || s[keyEnd] == 0x2D { keyEnd += 1 }
+        // …but not inside a comment or string (e.g. the middle of a multi-line /* … */).
+        let start = s.base + i
         if keyEnd > i, keyEnd < n, s[keyEnd] == 0x3A, keyEnd + 1 < n, s[keyEnd + 1] != 0x3A,
-           !tokens.contains(where: { $0.location == s.base + i }) || true {
+           !tokens.contains(where: { ($0.kind == .comment || $0.kind == .string)
+                                     && $0.location <= start && start < $0.location + $0.length }) {
             let line = s.string(0, n)
             if line.contains(";") || !line.contains("{") {
                 tokens.removeAll { $0.location >= s.base + i && $0.location < s.base + keyEnd }

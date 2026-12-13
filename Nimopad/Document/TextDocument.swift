@@ -109,6 +109,20 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         return disk
     }
 
+    /// Revert / reload: if the file crossed the large-file size (it grew past it, or shrank
+    /// below), the tab reopens in the other viewer.
+    override func revert(toContentsOf url: URL, ofType typeName: String) throws {
+        let wasLarge = isLargeFile
+        try super.revert(toContentsOf: url, ofType: typeName)
+        guard wasLarge != isLargeFile else { return }
+        let workspace = WorkspaceWindowController.shared
+        let wasPinned = isPinned
+        DispatchQueue.main.async { [self] in
+            close()
+            if let reopened = workspace.openFile(url, preview: false), wasPinned { workspace.togglePin(reopened) }
+        }
+    }
+
     /// Loads the file again from disk (the cursor stays where it was, as far as possible).
     func reloadFromDisk() throws {
         guard let url = fileURL else { return }
@@ -134,7 +148,13 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         textView.scrollRangeToVisible(textView.selectedRange())
     }
 
+    /// Sandbox access to the file, opened when the tab came back from the last session
+    /// (given back when the tab closes).
+    var securityScopedURL: URL?
+
     override func close() {
+        securityScopedURL?.stopAccessingSecurityScopedResource()
+        securityScopedURL = nil
         SessionManager.shared.documentWillClose(self)
         WorkspaceWindowController.shared.remove(self)
         super.close()
@@ -215,12 +235,15 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     /// Big files go to large-file mode; everything else is read whole (below).
     override nonisolated func read(from url: URL, ofType typeName: String) throws {
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
         let useLargeMode = MainActor.assumeIsolated {
-            size >= EditorSettings.largeFileThreshold && !Self.openNormallyDespiteSize.contains(url.standardizedFileURL)
+            // "Open as Text" asks once for one file; the next open is decided by size again.
+            let asked = Self.openNormallyDespiteSize.remove(url.standardizedFileURL) != nil
+            return size >= EditorSettings.largeFileThreshold && !asked
         }
         guard useLargeMode else {
             try super.read(from: url, ofType: typeName)
+            MainActor.assumeIsolated { largeFile = nil }
             return
         }
         try MainActor.assumeIsolated {

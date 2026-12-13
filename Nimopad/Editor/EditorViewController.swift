@@ -294,10 +294,23 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     @objc func setLineEnding(_ sender: NSMenuItem) {
         guard let document = textDocument else { return }
         let target = LineEnding.allCases[sender.tag]
-        document.lineEnding = target
-        document.keepsMixedLineEndings = false
         let converted = target.normalize(textView.string)
+        // One undo step for the text and the setting: ⌘Z puts both back (and the status bar).
+        let undo = textView.undoManager
+        undo?.beginUndoGrouping()
+        applyLineEnding(target, keepsMixed: false, to: document)
         if converted != textView.string { replaceAllText(with: converted, actionName: "Convert Line Endings") }
+        undo?.setActionName("Convert Line Endings")
+        undo?.endUndoGrouping()
+    }
+
+    private func applyLineEnding(_ ending: LineEnding, keepsMixed: Bool, to document: TextDocument) {
+        let oldEnding = document.lineEnding, oldMixed = document.keepsMixedLineEndings
+        document.lineEnding = ending
+        document.keepsMixedLineEndings = keepsMixed
+        textView.undoManager?.registerUndo(withTarget: document) { [weak self] document in
+            MainActor.assumeIsolated { self?.applyLineEnding(oldEnding, keepsMixed: oldMixed, to: document) }
+        }
     }
 
     @objc func reopenWithEncoding(_ sender: NSMenuItem) {
@@ -503,9 +516,49 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         return true
     }
 
-    /// "Open as Text" in the large-file banner: reopen the file fully in the normal editor.
+    /// Above this, "Open as Text" asks first.
+    static let openAsTextWarningSize = 100 * 1024 * 1024
+    /// Above this it refuses: the text takes several times its file size in memory.
+    static var openAsTextLimit: Int {
+        let memoryShare = Int(ProcessInfo.processInfo.physicalMemory / 32)
+        return min(max(memoryShare, openAsTextWarningSize), 1024 * 1024 * 1024)
+    }
+
+    /// What "Open as Text" will do with a file of `size` bytes.
+    enum OpenAsTextDecision: Equatable { case open, confirm, refuse }
+
+    static func openAsTextDecision(forSize size: Int) -> OpenAsTextDecision {
+        size > openAsTextLimit ? .refuse : size > openAsTextWarningSize ? .confirm : .open
+    }
+
+    /// "Open as Text" in the large-file banner: reopen the file fully in the normal editor
+    /// (asking first when it's big, refusing when it wouldn't fit in memory).
     func openLargeFileAsText() {
         guard let document = textDocument, let url = document.fileURL else { return }
+        let size = document.largeFile?.data.count ?? 0
+        let megabytes = (Double(size) / 1_048_576).formatted(.number.precision(.fractionLength(0)))
+        switch Self.openAsTextDecision(forSize: size) {
+        case .open:
+            reopenAsText(document, url: url)
+        case .refuse:
+            let alert = NSAlert()
+            alert.messageText = "“\(url.lastPathComponent)” is too large to edit as text"
+            alert.informativeText = "At \(megabytes) MB it would need several times that in memory. It stays open read-only, where Find and Go to Line work on the whole file."
+            if let window = view.window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+        case .confirm:
+            let alert = NSAlert()
+            alert.messageText = "Open “\(url.lastPathComponent)” as text?"
+            alert.informativeText = "It's \(megabytes) MB. Loading it fully can take a while and use a lot of memory."
+            alert.addButton(withTitle: "Open as Text")
+            alert.addButton(withTitle: "Cancel")
+            let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+                if response == .alertFirstButtonReturn { self?.reopenAsText(document, url: url) }
+            }
+            if let window = view.window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
+        }
+    }
+
+    private func reopenAsText(_ document: TextDocument, url: URL) {
         let workspace = WorkspaceWindowController.shared
         TextDocument.openNormallyDespiteSize.insert(url.standardizedFileURL)
         let wasPinned = document.isPinned

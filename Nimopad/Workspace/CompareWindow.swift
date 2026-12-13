@@ -162,6 +162,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         if case .file(let url) = left, !extraFiles.contains(url) { extraFiles.append(url) }
         if case .file(let url) = right, !extraFiles.contains(url) { extraFiles.append(url) }
         reloadPopUps()
+        comparedFingerprint = nil
         runDiff()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -288,30 +289,85 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
     // MARK: Diff
 
     static let maxLines = 300_000
+    /// Up to this many lines (both sides) the comparison runs right away; bigger ones run in
+    /// the background so the app never freezes.
+    static let backgroundAboveLines = 20_000
+    /// The comparison running in the background (a newer one replaces it).
+    private var comparison: Task<Void, Never>?
+    /// What the shown result was made from, to skip comparing the same texts again.
+    private var comparedFingerprint: Int?
+    /// What the background comparison is working on (the same request doesn't restart it).
+    private var comparingFingerprint: Int?
+    /// True while a background comparison is running (for tests).
+    var isComparing: Bool { comparison != nil }
 
     private func runDiff() {
         guard let left, let right else { return }
         window?.title = "Compare — \(title(of: left)) ↔ \(title(of: right))"
         guard let a = text(of: left), let b = text(of: right) else {
-            result = DiffResult.empty
-            tableView.reloadData()
-            summaryLabel.stringValue = "One side can't be read (closed tab, binary or very large file)."
-            updateButtons()
+            comparedFingerprint = nil
+            show(DiffResult.empty, message: "One side can't be read (closed tab, binary or very large file).")
             return
         }
         let lineCount = a.utf16.lazy.filter { $0 == 10 }.count + b.utf16.lazy.filter { $0 == 10 }.count
         if lineCount > Self.maxLines {
-            result = DiffResult.empty
-            tableView.reloadData()
-            summaryLabel.stringValue = "These texts are too long to compare here (over \(Self.maxLines.formatted()) lines together)."
-            updateButtons()
+            comparedFingerprint = nil
+            show(DiffResult.empty, message: "These texts are too long to compare here (over \(Self.maxLines.formatted()) lines together).")
             return
         }
-        result = LineDiff.compare(a, b, options: .init(ignoreWhitespace: ignoreWhitespaceButton.state == .on))
+        let options = LineDiff.Options(ignoreWhitespace: ignoreWhitespaceButton.state == .on)
+        var hasher = Hasher()
+        hasher.combine(a)
+        hasher.combine(b)
+        hasher.combine(options.ignoreWhitespace)
+        let fingerprint = hasher.finalize()
+        guard fingerprint != comparedFingerprint else { return }      // same texts: nothing to do
+        if comparison != nil, fingerprint == comparingFingerprint { return }   // already on it
+        comparison?.cancel()
+        comparison = nil
+
+        let tooDifferent = "These texts are too different to compare line by line."
+        if lineCount <= Self.backgroundAboveLines {
+            if let result = LineDiff.compare(a, b, options: options, workLimit: LineDiff.defaultWorkLimit) {
+                show(result)
+            } else {
+                show(DiffResult.empty, message: tooDifferent)
+            }
+            comparedFingerprint = fingerprint
+            return
+        }
+        // Don't leave the previous comparison on screen while this one runs.
+        show(DiffResult.empty, message: "Comparing \(lineCount.formatted()) lines…")
+        comparingFingerprint = fingerprint
+        comparison = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                LineDiff.compare(a, b, options: options, workLimit: LineDiff.defaultWorkLimit)
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            self.comparison = nil
+            self.comparedFingerprint = fingerprint
+            if let result {
+                self.show(result)
+                if !result.hunks.isEmpty { self.goToHunk(0) }
+            } else {
+                self.show(DiffResult.empty, message: tooDifferent)
+            }
+        }
+    }
+
+    /// Waits for a background comparison (tests).
+    func waitForComparison() async { await comparison?.value }
+
+    private func show(_ newResult: DiffResult, message: String? = nil) {
+        result = newResult
         currentHunk = nil
         tableView.rowHeight = rowHeight
         tableView.reloadData()
-        updateSummary()
+        if let message {
+            summaryLabel.stringValue = message
+        } else {
+            updateSummary()
+        }
         updateButtons()
     }
 
@@ -386,7 +442,8 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        // Tabs may have changed while the window was in the background.
+        // Tabs may have changed while the window was in the background (unchanged texts
+        // aren't compared again).
         if left != nil { refresh(nil) }
     }
 
