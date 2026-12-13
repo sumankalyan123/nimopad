@@ -2,7 +2,7 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Nimopad</title>
-    <link>https://sumankalyan123.github.io/nimopad-releases</link>
+    <link>https://sumankalyan123.github.io/nimopad</link>
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
@@ -36,7 +36,7 @@
 <li>Help ▸ Check for Updates…, automatic checks in Settings ▸ Updates</li>
 </ul>
       ]]></description>
-      <enclosure url="https://sumankalyan123.github.io/nimopad-releases/downloads/Nimopad-0.1.0.dmg" type="application/octet-stream" sparkle:edSignature="LLeLI6KS97xw14C9hz9HbrVsq6ZQzh6HfPjkmLFlbq7J/04kPSovJF/gO3PubP0evxccxb+n7lWaPygqnUszDw==" length="3471904" />
+      <enclosure url="https://sumankalyan123.github.io/nimopad/downloads/Nimopad-0.1.0.dmg" type="application/octet-stream" sparkle:edSignature="LLeLI6KS97xw14C9hz9HbrVsq6ZQzh6HfPjkmLFlbq7J/04kPSovJF/gO3PubP0evxccxb+n7lWaPygqnUszDw==" length="3471904" />
     </item>
   </channel>
 </rss>

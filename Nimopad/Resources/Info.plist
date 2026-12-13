@@ -51,13 +51,13 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NimoReleasesPage</key>
-	<string>https://sumankalyan123.github.io/nimopad-releases/</string>
+	<string>https://sumankalyan123.github.io/nimopad/</string>
 	<key>SUEnableInstallerLauncherService</key>
 	<true/>
 	<key>SUEnableSystemProfiling</key>
 	<false/>
 	<key>SUFeedURL</key>
-	<string>https://sumankalyan123.github.io/nimopad-releases/appcast.xml</string>
+	<string>https://sumankalyan123.github.io/nimopad/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>$(NIMO_UPDATE_PUBLIC_KEY)</string>
 	<key>SUScheduledCheckInterval</key>

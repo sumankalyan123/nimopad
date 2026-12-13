@@ -24,9 +24,11 @@ update window, in **Help ▸ What's New in Nimopad**, and once after someone upd
      `website/appcast.xml` (the update feed) and `website/index.html` (the download page).
 4. Try it: open the .dmg, drag Nimopad to Applications, run it.
 5. Commit the changed `website/` files.
-6. Publish: `tools/publish.sh <version>` (the first time: `tools/publish.sh <version> --create`).
-   - copies the page, the feed and the .dmg to the public site
-     **https://sumankalyan123.github.io/nimopad-releases/** and tags the source `v<version>`.
+6. Push, then publish: `tools/publish.sh <version>`
+   - makes the GitHub release `v<version>` (on the commit that was built) with the .dmg attached:
+     **https://github.com/sumankalyan123/nimopad/releases**
+   - copies the page and the feed to the `gh-pages` branch, which GitHub serves as the website
+     **https://sumankalyan123.github.io/nimopad/**
 7. Within a day, people with automatic checks on get the update; anyone can use
    **Help ▸ Check for Updates…** right away.
 

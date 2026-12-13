@@ -14,12 +14,14 @@ p.add_argument("--min-macos", required=True)
 p.add_argument("--dmg", required=True)
 p.add_argument("--signature", required=True, help='sign_update output: sparkle:edSignature="…" length="…"')
 p.add_argument("--site-url", required=True)
+p.add_argument("--downloads-url", required=True, help="GitHub Releases download base: …/releases/download")
 p.add_argument("--changelog", required=True)
 p.add_argument("--site", required=True)
 a = p.parse_args()
 
 dmg_name = os.path.basename(a.dmg)
-url = f"{a.site_url.rstrip('/')}/downloads/{dmg_name}"
+# The .dmg is attached to the GitHub release "v<version>" (tools/publish.sh puts it there).
+url = f"{a.downloads_url.rstrip('/')}/v{a.version}/{dmg_name}"
 
 
 def notes_for(version: str) -> tuple[str, str]:
@@ -106,7 +108,7 @@ if os.path.exists(page):
     size_mb = os.path.getsize(a.dmg) / 1_000_000
     replacements = {
         "version": a.version,
-        "download": f"downloads/{dmg_name}",
+        "download": url,
         "size": f"{size_mb:.1f} MB",
         "date": date,
         "min-macos": a.min_macos.split(".")[0],

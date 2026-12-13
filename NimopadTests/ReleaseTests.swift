@@ -30,7 +30,7 @@ final class ReleaseTests: XCTestCase {
     func testUpdatesAreWiredButOffWhileTesting() throws {
         XCTAssertFalse(Updates.isEnabled, "tests (and the Dev copy) never check for updates")
         let info = Bundle.main.infoDictionary ?? [:]
-        XCTAssertEqual(info["SUFeedURL"] as? String, "https://sumankalyan123.github.io/nimopad-releases/appcast.xml")
+        XCTAssertEqual(info["SUFeedURL"] as? String, "https://sumankalyan123.github.io/nimopad/appcast.xml")
         let key = try XCTUnwrap(info["SUPublicEDKey"] as? String)
         XCTAssertEqual(Data(base64Encoded: key)?.count, 32, "a real Ed25519 public key")
         XCTAssertEqual(info["SUEnableSystemProfiling"] as? Bool, false, "no system profile is sent")

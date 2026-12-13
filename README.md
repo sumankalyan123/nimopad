@@ -22,7 +22,7 @@ Native macOS app (Swift 6, AppKit + SwiftUI), built for the Mac App Store. macOS
 - **Paper** (light) and **Ink** (dark) themes, Settings window (⌘,)
 
 ## Download and updates
-Nimopad is distributed from its website (not the App Store): **https://sumankalyan123.github.io/nimopad-releases/**
+Nimopad is distributed from its website (not the App Store): **https://sumankalyan123.github.io/nimopad/**
 - **Requires macOS 15 Sequoia or later** — one universal app for Apple silicon and Intel Macs
 - Help ▸ **Check for Updates…**, automatic updates in Settings ▸ Updates (Sparkle, signed updates)
 - Making a release: `tools/release.sh`, then `tools/publish.sh <version>` — see [docs/05-releasing.md](docs/05-releasing.md)

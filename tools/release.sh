@@ -127,10 +127,11 @@ if (( TEST_BUILD )); then
   exit 0
 fi
 
+git rev-parse HEAD > "$OUT/source-commit.txt"   # publish.sh tags this commit
 say "Updating the feed and the download page…"
 python3 "$ROOT/tools/update_site.py" \
   --version "$VERSION" --build "$BUILD" --min-macos "$MIN_MACOS" \
-  --dmg "$DMG" --signature "$SIGNATURE_ATTRS" --site-url "$SITE_URL" \
+  --dmg "$DMG" --signature "$SIGNATURE_ATTRS" --site-url "$SITE_URL" --downloads-url "$DOWNLOADS_URL" \
   --changelog "$ROOT/CHANGELOG.md" --site "$ROOT/website"
 
 SIZE=$(du -h "$DMG" | cut -f1 | tr -d ' ')

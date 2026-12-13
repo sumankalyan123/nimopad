@@ -64,12 +64,12 @@ targets:
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         # Updates (Sparkle). The feed lists every version; each download is checked against
         # this public key before it's installed. Nothing about you or your files is sent.
-        SUFeedURL: https://sumankalyan123.github.io/nimopad-releases/appcast.xml
+        SUFeedURL: https://sumankalyan123.github.io/nimopad/appcast.xml
         SUPublicEDKey: $(NIMO_UPDATE_PUBLIC_KEY)
         SUEnableInstallerLauncherService: true
         SUEnableSystemProfiling: false
         SUScheduledCheckInterval: 86400
-        NimoReleasesPage: https://sumankalyan123.github.io/nimopad-releases/
+        NimoReleasesPage: https://sumankalyan123.github.io/nimopad/
         LSApplicationCategoryType: public.app-category.developer-tools
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: "© 2026 Nimopad"
