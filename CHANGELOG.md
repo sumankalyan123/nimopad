@@ -5,6 +5,18 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.1.2 — 2026-12-13
+
+Fixes.
+
+- **Print** (⌘P) works. It used to close Nimopad.
+- Moving a file to the Trash from the sidebar closes its tab. If the tab has unsaved changes it stays open, so nothing is lost, and Save asks where to put it.
+- Renaming or moving files in the sidebar keeps their tabs pointing at them, also in folders opened through a link.
+- Saving keeps a file's line endings consistent: pasted text and text tools no longer mix Mac and Windows line breaks. Files that already had mixed line endings are saved as they came.
+- Format JSON no longer changes text inside quotes.
+- ⌘W closes Settings, About and other small windows. With no tabs open it does nothing, instead of quitting Nimopad.
+- Word Wrap is now ⌥⌘Z, so ⌥Z types Ω again.
+
 ## 0.1.1 — 2026-12-13
 
 A tidier window.

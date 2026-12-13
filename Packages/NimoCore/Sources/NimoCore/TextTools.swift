@@ -85,8 +85,11 @@ public enum TextTools {
         let data = try JSONSerialization.data(withJSONObject: object, options: options)
         var result = String(decoding: data, as: UTF8.self)
         if pretty {
-            // Foundation indents with 2 spaces but writes "key" : value — use the common "key": value.
-            result = result.replacingOccurrences(of: "\" : ", with: "\": ")
+            // Foundation writes "key" : value — use the common "key": value. Only keys: a key
+            // starts its line, and the pattern can't end inside a string (escapes are skipped),
+            // so text like "say \" : hi" inside a value is left alone.
+            result = result.replacingOccurrences(of: #"(?m)^(\s*"(?:[^"\\]|\\.)*") : "#, with: "$1: ",
+                                                 options: .regularExpression)
         }
         return result + (text.unicodeScalars.last == "\n" ? "\n" : "")
     }

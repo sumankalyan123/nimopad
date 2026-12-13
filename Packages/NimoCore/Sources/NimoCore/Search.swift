@@ -188,8 +188,12 @@ public enum FolderScanner {
     public static func files(in root: URL, filter: FileNameFilter = FileNameFilter(""), limit: Int = 100_000,
                              isCancelled: () -> Bool = { false }) -> [URL] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey]
+        // A folder opened through a link (~/work → /Volumes/Data/work) is listed where it
+        // points (URL-based listing refuses a link), and the files keep `root`'s path.
+        let listed = root.resolvingSymlinksInPath()
+        let rebase = listed.standardizedFileURL.path != root.standardizedFileURL.path
         guard let enumerator = FileManager.default.enumerator(
-            at: root, includingPropertiesForKeys: keys,
+            at: listed, includingPropertiesForKeys: keys,
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
         var found: [URL] = []
         for case let url as URL in enumerator {
@@ -200,7 +204,7 @@ public enum FolderScanner {
                 continue
             }
             guard values?.isRegularFile == true, filter.matches(url.lastPathComponent) else { continue }
-            found.append(url)
+            found.append(rebase ? root.appendingPathComponent(relativePath(of: url, in: listed)) : url)
         }
         return found
     }

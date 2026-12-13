@@ -312,3 +312,19 @@ struct LargeTextFileTests {
         #expect(file.line(123_456) == "row 123456 with some text")
     }
 }
+
+@Suite("Folder scanning")
+struct FolderScannerTests {
+    @Test("Folders opened through a link are scanned, keeping the link's path")
+    func scanThroughLink() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("scan-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createDirectory(at: base.appendingPathComponent("real/sub"), withIntermediateDirectories: true)
+        try "x".write(to: base.appendingPathComponent("real/sub/a.txt"), atomically: true, encoding: .utf8)
+        let link = base.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: base.appendingPathComponent("real"))
+        let files = FolderScanner.files(in: link)
+        #expect(files.map { FolderScanner.relativePath(of: $0, in: link) } == ["sub/a.txt"])
+        #expect(files.first?.path.hasPrefix(link.path) == true)
+    }
+}

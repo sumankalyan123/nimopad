@@ -1,14 +1,14 @@
 # Nimopad
 
-The fast, beautiful notepad for Mac. Never lose a tab.
+The fast notepad for Mac. Never lose a tab.
 
-Native macOS app (Swift 6, AppKit + SwiftUI), built for the Mac App Store. macOS 15 or newer.
+Native macOS app (Swift 6, AppKit + SwiftUI), downloaded from its own website with built-in updates. macOS 15 or newer, Apple silicon and Intel.
 
 ## Features (so far)
 - **Workspace window** — sidebar with *Open Tabs* and folder trees (File ▸ Open Folder… ⇧⌘O), horizontal tab bar, **pin tabs** (⌥⌘P), preview tabs (single-click a file), drag to reorder, ⌃Tab / ⌘1…9
 - **Forever tabs** — every tab, saved or not, comes back after quit or crash; quitting never asks to save
 - **Syntax colours** for 32 languages (SQL, Python, JS/TS, JSON, YAML, Markdown, HTML, CSS, Swift, Go, Rust, C/C++, Java, Kotlin, shell, logs, diff…), auto-detected, changeable from the status bar
-- **Toolbar** — a slim row of flat buttons: sidebar, new/open/open folder/save/print, undo/redo, cut/copy/paste, find, go to line, word wrap, invisibles, line numbers, Markdown preview, indent/outdent, language, text size, pin, JSON/sort/case tools, command palette. In a narrow window whole groups wrap onto a second row. Right-click it (or View ▸ Toolbar Buttons) to add or remove buttons; View ▸ Hide Toolbar (⌥⌘T)
+- **Toolbar** — one slim row of flat buttons: sidebar, new/open/open folder/save, find, go to line, word wrap, invisibles, line numbers, Markdown preview, indent/outdent, language, text size, compare, pin, JSON/sort/case tools, command palette. In a narrow window the groups that don't fit move into a » menu. Right-click it (or View ▸ Toolbar Buttons) to add or remove buttons (print, undo/redo, cut/copy/paste…); View ▸ Hide Toolbar (⌥⌘T)
 - **Find in Files** (⇧⌘F) — search the open folders, the open tabs or any folder; case / whole word / regex; file filters like `*.swift, !*.min.js`; results grouped by file; **Replace All** opens the changed files as tabs so you can check, undo and **Save All** (⌥⌘S)
 - **Compare** (⌥⌘C) — two tabs, a file, the clipboard or the saved version side by side; changed words marked; next/previous change; ignore whitespace
 - **Multiple cursors** — ⌥-click, ⌘D (next occurrence), ⇧⌘L (all occurrences), ⌥⌘↑/↓ (cursor above/below), ⌥-drag (column); typing, delete, arrows, copy/paste work at every cursor
@@ -18,7 +18,7 @@ Native macOS app (Swift 6, AppKit + SwiftUI), built for the Mac App Store. macOS
 - **Markdown preview** beside the editor (⇧⌘M)
 - **Command palette** (⇧⌘P) and **Tools** menu: format/minify JSON, sort/dedupe lines, case conversion, Base64/URL/HTML, hashes, timestamps — all offline
 - Encodings (UTF-8/16/32, Windows, Japanese, Chinese…), line endings, indentation detect & convert
-- Line numbers, current-line highlight, invisibles, auto-indent, auto-closing brackets, Go to Line (⌘L)
+- Line numbers, current-line highlight, invisibles, word wrap (⌥⌘Z), auto-indent, auto-closing brackets, Go to Line (⌘L), Print (⌘P)
 - **Paper** (light) and **Ink** (dark) themes, Settings window (⌘,)
 
 ## Download and updates
@@ -30,7 +30,7 @@ Nimopad is distributed from its website (not the App Store): **https://sumankaly
 ## Docs
 - [Research](docs/01-research.md) — competitors, gaps, what we build
 - [Product spec & roadmap](docs/02-product-spec.md) — features and phases
-- [Architecture](docs/03-architecture.md) — tech stack, security, App Store checklist
+- [Architecture](docs/03-architecture.md) — tech stack, security
 - [Test plan](docs/04-test-plan.md)
 - [Design](docs/design/README.md) — logo, colours, mockups
 - [Releasing](docs/05-releasing.md) — versions, updates, signing, system requirements

@@ -295,6 +295,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         guard let document = textDocument else { return }
         let target = LineEnding.allCases[sender.tag]
         document.lineEnding = target
+        document.keepsMixedLineEndings = false
         let converted = target.normalize(textView.string)
         if converted != textView.string { replaceAllText(with: converted, actionName: "Convert Line Endings") }
     }
@@ -384,7 +385,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         let text = textView.string as NSString
         let selection = textView.selectedRange()
         let range = selection.length > 0 ? selection : NSRange(location: 0, length: text.length)
-        let output: String
+        var output: String
         do {
             output = try tool.transform(text.substring(with: range))
         } catch {
@@ -394,6 +395,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             alert.informativeText = error.localizedDescription
             alert.beginSheetModal(for: window)
             return
+        }
+        // Tools write "\n": use the document's line ending (unless it keeps mixed ones).
+        if let document = textDocument, !document.keepsMixedLineEndings, document.lineEnding != .lf {
+            output = document.lineEnding.normalize(output)
         }
         guard output != text.substring(with: range), textView.shouldChangeText(in: range, replacementString: output) else { return }
         textView.textStorage?.replaceCharacters(in: range, with: output)

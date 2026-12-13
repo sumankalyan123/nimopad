@@ -183,7 +183,7 @@ enum MainMenu {
         menu.addItem(.separator())
         menu.addItem(item("Markdown Preview", #selector(EditorViewController.toggleMarkdownPreview(_:)), "m", [.command, .shift]))
         menu.addItem(.separator())
-        menu.addItem(item("Word Wrap", #selector(EditorViewController.toggleWordWrap(_:)), "z", [.option]))
+        menu.addItem(item("Word Wrap", #selector(EditorViewController.toggleWordWrap(_:)), "z", [.command, .option]))   // ⌥⌘Z: plain ⌥Z types Ω
         menu.addItem(item("Show Invisibles", #selector(EditorViewController.toggleInvisibles(_:)), "i", [.command, .option]))
         menu.addItem(item("Line Numbers", #selector(EditorViewController.toggleLineNumbers(_:))))
         menu.addItem(item("Highlight Current Line", #selector(EditorViewController.toggleCurrentLineHighlight(_:))))
