@@ -21,11 +21,18 @@ public struct SessionTab: Codable, Sendable, Equatable, Identifiable {
     public var isPinned: Bool?
     /// Language chosen for syntax colouring (nil = detect automatically).
     public var languageID: String?
+    /// The modification date of the file version the unsaved text was based on. If the file
+    /// on disk is different when the tab comes back, it changed while Nimopad was closed.
+    public var diskModificationDate: Date?
+    /// Set when the file couldn't be reopened (e.g. on a drive that isn't connected): the tab
+    /// is kept in the list so it comes back once the file is available again.
+    public var unavailableSince: Date?
 
     public init(id: UUID = UUID(), title: String, fileBookmark: Data? = nil, filePath: String? = nil,
                 hasSnapshot: Bool, encoding: TextEncoding = .utf8, hasBOM: Bool = false,
                 lineEnding: LineEnding = .lf, selectionLocation: Int = 0, selectionLength: Int = 0,
-                isPinned: Bool? = nil, languageID: String? = nil) {
+                isPinned: Bool? = nil, languageID: String? = nil, diskModificationDate: Date? = nil,
+                unavailableSince: Date? = nil) {
         self.id = id
         self.title = title
         self.fileBookmark = fileBookmark
@@ -38,6 +45,8 @@ public struct SessionTab: Codable, Sendable, Equatable, Identifiable {
         self.selectionLength = selectionLength
         self.isPinned = isPinned
         self.languageID = languageID
+        self.diskModificationDate = diskModificationDate
+        self.unavailableSince = unavailableSince
     }
 
     public var isUntitled: Bool { fileBookmark == nil }
@@ -66,6 +75,7 @@ public struct SessionState: Codable, Sendable, Equatable {
 ///
 ///     Session/
 ///       session.json          tab list (order, files, cursor, encoding…)
+///       session.backup.json   a second copy, used if session.json is ever damaged
 ///       <tab-id>.txt          unsaved text of a tab (UTF-8)
 ///
 /// Every write is atomic (temporary file + rename), so a crash mid-write never leaves a
@@ -73,6 +83,7 @@ public struct SessionState: Codable, Sendable, Equatable {
 public final class SessionStore: Sendable {
     public let directory: URL
     private var stateURL: URL { directory.appendingPathComponent("session.json") }
+    private var backupURL: URL { directory.appendingPathComponent("session.backup.json") }
 
     public init(directory: URL) {
         self.directory = directory
@@ -83,6 +94,8 @@ public final class SessionStore: Sendable {
         public var state: SessionState
         /// session.json was unreadable; it was moved aside and tabs were rebuilt from snapshots.
         public var recoveredFromCorruption: Bool
+        /// …and the tab list came back from the backup copy.
+        public var restoredFromBackup = false
     }
 
     // MARK: State
@@ -91,31 +104,47 @@ public final class SessionStore: Sendable {
         try ensureDirectory()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(state).write(to: stateURL, options: .atomic)
+        let data = try encoder.encode(state)
+        try data.write(to: stateURL, options: .atomic)
+        try data.write(to: backupURL, options: .atomic)
     }
 
     public func loadState() -> LoadResult {
         guard let data = try? Data(contentsOf: stateURL) else {
-            // No session yet — but recover orphaned snapshots if any exist (e.g. a crash
-            // happened before the first session.json write).
+            // No session.json: the backup if there is one; otherwise recover orphaned
+            // snapshots if any exist (e.g. a crash happened before the first write).
+            if let backup = decodedBackup() { return LoadResult(state: checked(backup), recoveredFromCorruption: false) }
             let tabs = recoveredTabs(excluding: [])
             return LoadResult(state: SessionState(tabs: tabs), recoveredFromCorruption: false)
         }
         if let state = try? JSONDecoder().decode(SessionState.self, from: data) {
-            // Snapshots the tab list doesn't know about are still user text: keep them.
-            let known = Set(state.tabs.map(\.id))
-            var fixed = state
-            fixed.tabs = state.tabs.map { tab in
-                var tab = tab
-                tab.hasSnapshot = tab.hasSnapshot && snapshotExists(tab.id)
-                return tab
-            } + recoveredTabs(excluding: known)
-            return LoadResult(state: fixed, recoveredFromCorruption: false)
+            return LoadResult(state: checked(state), recoveredFromCorruption: false)
         }
-        // Damaged: keep a copy for inspection, rebuild from snapshots.
-        let backup = directory.appendingPathComponent("session.damaged-\(Int(Date().timeIntervalSince1970)).json")
-        try? FileManager.default.moveItem(at: stateURL, to: backup)
+        // Damaged: keep a copy for inspection, then use the backup copy, or rebuild from snapshots.
+        let damaged = directory.appendingPathComponent("session.damaged-\(Int(Date().timeIntervalSince1970)).json")
+        try? FileManager.default.moveItem(at: stateURL, to: damaged)
+        if let backup = decodedBackup() {
+            return LoadResult(state: checked(backup), recoveredFromCorruption: true, restoredFromBackup: true)
+        }
         return LoadResult(state: SessionState(tabs: recoveredTabs(excluding: [])), recoveredFromCorruption: true)
+    }
+
+    private func decodedBackup() -> SessionState? {
+        guard let data = try? Data(contentsOf: backupURL) else { return nil }
+        return try? JSONDecoder().decode(SessionState.self, from: data)
+    }
+
+    /// Drops snapshot flags whose file is gone, and adds snapshots the tab list doesn't
+    /// know about (they're still user text).
+    private func checked(_ state: SessionState) -> SessionState {
+        let known = Set(state.tabs.map(\.id))
+        var fixed = state
+        fixed.tabs = state.tabs.map { tab in
+            var tab = tab
+            tab.hasSnapshot = tab.hasSnapshot && snapshotExists(tab.id)
+            return tab
+        } + recoveredTabs(excluding: known)
+        return fixed
     }
 
     // MARK: Snapshots

@@ -27,6 +27,16 @@ struct WelcomeView: View {
         .padding(48)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) { footer }
+        // Files or folders dropped on the start screen open.
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in WorkspaceWindowController.shared.open(url) }
+                }
+            }
+            return true
+        }
     }
 
     private var actions: some View {

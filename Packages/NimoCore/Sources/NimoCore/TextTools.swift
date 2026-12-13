@@ -70,27 +70,25 @@ public enum TextTools {
 
     // MARK: JSON
 
+    /// Re-indents (or minifies) JSON without changing its content: key order, duplicate
+    /// keys, numbers and strings stay exactly as written. `sortKeys` orders object members.
     public static func formatJSON(_ text: String, pretty: Bool, sortKeys: Bool = false) throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TextToolError("There is no JSON to format.") }
-        let object: Any
         do {
-            object = try JSONSerialization.jsonObject(with: Data(trimmed.utf8), options: [.fragmentsAllowed])
+            // Foundation's parser checks validity and says where a mistake is.
+            _ = try JSONSerialization.jsonObject(with: Data(trimmed.utf8), options: [.fragmentsAllowed])
         } catch {
             throw TextToolError("This isn't valid JSON" + jsonErrorLocation(error, in: trimmed) + ".")
         }
-        var options: JSONSerialization.WritingOptions = [.fragmentsAllowed, .withoutEscapingSlashes]
-        if pretty { options.insert(.prettyPrinted) }
-        if sortKeys { options.insert(.sortedKeys) }
-        let data = try JSONSerialization.data(withJSONObject: object, options: options)
-        var result = String(decoding: data, as: UTF8.self)
-        if pretty {
-            // Foundation writes "key" : value — use the common "key": value. Only keys: a key
-            // starts its line, and the pattern can't end inside a string (escapes are skipped),
-            // so text like "say \" : hi" inside a value is left alone.
-            result = result.replacingOccurrences(of: #"(?m)^(\s*"(?:[^"\\]|\\.)*") : "#, with: "$1: ",
-                                                 options: .regularExpression)
+        let value: JSONText.Value
+        do {
+            value = try JSONText.parse(trimmed)
+        } catch let error as JSONText.ParseError {
+            let line = trimmed.utf8.prefix(error.offset).filter { $0 == 0x0A }.count + 1
+            throw TextToolError("This isn't valid JSON (line \(line)).")
         }
+        let result = JSONText.write(value, pretty: pretty, sortKeys: sortKeys)
         return result + (text.unicodeScalars.last == "\n" ? "\n" : "")
     }
 

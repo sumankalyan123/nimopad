@@ -317,6 +317,21 @@ final class EditorTextView: NSTextView {
         replaceCursorRanges(ranges, with: Array(repeating: "", count: ranges.count), actionName: "Cut")
     }
 
+    // MARK: Dropping files
+
+    /// Files dropped from Finder open as tabs (folders in the sidebar). Hold ⌥ to insert
+    /// their paths as text instead (the old behaviour).
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = Self.fileURLs(in: sender.draggingPasteboard)
+        guard !urls.isEmpty, !NSEvent.modifierFlags.contains(.option) else { return super.performDragOperation(sender) }
+        for url in urls { WorkspaceWindowController.shared.open(url) }
+        return true
+    }
+
+    static func fileURLs(in pasteboard: NSPasteboard) -> [URL] {
+        (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    }
+
     override func paste(_ sender: Any?) {
         guard hasMultipleCursors, let clip = NSPasteboard.general.string(forType: .string) else { super.paste(sender); return }
         let ranges = allCursorRanges

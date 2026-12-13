@@ -108,4 +108,15 @@ struct TextCodecTests {
         #expect(!TextCodec.canEncode("日本", as: .windows1252))
         #expect(TextCodec.canEncode("日本", as: .shiftJIS))
     }
+
+    @Test("UTF-8 with a BOM and a broken byte still opens (flagged, BOM kept)")
+    func bomWithBrokenByte() throws {
+        let data = Data([0xEF, 0xBB, 0xBF]) + Data("hello caf".utf8) + Data([0xE9]) + Data(" world\n".utf8)
+        let decoded = try TextCodec.decode(data)
+        #expect(decoded.encoding == .utf8)
+        #expect(decoded.hasBOM)
+        #expect(decoded.hadInvalidBytes, "Save won't overwrite it until the encoding is sorted out")
+        #expect(decoded.text.hasPrefix("hello caf") && decoded.text.hasSuffix(" world\n"))
+    }
+
 }
