@@ -324,8 +324,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     /// File ▸ Close Tab (⌘W)
+    /// ⌘W closes the tab. With no tabs it does nothing (it used to close the window, which
+    /// quits Nimopad); the window's close button still quits.
     @objc func closeTab(_ sender: Any?) {
-        guard let document = activeDocument else { window?.performClose(sender); return }
+        guard let document = activeDocument else { return }
         close(document)
     }
 
@@ -442,6 +444,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(closeTab(_:)):
+            item.title = "Close Tab"
+            return activeDocument != nil
         case #selector(togglePinTab(_:)):
             item.title = activeDocument?.isPinned == true ? "Unpin Tab" : "Pin Tab"
             return activeDocument != nil

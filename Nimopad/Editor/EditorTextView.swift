@@ -321,7 +321,7 @@ final class EditorTextView: NSTextView {
         guard hasMultipleCursors, let clip = NSPasteboard.general.string(forType: .string) else { super.paste(sender); return }
         let ranges = allCursorRanges
         // One line per cursor when the counts match (e.g. copied from as many cursors).
-        var lines = clip.components(separatedBy: "\n")
+        var lines = LineEnding.lf.normalize(clip).components(separatedBy: "\n")   // Windows text too
         if lines.count == ranges.count + 1, lines.last == "" { lines.removeLast() }
         let pieces = lines.count == ranges.count ? lines : Array(repeating: clip, count: ranges.count)
         replaceCursorRanges(ranges, with: pieces, actionName: "Paste")

@@ -857,6 +857,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if !caseOnly && FileManager.default.fileExists(atPath: new.path) {
             throw FileActionError(message: "“\(name)” already exists in “\(parent.name)”.")
         }
+        let affected = tabs(at: old)        // found while the file is still there
         if caseOnly {
             // The Mac's file system ignores case: go through a temporary name.
             let temporary = parent.url.appendingPathComponent(".nimopad-rename-\(UUID().uuidString)")
@@ -866,19 +867,23 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             try FileManager.default.moveItem(at: old, to: new)
         }
         node.relocate(to: new)
-        documentsMoved(from: old, to: new)
+        retarget(affected, to: new)
         parent.refresh()
         reloadKeepingState()
         reveal(node)
         return node
     }
 
+    /// Moves files or folders to the Trash. Their saved tabs close; a tab with unsaved
+    /// changes stays open (same name, no file) so the text isn't lost — Save then asks where.
     func moveToTrash(_ nodes: [FileNode]) throws {
         var parents: [FileNode] = []
         for node in nodes {
             guard let parent = node.parent else { continue }
+            let affected = tabs(at: node.url)
             try FileManager.default.trashItem(at: node.url, resultingItemURL: nil)
             parents.append(parent)
+            for (document, _) in affected { fileWasTrashed(under: document) }
         }
         for parent in parents { parent.refresh() }
         reloadKeepingState()
@@ -892,8 +897,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             if FileManager.default.fileExists(atPath: destination.path) {
                 throw FileActionError(message: "“\(url.lastPathComponent)” already exists in “\(folder.name)”.")
             }
+            let affected = tabs(at: url)
             try FileManager.default.moveItem(at: url, to: destination)
-            documentsMoved(from: url, to: destination)
+            retarget(affected, to: destination)
         }
         for root in workspace?.folders.map(\.root) ?? [] { root.refresh() }
         reloadKeepingState()
@@ -933,20 +939,36 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         return node
     }
 
-    /// Tabs showing a file that was renamed or moved follow it.
-    private func documentsMoved(from old: URL, to new: URL) {
-        let oldPath = old.standardizedFileURL.path
-        for document in workspace?.tabs ?? [] {
-            guard let url = document.fileURL?.standardizedFileURL else { continue }
-            if url.path == oldPath {
-                document.fileURL = new
-            } else if url.path.hasPrefix(oldPath + "/") {
-                document.fileURL = new.appendingPathComponent(String(url.path.dropFirst(oldPath.count + 1)))
-            } else {
-                continue
-            }
+    /// Open tabs showing `url` or a file inside it, with their path below `url` ("" for
+    /// `url` itself). Compared by where the files really are (links like /var → /private/var
+    /// resolved), so call it before the files move: afterwards the old path can't be resolved.
+    func tabs(at url: URL) -> [(document: TextDocument, relativePath: String)] {
+        let base = Self.realPath(url)
+        return (workspace?.tabs ?? []).compactMap { document in
+            guard let fileURL = document.fileURL else { return nil }
+            let path = Self.realPath(fileURL)
+            if path == base { return (document, "") }
+            if path.hasPrefix(base + "/") { return (document, String(path.dropFirst(base.count + 1))) }
+            return nil
+        }
+    }
+
+    static func realPath(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
+
+    /// Tabs whose file was renamed or moved follow it.
+    private func retarget(_ affected: [(document: TextDocument, relativePath: String)], to new: URL) {
+        for (document, relative) in affected {
+            document.fileURL = relative.isEmpty ? new : new.appendingPathComponent(relative)
             workspace?.documentStateDidChange(document)
         }
+    }
+
+    private func fileWasTrashed(under document: TextDocument) {
+        guard document.isDocumentEdited else { workspace?.close(document, force: true); return }
+        let name = document.fileURL?.lastPathComponent
+        document.fileURL = nil
+        document.restoredTitle = name
+        workspace?.documentStateDidChange(document)
     }
 
     // MARK: Drag and drop

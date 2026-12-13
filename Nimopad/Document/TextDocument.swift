@@ -64,6 +64,9 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     var sessionID = UUID()
     /// Title of a restored untitled tab ("Untitled 3"), kept instead of renumbering.
     var restoredTitle: String? { didSet { notifyStateChange() } }
+    /// The file had more than one kind of line ending when it was opened: Save keeps them as
+    /// they are (until Format ▸ Line Ending converts the whole file).
+    var keepsMixedLineEndings = false
     private var cachedBookmark: (url: URL, data: Data)?
 
     override var displayName: String! {
@@ -243,10 +246,39 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         hasBOM = decoded.hasBOM
         hadInvalidBytes = decoded.hadInvalidBytes
         lineEnding = LineEnding.detect(in: decoded.text) ?? .lf
+        keepsMixedLineEndings = LineEnding.isMixed(decoded.text)
         indentation = Indentation.detect(in: decoded.text) ?? EditorSettings.defaultIndentation
         textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: decoded.text)
         detectLanguage()
         notifyStateChange()
+    }
+
+    // MARK: Printing
+
+    /// File ▸ Print…: the text in the editor's font, black on white, wrapped to the page.
+    /// (NSDocument has no printing of its own: without this, Print stopped the app.)
+    override func printOperation(withSettings printSettings: [NSPrintInfo.AttributeKey: Any]) throws -> NSPrintOperation {
+        let info = printInfo.copy() as! NSPrintInfo
+        info.dictionary().addEntries(from: printSettings)
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isHorizontallyCentered = false
+        info.isVerticallyCentered = false
+        let width = max(info.paperSize.width - info.leftMargin - info.rightMargin, 100)
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        view.isRichText = false
+        view.drawsBackground = true
+        view.backgroundColor = .white
+        view.textColor = .black
+        view.font = NSFont(name: EditorSettings.editorFont.fontName, size: min(EditorSettings.editorFont.pointSize, 11))
+            ?? .monospacedSystemFont(ofSize: 10, weight: .regular)
+        view.textContainer?.widthTracksTextView = true
+        view.isVerticallyResizable = true
+        view.string = lineEnding == .lf ? textStorage.string : LineEnding.lf.normalize(textStorage.string)
+        view.sizeToFit()
+        let operation = NSPrintOperation(view: view, printInfo: info)
+        operation.jobTitle = displayName ?? "Nimopad"
+        return operation
     }
 
     // MARK: Writing
@@ -259,7 +291,10 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
                     "To protect the original file, Nimopad won't overwrite it. Choose Format ▸ Reopen with Encoding to pick the right encoding, or Format ▸ Convert to Encoding ▸ UTF-8 to keep the text as shown.")
             }
             do {
-                return try TextCodec.encode(textStorage.string, as: encoding, includeBOM: hasBOM)
+                // Pasted text, text tools and replacements can bring other line breaks in:
+                // save with the document's one line ending (a file that came mixed stays as it is).
+                let text = keepsMixedLineEndings ? textStorage.string : lineEnding.normalize(textStorage.string)
+                return try TextCodec.encode(text, as: encoding, includeBOM: hasBOM)
             } catch {
                 throw Self.error("Some characters can't be saved as \(encoding.label).",
                                  "Choose Format ▸ Convert to Encoding ▸ UTF-8, then save again.")

@@ -64,7 +64,7 @@ struct StripTool {
             .init(id: "goToLine", title: "Go to Line", symbol: "arrow.right.to.line", help: "Go to Line… (⌘L)", group: "find",
                   kind: .action(#selector(EditorViewController.goToLine(_:))), isDefault: true),
 
-            .init(id: "wordWrap", title: "Word Wrap", symbol: "return", help: "Word Wrap (⌥Z)", group: "view",
+            .init(id: "wordWrap", title: "Word Wrap", symbol: "return", help: "Word Wrap (⌥⌘Z)", group: "view",
                   kind: .toggle(isOn: { EditorSettings.wrapLines }, isEnabled: { true }, run: { EditorSettings.wrapLines.toggle() }),
                   isDefault: true),
             .init(id: "invisibles", title: "Show Invisibles", symbol: "paragraphsign", help: "Show Invisibles (⌥⌘I)", group: "view",

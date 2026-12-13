@@ -23,6 +23,10 @@ final class WorkspaceContentViewController: NSViewController {
     /// (View ▸ Hide Toolbar) the tabs move up into the title bar row.
     private var toolStripHeight: NSLayoutConstraint!
     private var tabBarHeight: NSLayoutConstraint!
+    /// The editor starts under the tab row, or right under the toolbar while the tab row is
+    /// hidden. (Squeezing the hidden row to 0 pt fought its 30 pt tabs: 200+ warnings.)
+    private var editorBelowTabs: NSLayoutConstraint!
+    private var editorBelowToolbar: NSLayoutConstraint!
     var tabsInTitleBar: Bool { toolStrip.isHidden }
     /// With no tab open (and the toolbar showing) the tab row is hidden: the start screen
     /// sits right under the toolbar instead of under an empty strip.
@@ -52,7 +56,6 @@ final class WorkspaceContentViewController: NSViewController {
             tabBarHeight,
             tabBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            editorHost.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
             editorHost.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             editorHost.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             findPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -71,6 +74,9 @@ final class WorkspaceContentViewController: NSViewController {
             welcome.leadingAnchor.constraint(equalTo: editorHost.leadingAnchor),
             welcome.trailingAnchor.constraint(equalTo: editorHost.trailingAnchor),
         ])
+        editorBelowTabs = editorHost.topAnchor.constraint(equalTo: tabBar.bottomAnchor)
+        editorBelowToolbar = editorHost.topAnchor.constraint(equalTo: toolStrip.bottomAnchor)
+        editorBelowTabs.isActive = true
         findPanelHeight = findPanel.heightAnchor.constraint(equalToConstant: 260)
         findPanelHeight.isActive = true
         editorAbovePanel = editorHost.bottomAnchor.constraint(equalTo: findPanel.topAnchor)
@@ -109,8 +115,15 @@ final class WorkspaceContentViewController: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         guard let window = view.window, let contentHeight = window.contentView?.bounds.height else { return }
-        let frame = tabBar.convert(tabBar.bounds, to: nil)
-        let layout = (contentHeight - frame.minY, frame.height, tabsInTitleBar)
+        // A hidden tab row counts as no row: its place is the toolbar's bottom edge.
+        let layout: (CGFloat, CGFloat, Bool)
+        if tabBar.isHidden {
+            let strip = toolStrip.convert(toolStrip.bounds, to: nil)
+            layout = (contentHeight - strip.minY, 0, false)
+        } else {
+            let frame = tabBar.convert(tabBar.bounds, to: nil)
+            layout = (contentHeight - frame.minY, frame.height, tabsInTitleBar)
+        }
         if let last = lastTabBarLayout, abs(last.0 - layout.0) < 0.5, abs(last.1 - layout.1) < 0.5, last.2 == layout.2 { return }
         lastTabBarLayout = layout
         onTabBarLayout?(layout.0, layout.1, layout.2)
@@ -140,7 +153,10 @@ final class WorkspaceContentViewController: NSViewController {
         let toolbar = ToolStripConfig.isVisible
         let hidden = toolbar && visibleEditor == nil
         tabBar.isHidden = hidden
-        tabBarHeight.constant = hidden ? 0 : (toolbar ? TabBarView.belowToolbarHeight : TabBarView.height)
+        tabBarHeight.constant = toolbar ? TabBarView.belowToolbarHeight : TabBarView.height
+        // Deactivate first so the two never fight.
+        (hidden ? editorBelowTabs : editorBelowToolbar).isActive = false
+        (hidden ? editorBelowToolbar : editorBelowTabs).isActive = true
         toolStrip.drawsBottomLine = hidden
         tabBar.needsLayout = true
     }

@@ -80,14 +80,16 @@ final class FileNode {
 
     private static func load(_ url: URL, parent: FileNode) -> [FileNode] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
-        let urls = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys,
+        // A folder opened through a link is listed where it points (URL-based listing refuses
+        // a link); its files keep paths under `url`, the way the folder was opened.
+        let urls = (try? FileManager.default.contentsOfDirectory(at: url.resolvingSymlinksInPath(), includingPropertiesForKeys: keys,
                                                                   options: [.skipsHiddenFiles])) ?? []
         return urls
             .filter { !ignoredNames.contains($0.lastPathComponent) }
             .map { child in
                 let values = try? child.resourceValues(forKeys: Set(keys))
                 let isFolder = (values?.isDirectory ?? false) && !(values?.isPackage ?? false)
-                return FileNode(url: child, isDirectory: isFolder, parent: parent)
+                return FileNode(url: url.appendingPathComponent(child.lastPathComponent), isDirectory: isFolder, parent: parent)
             }
             .sorted { a, b in
                 if a.isDirectory != b.isDirectory { return a.isDirectory }

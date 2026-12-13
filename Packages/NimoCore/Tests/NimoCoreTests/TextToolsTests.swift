@@ -19,6 +19,18 @@ struct TextToolsTests {
         #expect(try run("json.minify", "{\"url\":\"https://x.com/a\"}") == "{\"url\":\"https://x.com/a\"}", "slashes are not escaped")
     }
 
+    @Test("Formatting leaves string values alone, even ones containing \" : ")
+    func jsonStringsUntouched() throws {
+        let formatted = try run("json.format", #"{"a": "x\" : y", "list": ["p\" : q"], "b": {"c": 1}}"#)
+        #expect(formatted.contains(#""a": "x\" : y""#), "the key gets \": \" but the value keeps its spaces")
+        #expect(formatted.contains(#""p\" : q""#), "array strings are left alone")
+        #expect(formatted.contains(#""c": 1"#), "nested keys are tidied too")
+        // Round trip: the data is exactly the same.
+        let original = try JSONSerialization.jsonObject(with: Data(#"{"a": "x\" : y", "list": ["p\" : q"], "b": {"c": 1}}"#.utf8)) as! NSDictionary
+        let again = try JSONSerialization.jsonObject(with: Data(formatted.utf8)) as! NSDictionary
+        #expect(original == again)
+    }
+
     // T-T03: invalid JSON → error with a line number, text unchanged.
     @Test("Invalid JSON reports where")
     func invalidJSON() {

@@ -69,6 +69,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Help ▸ What's New in Nimopad
+    /// ⌘W when another window is in front (Settings, About, What's New, Compare…): the
+    /// workspace isn't in the responder chain then, so the Close Tab item lands here and
+    /// closes that window instead.
+    @objc func closeTab(_ sender: Any?) {
+        close(NSApp.keyWindow, sender: sender)
+    }
+
+    func close(_ window: NSWindow?, sender: Any?) {
+        guard let window, window.styleMask.contains(.closable) else { NSSound.beep(); return }
+        window.performClose(sender)
+    }
+
     @objc func showWhatsNew(_ sender: Any?) { WhatsNewWindowController.shared.showAll() }
 
     /// Help ▸ System Requirements: what Nimopad needs, and what this Mac is.
@@ -304,5 +316,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             aboutWindow = window
         }
         aboutWindow?.makeKeyAndOrderFront(sender)
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(closeTab(_:)) {
+            // Only reached when the workspace isn't the key window.
+            item.title = "Close Window"
+            return NSApp.keyWindow?.styleMask.contains(.closable) == true
+        }
+        return true
     }
 }

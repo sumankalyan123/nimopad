@@ -53,6 +53,28 @@ public enum LineEnding: String, Sendable, Codable, CaseIterable {
         return counts.first(where: { $0.1 == best.1 })?.0
     }
 
+    /// True when `text` uses more than one kind of line ending.
+    public static func isMixed(_ text: String) -> Bool {
+        var seen = Set<LineEnding>()
+        var previousWasCR = false
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "\r":
+                if previousWasCR { seen.insert(.cr) }
+                previousWasCR = true
+            case "\n":
+                seen.insert(previousWasCR ? .crlf : .lf)
+                previousWasCR = false
+            default:
+                if previousWasCR { seen.insert(.cr) }
+                previousWasCR = false
+            }
+            if seen.count > 1 { return true }
+        }
+        if previousWasCR { seen.insert(.cr) }
+        return seen.count > 1
+    }
+
     /// Returns `text` with every line ending (LF, CRLF or CR) replaced by `self`.
     public func normalize(_ text: String) -> String {
         var result = String.UnicodeScalarView()

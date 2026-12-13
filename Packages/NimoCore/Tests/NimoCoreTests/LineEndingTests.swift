@@ -42,4 +42,15 @@ struct LineEndingTests {
             #expect(LineEnding.detect(in: out) == target)
         }
     }
+
+    @Test("Mixed line endings are recognised")
+    func mixed() {
+        #expect(!LineEnding.isMixed("a\nb\nc"))
+        #expect(!LineEnding.isMixed("a\r\nb\r\n"))
+        #expect(!LineEnding.isMixed("a\rb\r"))
+        #expect(!LineEnding.isMixed("no breaks"))
+        #expect(LineEnding.isMixed("a\r\nb\nc"))
+        #expect(LineEnding.isMixed("a\rb\nc"))
+        #expect(LineEnding.isMixed("a\r\nb\r"))
+    }
 }
