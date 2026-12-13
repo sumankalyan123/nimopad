@@ -51,8 +51,8 @@
   </header>
 
   <div class="download">
-    <a class="button" href="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.3/Nimopad-0.1.3.dmg" data-download="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.3/Nimopad-0.1.3.dmg" download>
-      Download Nimopad <!--version-->0.1.3<!--/version-->
+    <a class="button" href="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.4/Nimopad-0.1.4.dmg" data-download="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.4/Nimopad-0.1.4.dmg" download>
+      Download Nimopad <!--version-->0.1.4<!--/version-->
     </a>
     <span class="meta">Disk image · <!--size-->3.6 MB<!--/size--> · released <!--date-->2026-12-13<!--/date--></span>
   </div>
@@ -71,7 +71,7 @@
     <h2>Install</h2>
     <div class="card">
       <ol>
-        <li>Open the downloaded <code>Nimopad-<!--version-->0.1.3<!--/version-->.dmg</code>.</li>
+        <li>Open the downloaded <code>Nimopad-<!--version-->0.1.4<!--/version-->.dmg</code>.</li>
         <li>Drag <b>Nimopad</b> onto the <b>Applications</b> folder.</li>
         <li>Open Nimopad from Applications (or Spotlight: <kbd>⌘ Space</kbd>, type “Nimopad”).</li>
       </ol>
@@ -91,18 +91,16 @@
   </section>
 
   <section>
-    <h2>What's new in <!--version-->0.1.3<!--/version--></h2>
-    <div class="card notes"><!--notes--><p>Keeping your text safe.</p>
+    <h2>What's new in <!--version-->0.1.4<!--/version--></h2>
+    <div class="card notes"><!--notes--><p>Faster, with sensible limits.</p>
 <ul>
-<li><b>Format JSON only re-indents.</b> Key order, numbers (like <code>19.90</code>) and repeated keys stay exactly as you wrote them. Sort JSON Keys no longer changes numbers either.</li>
-<li><b>Files changed by other apps</b> (git, a formatter, another editor) reload by themselves. If you have unsaved edits in that tab, Nimopad asks whether to keep your edits or load the file.</li>
-<li>The same happens when a file changed while Nimopad was closed, so saving can&#x27;t silently replace the newer version.</li>
-<li>If Nimopad can&#x27;t store your unsaved text (for example, the disk is full), it tells you, keeps trying, and asks about unsaved changes when you quit.</li>
-<li>Tabs of files that aren&#x27;t available (for example, on a drive that isn&#x27;t connected) are kept and come back when the files do.</li>
-<li>A damaged list of open tabs is restored from a backup copy.</li>
-<li>Find in very large files no longer crashes Nimopad.</li>
-<li>UTF-8 files with a byte-order mark and a damaged character now open.</li>
-<li>Files dropped onto the editor or the start screen open in tabs (hold ⌥ to insert the path instead).</li>
+<li><b>Compare</b> is much faster and never freezes Nimopad: big comparisons run in the background, and texts that are too different to compare line by line say so right away. Switching back to the Compare window no longer compares again when nothing changed.</li>
+<li><b>Open as Text</b> asks first for files over 100 MB and declines files too big for your Mac&#x27;s memory. They stay open read-only, with Find and Go to Line.</li>
+<li>Reverting a file that grew past (or shrank below) the large-file size reopens it in the right viewer.</li>
+<li><b>Replace All</b> across more than 50 files changes them directly on disk instead of opening every file as a tab. Files that are already open change in their tabs. <b>Undo Replace</b> puts the files back.</li>
+<li>Undoing a line-ending conversion also puts the status bar back.</li>
+<li>Settings shows changes you make from the menu or toolbar.</li>
+<li>Comments in CSS files are no longer partly coloured as properties.</li>
 </ul><!--/notes--></div>
   </section>
 
