@@ -243,7 +243,10 @@ final class SessionManager {
         unavailableTabs = []
         let workspace = WorkspaceWindowController.shared
         for bookmark in state.folderBookmarks ?? [] {
-            if let url = Self.resolve(bookmark) { workspace.openFolder(url, bookmark: bookmark) }
+            // An out-of-date ("stale") bookmark still opens the folder; a fresh one is made for next time.
+            if let (url, stale) = Self.resolveWithStaleness(bookmark) {
+                workspace.openFolder(url, bookmark: stale ? nil : bookmark)
+            }
         }
         var restored: [UUID: TextDocument] = [:]
         for tab in state.tabs {
@@ -313,9 +316,12 @@ final class SessionManager {
 
         // A saved file: reopen it (the bookmark grants sandbox access again).
         if let bookmark = tab.fileBookmark, let url = Self.resolve(bookmark) {
-            _ = url.startAccessingSecurityScopedResource()
+            let accessing = url.startAccessingSecurityScopedResource()
             if FileManager.default.fileExists(atPath: url.path),
                let document = WorkspaceWindowController.shared.openFile(url, preview: false, reportErrors: false) {
+                // (A stale file bookmark needs nothing more: the next session write makes a
+                // fresh one from the document's URL.)
+                if accessing { document.securityScopedURL = url }
                 document.sessionID = tab.id
                 if let snapshot {
                     document.restoreUnsavedText(snapshot)
@@ -326,7 +332,7 @@ final class SessionManager {
                 document.restoreSelection(location: tab.selectionLocation, length: tab.selectionLength)
                 return document
             }
-            url.stopAccessingSecurityScopedResource()
+            if accessing { url.stopAccessingSecurityScopedResource() }
         }
 
         // An untitled tab, or a file that has gone missing but had unsaved text.
@@ -343,10 +349,13 @@ final class SessionManager {
         return document
     }
 
-    private static func resolve(_ bookmark: Data) -> URL? {
+    private static func resolve(_ bookmark: Data) -> URL? { resolveWithStaleness(bookmark)?.0 }
+
+    private static func resolveWithStaleness(_ bookmark: Data) -> (URL, Bool)? {
         var stale = false
-        return try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope],
-                        relativeTo: nil, bookmarkDataIsStale: &stale)
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope],
+                                 relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        return (url, stale)
     }
 }
 

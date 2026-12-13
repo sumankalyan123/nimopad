@@ -60,9 +60,9 @@ final class Updates: NSObject, SPUUpdaterDelegate {
     // MARK: SPUUpdaterDelegate
 
     /// A different feed for testing an update end to end (`-NimoUpdateFeed http://…`).
-    /// Safe to allow: an update still has to be signed with Nimopad's key to install.
+    /// Only in test builds: the copy people download always uses the website's feed.
     nonisolated func feedURLString(for updater: SPUUpdater) -> String? {
-        UserDefaults.standard.string(forKey: "NimoUpdateFeed")
+        AppInfo.allowsTestOptions ? UserDefaults.standard.string(forKey: "NimoUpdateFeed") : nil
     }
 }
 
@@ -75,6 +75,18 @@ extension Updates: NSMenuItemValidation {
 
 /// What this build is and where it runs — for the About window and Help ▸ System Requirements.
 enum AppInfo {
+    /// Test-only launch options (`-NimoUpdateFeed`, `-NimoQuitAfter`) work in Debug builds
+    /// and in throwaway copies with their own app id — the update test (`NIMO_TEST_BUILD=1`)
+    /// and release.sh's launch check — never in the real app.
+    nonisolated static var allowsTestOptions: Bool {
+        #if DEBUG
+        return true
+        #else
+        let id = Bundle.main.bundleIdentifier ?? ""
+        return id.hasSuffix(".updatetest") || id.hasSuffix(".smoketest")
+        #endif
+    }
+
     static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
     static var build: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0" }
     static var minimumMacOS: String { Bundle.main.infoDictionary?["LSMinimumSystemVersion"] as? String ?? "15.0" }

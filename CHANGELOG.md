@@ -5,6 +5,18 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.1.4 — 2026-12-13
+
+Faster, with sensible limits.
+
+- **Compare** is much faster and never freezes Nimopad: big comparisons run in the background, and texts that are too different to compare line by line say so right away. Switching back to the Compare window no longer compares again when nothing changed.
+- **Open as Text** asks first for files over 100 MB and declines files too big for your Mac's memory. They stay open read-only, with Find and Go to Line.
+- Reverting a file that grew past (or shrank below) the large-file size reopens it in the right viewer.
+- **Replace All** across more than 50 files changes them directly on disk instead of opening every file as a tab. Files that are already open change in their tabs. **Undo Replace** puts the files back.
+- Undoing a line-ending conversion also puts the status bar back.
+- Settings shows changes you make from the menu or toolbar.
+- Comments in CSS files are no longer partly coloured as properties.
+
 ## 0.1.3 — 2026-12-13
 
 Keeping your text safe.

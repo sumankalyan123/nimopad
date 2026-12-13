@@ -115,6 +115,25 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+        // Changed elsewhere (View menu, toolbar, ⌘+/⌘−): show the current values.
+        .onReceive(NotificationCenter.default.publisher(for: EditorSettings.didChange)) { _ in reload() }
+    }
+
+    private func reload() {
+        if theme != EditorSettings.themeChoice { theme = EditorSettings.themeChoice }
+        if fontName != EditorSettings.fontName { fontName = EditorSettings.fontName }
+        if fontSize != Double(EditorSettings.fontSize) { fontSize = Double(EditorSettings.fontSize) }
+        if lineHeight != Double(EditorSettings.lineHeight) { lineHeight = Double(EditorSettings.lineHeight) }
+        if wrapLines != EditorSettings.wrapLines { wrapLines = EditorSettings.wrapLines }
+        if showLineNumbers != EditorSettings.showLineNumbers { showLineNumbers = EditorSettings.showLineNumbers }
+        if showInvisibles != EditorSettings.showInvisibles { showInvisibles = EditorSettings.showInvisibles }
+        if highlightCurrentLine != EditorSettings.highlightCurrentLine { highlightCurrentLine = EditorSettings.highlightCurrentLine }
+        if autoCloseBrackets != EditorSettings.autoCloseBrackets { autoCloseBrackets = EditorSettings.autoCloseBrackets }
+        if indentUsesTabs != EditorSettings.defaultIndentation.usesTabs { indentUsesTabs = EditorSettings.defaultIndentation.usesTabs }
+        if indentWidth != EditorSettings.defaultIndentation.width { indentWidth = EditorSettings.defaultIndentation.width }
+        if largeFileMB != EditorSettings.largeFileThresholdMB { largeFileMB = EditorSettings.largeFileThresholdMB }
+        if sidebarShowsOpenTabs != EditorSettings.sidebarShowsOpenTabs { sidebarShowsOpenTabs = EditorSettings.sidebarShowsOpenTabs }
+        if sidebarFollowsActiveFile != EditorSettings.sidebarFollowsActiveFile { sidebarFollowsActiveFile = EditorSettings.sidebarFollowsActiveFile }
     }
 }
 
