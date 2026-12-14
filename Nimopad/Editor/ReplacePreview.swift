@@ -17,6 +17,8 @@ final class ReplacePreviewSheet: NSWindowController, NSTableViewDataSource, NSTa
     private(set) var changes: [Change] = []
     let tableView = NSTableView()
     let summaryLabel = NSTextField(labelWithString: "")
+    /// "Replace 3 matches of “item(\d)” with “entry_$1”"
+    let headingLabel = NSTextField(labelWithString: "")
     let replaceButton = NSButton(title: String(localized: "Replace Checked"), target: nil, action: nil)
     private weak var textView: NSTextView?
     /// Called after replacing (the find bar searches again).
@@ -31,6 +33,10 @@ final class ReplacePreviewSheet: NSWindowController, NSTableViewDataSource, NSTa
         window.title = String(localized: "Preview Replacements")
         window.minSize = NSSize(width: 480, height: 260)
         super.init(window: window)
+        let what = template.isEmpty ? String(localized: "nothing (delete them)") : "“\(template)”"
+        headingLabel.stringValue = matches.count == 1
+            ? String(localized: "Replace 1 match of “\(search.query)” with \(what)")
+            : String(localized: "Replace \(matches.count.formatted()) matches of “\(search.query)” with \(what)")
         let text = textView.string
         let string = text as NSString
         let theme = Theme.current(for: textView.effectiveAppearance)
@@ -65,7 +71,7 @@ final class ReplacePreviewSheet: NSWindowController, NSTableViewDataSource, NSTa
 
     private func build() {
         guard let content = window?.contentView else { return }
-        for (id, title, width) in [("check", "", 28.0), ("line", String(localized: "Line"), 56.0),
+        for (id, title, width) in [("check", "", 34.0), ("line", String(localized: "Line"), 48.0),
                                    ("change", String(localized: "Before → after"), 640.0)] {
             let column = NSTableColumn(identifier: .init(id))
             column.title = title
@@ -73,14 +79,29 @@ final class ReplacePreviewSheet: NSWindowController, NSTableViewDataSource, NSTa
             if id != "change" { column.resizingMask = [] }
             tableView.addTableColumn(column)
         }
-        tableView.rowHeight = 40
+        tableView.rowHeight = 42
+        tableView.style = .plain
         tableView.usesAlternatingRowBackgroundColors = true
+        tableView.intercellSpacing = NSSize(width: 6, height: 0)
         tableView.dataSource = self
         tableView.delegate = self
         tableView.setAccessibilityLabel(String(localized: "Replacements"))
+        headingLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        headingLabel.lineBreakMode = .byTruncatingMiddle
+        headingLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let explanation = NSTextField(labelWithString: String(localized: "Untick the ones to leave as they are. All the ticked ones are replaced together, as one undo step."))
+        explanation.font = .systemFont(ofSize: 11.5)
+        explanation.textColor = .secondaryLabelColor
+        let header = NSStackView(views: [headingLabel, explanation])
+        header.orientation = .vertical
+        header.alignment = .leading
+        header.spacing = 3
+        header.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(header)
         let scroll = NSScrollView()
         scroll.documentView = tableView
         scroll.hasVerticalScroller = true
+        scroll.borderType = .noBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(scroll)
 
@@ -99,7 +120,10 @@ final class ReplacePreviewSheet: NSWindowController, NSTableViewDataSource, NSTa
         bottom.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(bottom)
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: content.topAnchor),
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            header.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -16),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
             scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -10),
@@ -127,13 +151,15 @@ final class ReplacePreviewSheet: NSWindowController, NSTableViewDataSource, NSTa
             box.state = change.isChecked ? .on : .off
             box.tag = row
             box.setAccessibilityLabel(String(localized: "Replace on line \(change.line)"))
-            return box
+            return verticallyCentered(box, leading: 10)
         case "line":
             let field = NSTextField(labelWithString: change.line.formatted())
             field.alignment = .right
             field.textColor = .secondaryLabelColor
             field.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-            return field
+            let cell = verticallyCentered(field, leading: 0, trailing: 6)
+            field.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6).isActive = true
+            return cell
         default:
             let before = NSTextField(labelWithAttributedString: change.before)
             let after = NSTextField(labelWithAttributedString: change.after)
@@ -141,8 +167,8 @@ final class ReplacePreviewSheet: NSWindowController, NSTableViewDataSource, NSTa
             let stack = NSStackView(views: [before, after])
             stack.orientation = .vertical
             stack.alignment = .leading
-            stack.spacing = 1
-            return stack
+            stack.spacing = 2
+            return verticallyCentered(stack, leading: 2)
         }
     }
 

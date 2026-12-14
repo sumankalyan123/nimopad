@@ -26,127 +26,138 @@ struct SettingsView: View {
     private let fonts = EditorSettings.monospacedFontFamilies
 
     var body: some View {
-        Form {
-            Section("Appearance") {
-                Picker("Theme", selection: $theme) {
-                    ForEach(ThemeChoice.allCases) { Text($0.label).tag($0) }
-                }
-                .onChange(of: theme) { _, value in EditorSettings.themeChoice = value }
-
-                Picker("Font", selection: $fontName) {
-                    Text("SF Mono (system)").tag("")
-                    ForEach(fonts, id: \.self) { Text($0).tag($0) }
-                }
-                .onChange(of: fontName) { _, value in EditorSettings.fontName = value }
-
-                LabeledContent("Size") {
-                    Stepper("\(Int(fontSize)) pt", value: $fontSize, in: 8...48, step: 1)
-                        .onChange(of: fontSize) { _, value in EditorSettings.fontSize = CGFloat(value) }
-                }
-                LabeledContent("Line spacing") {
-                    Slider(value: $lineHeight, in: 1.0...2.0, step: 0.05) {
-                        Text(String(format: "%.2f×", lineHeight))
+        TabView {
+            Form {
+                Section("Appearance") {
+                    Picker("Theme", selection: $theme) {
+                        ForEach(ThemeChoice.allCases) { Text($0.label).tag($0) }
                     }
-                    .onChange(of: lineHeight) { _, value in EditorSettings.lineHeight = CGFloat(value) }
-                }
-            }
+                    .onChange(of: theme) { _, value in EditorSettings.themeChoice = value }
 
-            Section("Editor") {
-                Toggle("Wrap long lines", isOn: $wrapLines)
-                    .onChange(of: wrapLines) { _, value in EditorSettings.wrapLines = value }
-                Toggle("Show line numbers", isOn: $showLineNumbers)
-                    .onChange(of: showLineNumbers) { _, value in EditorSettings.showLineNumbers = value }
-                Toggle("Highlight the current line", isOn: $highlightCurrentLine)
-                    .onChange(of: highlightCurrentLine) { _, value in EditorSettings.highlightCurrentLine = value }
-                Toggle("Show invisible characters (· → ¬)", isOn: $showInvisibles)
-                    .onChange(of: showInvisibles) { _, value in EditorSettings.showInvisibles = value }
-                Toggle("Close brackets automatically", isOn: $autoCloseBrackets)
-                    .onChange(of: autoCloseBrackets) { _, value in EditorSettings.autoCloseBrackets = value }
-            }
-
-            Section {
-                Picker("Indent using", selection: $indentUsesTabs) {
-                    Text("Spaces").tag(false)
-                    Text("Tabs").tag(true)
-                }
-                .onChange(of: indentUsesTabs) { _, value in
-                    EditorSettings.defaultIndentation = Indentation(usesTabs: value, width: indentWidth)
-                }
-                Picker("Width", selection: $indentWidth) {
-                    ForEach([2, 3, 4, 8], id: \.self) { Text("\($0)").tag($0) }
-                }
-                .onChange(of: indentWidth) { _, value in
-                    EditorSettings.defaultIndentation = Indentation(usesTabs: indentUsesTabs, width: value)
-                }
-            } header: {
-                Text("Indentation for new tabs")
-            } footer: {
-                Text("Files you open keep their own indentation — Nimopad detects it.")
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                Picker("Open read-only when larger than", selection: $largeFileMB) {
-                    ForEach([10, 25, 50, 100, 250, 500], id: \.self) { Text("\($0) MB").tag($0) }
-                }
-                .onChange(of: largeFileMB) { _, value in EditorSettings.largeFileThresholdMB = value }
-                Toggle("Open .log files in the log viewer", isOn: $opensLogsInViewer)
-                    .onChange(of: opensLogsInViewer) { _, value in EditorSettings.opensLogsInViewer = value }
-            } header: {
-                Text("Large files and logs")
-            } footer: {
-                Text("Big files open instantly in a fast read-only viewer with Find and Go to Line. Logs also get Follow (new lines as they're written), Filter, Jump to Time and coloured errors and warnings. Click “Open as Text” there to edit one anyway.")
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                Toggle("Show open tabs above the folders", isOn: $sidebarShowsOpenTabs)
-                    .onChange(of: sidebarShowsOpenTabs) { _, value in EditorSettings.sidebarShowsOpenTabs = value }
-                Toggle("Highlight the current file in the folder tree", isOn: $sidebarFollowsActiveFile)
-                    .onChange(of: sidebarFollowsActiveFile) { _, value in EditorSettings.sidebarFollowsActiveFile = value }
-            } header: {
-                Text("Sidebar")
-            } footer: {
-                Text("When switching tabs, the folder tree opens to the file you're looking at.")
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                Toggle("Quick capture shortcuts", isOn: $quickCapture)
-                    .onChange(of: quickCapture) { _, value in QuickCapture.isOn = value }
-            } header: {
-                Text("Quick capture")
-            } footer: {
-                Text("In any app, ⌃⌥N opens a new note in Nimopad and ⌃⌥⇧N a note with what's on the clipboard. Right-click selected text ▸ Services ▸ New Nimopad Note with Selection, or Add to Nimopad Note.")
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                Toggle("Keep version history", isOn: $keepsHistory)
-                    .onChange(of: keepsHistory) { _, value in HistoryManager.isOn = value }
-                Button("Clear Version History…") { confirmClearHistory = true }
-                    .confirmationDialog("Delete every kept version?", isPresented: $confirmClearHistory) {
-                        Button("Delete Versions", role: .destructive) { HistoryManager.shared.forgetEverything() }
-                    } message: {
-                        Text("Your files and tabs stay as they are. Only the older versions Nimopad kept are deleted.")
+                    Picker("Font", selection: $fontName) {
+                        Text("SF Mono (system)").tag("")
+                        ForEach(fonts, id: \.self) { Text($0).tag($0) }
                     }
-            } header: {
-                Text("Version history")
-            } footer: {
-                Text("A copy when a file is opened, each time you save, and every few minutes while you edit, kept on this Mac for up to 90 days (File ▸ Version History…). Private tabs, .env files, private keys and text with passwords are never copied.")
-                    .foregroundStyle(.secondary)
-            }
+                    .onChange(of: fontName) { _, value in EditorSettings.fontName = value }
 
-            UpdatesSection()
+                    LabeledContent("Size") {
+                        Stepper("\(Int(fontSize)) pt", value: $fontSize, in: 8...48, step: 1)
+                            .onChange(of: fontSize) { _, value in EditorSettings.fontSize = CGFloat(value) }
+                    }
+                    LabeledContent("Line spacing") {
+                        Slider(value: $lineHeight, in: 1.0...2.0, step: 0.05) {
+                            Text(String(format: "%.2f×", lineHeight))
+                        }
+                        .onChange(of: lineHeight) { _, value in EditorSettings.lineHeight = CGFloat(value) }
+                    }
+                }
 
-            Section("Privacy") {
-                Label("Your text never leaves this Mac. Nimopad only goes online to check for updates, if you let it — and sends nothing about you or your files.", systemImage: "lock.shield")
-                    .foregroundStyle(.secondary)
+                Section("Editor") {
+                    Toggle("Wrap long lines", isOn: $wrapLines)
+                        .onChange(of: wrapLines) { _, value in EditorSettings.wrapLines = value }
+                    Toggle("Show line numbers", isOn: $showLineNumbers)
+                        .onChange(of: showLineNumbers) { _, value in EditorSettings.showLineNumbers = value }
+                    Toggle("Highlight the current line", isOn: $highlightCurrentLine)
+                        .onChange(of: highlightCurrentLine) { _, value in EditorSettings.highlightCurrentLine = value }
+                    Toggle("Show invisible characters (· → ¬)", isOn: $showInvisibles)
+                        .onChange(of: showInvisibles) { _, value in EditorSettings.showInvisibles = value }
+                    Toggle("Close brackets automatically", isOn: $autoCloseBrackets)
+                        .onChange(of: autoCloseBrackets) { _, value in EditorSettings.autoCloseBrackets = value }
+                }
             }
+            .formStyle(.grouped)
+            .tabItem { Label("General", systemImage: "gearshape") }
+            Form {
+                Section {
+                    Picker("Indent using", selection: $indentUsesTabs) {
+                        Text("Spaces").tag(false)
+                        Text("Tabs").tag(true)
+                    }
+                    .onChange(of: indentUsesTabs) { _, value in
+                        EditorSettings.defaultIndentation = Indentation(usesTabs: value, width: indentWidth)
+                    }
+                    Picker("Width", selection: $indentWidth) {
+                        ForEach([2, 3, 4, 8], id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .onChange(of: indentWidth) { _, value in
+                        EditorSettings.defaultIndentation = Indentation(usesTabs: indentUsesTabs, width: value)
+                    }
+                } header: {
+                    Text("Indentation for new tabs")
+                } footer: {
+                    Text("Files you open keep their own indentation — Nimopad detects it.")
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Picker("Open read-only when larger than", selection: $largeFileMB) {
+                        ForEach([10, 25, 50, 100, 250, 500], id: \.self) { Text("\($0) MB").tag($0) }
+                    }
+                    .onChange(of: largeFileMB) { _, value in EditorSettings.largeFileThresholdMB = value }
+                    Toggle("Open .log files in the log viewer", isOn: $opensLogsInViewer)
+                        .onChange(of: opensLogsInViewer) { _, value in EditorSettings.opensLogsInViewer = value }
+                } header: {
+                    Text("Large files and logs")
+                } footer: {
+                    Text("Big files open instantly in a fast read-only viewer with Find and Go to Line. Logs also get Follow (new lines as they're written), Filter, Jump to Time and coloured errors and warnings. Click “Open as Text” there to edit one anyway.")
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Toggle("Show open tabs above the folders", isOn: $sidebarShowsOpenTabs)
+                        .onChange(of: sidebarShowsOpenTabs) { _, value in EditorSettings.sidebarShowsOpenTabs = value }
+                    Toggle("Highlight the current file in the folder tree", isOn: $sidebarFollowsActiveFile)
+                        .onChange(of: sidebarFollowsActiveFile) { _, value in EditorSettings.sidebarFollowsActiveFile = value }
+                } header: {
+                    Text("Sidebar")
+                } footer: {
+                    Text("When switching tabs, the folder tree opens to the file you're looking at.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Files", systemImage: "folder") }
+            Form {
+                Section {
+                    Toggle("Quick capture shortcuts", isOn: $quickCapture)
+                        .onChange(of: quickCapture) { _, value in QuickCapture.isOn = value }
+                } header: {
+                    Text("Quick capture")
+                } footer: {
+                    Text("In any app, ⌃⌥N opens a new note in Nimopad and ⌃⌥⇧N a note with what's on the clipboard. Right-click selected text ▸ Services ▸ New Nimopad Note with Selection, or Add to Nimopad Note.")
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Toggle("Keep version history", isOn: $keepsHistory)
+                        .onChange(of: keepsHistory) { _, value in HistoryManager.isOn = value }
+                    Button("Clear Version History…") { confirmClearHistory = true }
+                        .confirmationDialog("Delete every kept version?", isPresented: $confirmClearHistory) {
+                            Button("Delete Versions", role: .destructive) { HistoryManager.shared.forgetEverything() }
+                        } message: {
+                            Text("Your files and tabs stay as they are. Only the older versions Nimopad kept are deleted.")
+                        }
+                } header: {
+                    Text("Version history")
+                } footer: {
+                    Text("A copy when a file is opened, each time you save, and every few minutes while you edit, kept on this Mac for up to 90 days (File ▸ Version History…). Private tabs, .env files, private keys and text with passwords are never copied.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Features", systemImage: "sparkles") }
+            Form {
+                UpdatesSection()
+
+                Section("Privacy") {
+                    Label("Your text never leaves this Mac. Nimopad only goes online to check for updates, if you let it — and sends nothing about you or your files.", systemImage: "lock.shield")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Updates", systemImage: "arrow.triangle.2.circlepath") }
         }
-        .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 520, height: 470)
         // Changed elsewhere (View menu, toolbar, ⌘+/⌘−): show the current values.
         .onReceive(NotificationCenter.default.publisher(for: EditorSettings.didChange)) { _ in reload() }
     }

@@ -51,7 +51,13 @@ final class MarkdownPreviewTests: XCTestCase {
         let newline = ns.range(of: "\n", options: .backwards, range: NSRange(location: 0, length: ns.range(of: "code").location)).location
         XCTAssertNil(text.attribute(.backgroundColor, at: newline, effectiveRange: nil))
         XCTAssertNil(text.attribute(.backgroundColor, at: ns.range(of: "y").location, effectiveRange: nil))
-        XCTAssertNotNil(text.attribute(.backgroundColor, at: ns.range(of: "code").location, effectiveRange: nil))
+        // The code block is one full-width panel (a text block), not a highlight behind the letters.
+        func panel(at index: Int) -> NSTextBlock? {
+            (text.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.first
+        }
+        XCTAssertNotNil(panel(at: ns.range(of: "code").location)?.backgroundColor)
+        XCTAssertNil(panel(at: newline), "the line before isn't in the panel")
+        XCTAssertNil(panel(at: ns.range(of: "y").location))
     }
 
     func testTablesKeepCellsInColumns() {

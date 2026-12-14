@@ -568,7 +568,7 @@ final class Release020Tests: XCTestCase {
         XCTAssertEqual(table.tableView.numberOfRows, 2)
         XCTAssertEqual(table.tableView.tableColumns.map(\.title), ["name", "city", "age"])
         XCTAssertEqual(table.summaryLabel.stringValue, "2 rows × 3 columns")
-        let cell = table.tableView(table.tableView, viewFor: table.tableView.tableColumns[0], row: 1) as? NSTextField
+        let cell = (table.tableView(table.tableView, viewFor: table.tableView.tableColumns[0], row: 1) as? NSTableCellView)?.textField
         XCTAssertEqual(cell?.stringValue, "Lin; Q")
         table.headerCheckbox.performClick(nil)
         XCTAssertEqual(table.tableView.numberOfRows, 3, "the first row is data now")
@@ -589,11 +589,12 @@ final class Release020Tests: XCTestCase {
         let tree = editor.dataPreview
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in tree.render(document.textStorage.string) { done.resume() } }
         let outline = tree.outlineView
-        XCTAssertEqual(tree.summaryLabel.stringValue, "{2 keys}")
+        XCTAssertTrue(tree.summaryLabel.stringValue.hasPrefix("Object, 2 keys"), tree.summaryLabel.stringValue)
         outline.expandItem(nil, expandChildren: true)
         let paths = (0..<outline.numberOfRows).compactMap { (outline.item(atRow: $0) as? JSONNode)?.path }
-        XCTAssertEqual(paths, [".", ".users", ".users[0]", ".users[0].name", ".users[0].tags", ".users[0].tags[0]", ".count"])
-        outline.selectRowIndexes([3], byExtendingSelection: false)
+        XCTAssertEqual(paths, [".users", ".users[0]", ".users[0].name", ".users[0].tags", ".users[0].tags[0]", ".count"],
+                       "the tree starts with the top-level keys")
+        outline.selectRowIndexes([2], byExtendingSelection: false)
         tree.copyPath(nil)
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), ".users[0].name")
         tree.copyValue(nil)

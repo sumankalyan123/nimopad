@@ -55,6 +55,10 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         if window.frame.origin == .zero { window.center() }
         super.init(window: window)
         window.delegate = self
+        // Light or dark switched while the window is open: draw the rows in the new colours.
+        let content = AppearanceObservingView()
+        content.onAppearanceChange = { [weak self] in self?.tableView.reloadData() }
+        window.contentView = content
         build()
     }
 

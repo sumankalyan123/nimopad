@@ -81,7 +81,7 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
     }
 
     private static func toggle(_ title: String, help: String) -> NSButton {
-        let button = NSButton(title: title, target: nil, action: nil)
+        let button = ToggleButton(title: title, target: nil, action: nil)
         button.setButtonType(.pushOnPushOff)
         button.bezelStyle = .accessoryBarAction
         button.font = .monospacedSystemFont(ofSize: 11, weight: .semibold)
@@ -132,6 +132,8 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
         countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         countLabel.textColor = .secondaryLabelColor
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        countLabel.setContentHuggingPriority(.required, for: .vertical)     // its own height, centred in the row
+        countLabel.maximumNumberOfLines = 1
         countLabel.setAccessibilityLabel(String(localized: "Matches"))
 
         previewButton.bezelStyle = .accessoryBarAction
@@ -146,6 +148,8 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
             row.setHuggingPriority(.defaultHigh, for: .vertical)
         }
         findRow.setCustomSpacing(10, after: regexButton)
+        findRow.alignment = .centerY
+        replaceRow.alignment = .centerY
         // Room on the right for the buttons; the fields take the rest.
         let rightSpacer = NSView()
         replaceRow.addArrangedSubview(rightSpacer)

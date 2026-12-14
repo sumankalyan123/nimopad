@@ -199,6 +199,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
     private func showPreview() {
         let font = EditorSettings.editorFont
         previewView.font = font
+        applyWrap()
         if let version = selectedVersion, let key {
             previewView.string = HistoryManager.shared.text(of: version, key: key) ?? String(localized: "This version can't be read.")
             messageLabel.stringValue = version.date.formatted(.relative(presentation: .named))
@@ -210,6 +211,18 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         compareButton.isEnabled = usable
         restoreButton.isEnabled = usable
         openButton.isEnabled = selectedVersion != nil
+    }
+
+    /// Long lines wrap only if they do in the editor (View ▸ Word Wrap).
+    private func applyWrap() {
+        guard let container = previewView.textContainer, let scroll = previewView.enclosingScrollView else { return }
+        let wrap = EditorSettings.wrapLines
+        scroll.hasHorizontalScroller = !wrap
+        previewView.isHorizontallyResizable = !wrap
+        container.widthTracksTextView = wrap
+        container.containerSize = NSSize(width: wrap ? scroll.contentSize.width : CGFloat.greatestFiniteMagnitude,
+                                         height: CGFloat.greatestFiniteMagnitude)
+        if wrap { previewView.frame.size.width = scroll.contentSize.width }
     }
 
     static func dateText(_ date: Date) -> String {

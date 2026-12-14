@@ -170,6 +170,7 @@ final class WorkspaceContentViewController: NSViewController {
         }
         visibleEditor = editor
         welcome.isHidden = editor != nil
+        statusBar.showsContent = editor != nil
         updateTabRow()
         if editor == nil { refreshWelcome() }
         guard let editor, editor.view.superview !== editorHost else { return }

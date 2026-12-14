@@ -47,7 +47,9 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
         tableView.style = .plain
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.columnAutoresizingStyle = .noColumnAutoresizing
-        tableView.gridStyleMask = [.solidVerticalGridLineMask]
+        tableView.gridStyleMask = []
+        tableView.rowHeight = 22
+        tableView.intercellSpacing = NSSize(width: 10, height: 0)
         tableView.dataSource = self
         tableView.delegate = self
         tableView.allowsMultipleSelection = true
@@ -59,13 +61,19 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
         let keyColumn = NSTableColumn(identifier: .init("key"))
         keyColumn.title = String(localized: "Key")
-        keyColumn.width = 200
+        keyColumn.width = 220
+        keyColumn.minWidth = 120
+        keyColumn.resizingMask = .userResizingMask
         let valueColumn = NSTableColumn(identifier: .init("value"))
         valueColumn.title = String(localized: "Value")
         valueColumn.width = 320
         outlineView.addTableColumn(keyColumn)
         outlineView.addTableColumn(valueColumn)
         outlineView.outlineTableColumn = keyColumn
+        outlineView.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        outlineView.rowHeight = 22
+        outlineView.style = .plain
+        outlineView.usesAlternatingRowBackgroundColors = true
         outlineView.dataSource = self
         outlineView.delegate = self
         outlineView.target = self
@@ -108,6 +116,20 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
         NSRect(x: 0, y: bounds.height - 30, width: bounds.width, height: 30).intersection(dirtyRect).fill()
         theme.separator.setFill()
         NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
+    }
+
+    /// The key column about 40% of the width (until the user drags it).
+    private var keyColumnSizedFor: CGFloat = 0
+    private func sizeKeyColumn() {
+        guard mode == .tree, bounds.width > 0, abs(bounds.width - keyColumnSizedFor) > 1,
+              let column = outlineView.tableColumns.first else { return }
+        keyColumnSizedFor = bounds.width
+        column.width = max(140, min(320, bounds.width * 0.4))
+    }
+
+    override func layout() {
+        super.layout()
+        sizeKeyColumn()
     }
 
     func setMode(_ mode: Mode) {
@@ -172,6 +194,11 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
             let widest = sample.map { $0.count > index ? $0[index].count : 0 }.max() ?? 0
             let advance = ("0" as NSString).size(withAttributes: [.font: font]).width   // monospaced: every character this wide
             column.width = min(max(CGFloat(max(widest, column.title.count)) * advance + 24, 44), 360)
+            // Numbers are right-aligned: so is their heading.
+            let numeric = sample.dropFirst(hasHeader ? 1 : 0).prefix(50).allSatisfy { row in
+                index >= row.count || row[index].isEmpty || Double(row[index].trimmingCharacters(in: .whitespaces)) != nil
+            }
+            if numeric { column.headerCell.alignment = .right }
             tableView.addTableColumn(column)
         }
         tableView.reloadData()
@@ -185,8 +212,16 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
         root = node
         outlineView.reloadData()
         if let node {
-            outlineView.expandItem(node)
-            summaryLabel.stringValue = node.displayValue
+            // The first level open; the key column about 40% of the width.
+            for item in topLevel where !item.children.isEmpty && topLevel.count <= 20 { outlineView.expandItem(item) }
+            sizeKeyColumn()
+            let shape: String
+            switch node.kind {
+            case .object: shape = node.children.count == 1 ? String(localized: "Object, 1 key") : String(localized: "Object, \(node.children.count) keys")
+            case .array: shape = node.children.count == 1 ? String(localized: "Array, 1 item") : String(localized: "Array, \(node.children.count) items")
+            default: shape = String(localized: "A single value")
+            }
+            summaryLabel.stringValue = shape + "  ·  " + String(localized: "Right-click a row to copy its path or value")
         } else {
             summaryLabel.stringValue = String(localized: "Not valid JSON yet")
         }
@@ -203,29 +238,37 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let table, let id = tableColumn?.identifier.rawValue, let index = Int(id.dropFirst()) else { return nil }
         let fields = table.rows[row + (hasHeader ? 1 : 0)]
-        let field = tableView.makeView(withIdentifier: .init("cell"), owner: nil) as? NSTextField ?? {
+        let cell = tableView.makeView(withIdentifier: .init("cell"), owner: nil) as? NSTableCellView ?? {
             let field = NSTextField(labelWithString: "")
-            field.identifier = .init("cell")
             field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
             field.lineBreakMode = .byTruncatingTail
-            return field
+            let cell = verticallyCentered(field, identifier: .init("cell"), leading: 2, trailing: 2)
+            field.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2).isActive = true
+            return cell
         }()
+        guard let field = cell.textField else { return cell }
         let value = index < fields.count ? fields[index] : ""
         field.stringValue = value.replacingOccurrences(of: "\n", with: " ⏎ ")
         field.alignment = Double(value.trimmingCharacters(in: .whitespaces)) != nil ? .right : .left
         field.toolTip = value.count > 40 ? value : nil
-        return field
+        return cell
     }
 
     // MARK: Tree
 
+    /// The tree starts with the top-level keys (or items); a single value is one row.
+    private var topLevel: [JSONNode] {
+        guard let root else { return [] }
+        return root.children.isEmpty ? [root] : root.children
+    }
+
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        guard let node = item as? JSONNode else { return root == nil ? 0 : 1 }
+        guard let node = item as? JSONNode else { return topLevel.count }
         return node.children.count
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        guard let node = item as? JSONNode else { return root! }
+        guard let node = item as? JSONNode else { return topLevel[index] }
         return node.children[index]
     }
 
@@ -236,13 +279,13 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let node = item as? JSONNode else { return nil }
         let isKey = tableColumn?.identifier.rawValue == "key"
-        let field = outlineView.makeView(withIdentifier: .init(isKey ? "key" : "value"), owner: nil) as? NSTextField ?? {
+        let cell = outlineView.makeView(withIdentifier: .init(isKey ? "key" : "value"), owner: nil) as? NSTableCellView ?? {
             let field = NSTextField(labelWithString: "")
-            field.identifier = .init(isKey ? "key" : "value")
             field.font = .monospacedSystemFont(ofSize: 11, weight: isKey ? .medium : .regular)
             field.lineBreakMode = .byTruncatingTail
-            return field
+            return verticallyCentered(field, identifier: .init(isKey ? "key" : "value"), leading: 2)
         }()
+        guard let field = cell.textField else { return cell }
         let theme = Theme.current(for: effectiveAppearance)
         if isKey {
             field.stringValue = node.key ?? node.index.map { "[\($0)]" } ?? String(localized: "(root)")
@@ -257,7 +300,7 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
             }
         }
         field.toolTip = node.path
-        return field
+        return cell
     }
 
     @objc private func treeDoubleClicked(_ sender: Any?) {

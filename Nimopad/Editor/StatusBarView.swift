@@ -10,10 +10,19 @@ final class StatusBarView: NSView {
     let linesLabel = StatusBarView.label()
     /// "● Recording macro" while a macro is recorded.
     let macroLabel = StatusBarView.label()
+    /// "Private" with a lock, for private tabs.
+    let privateLabel = StatusBarView.label()
     let indentButton = StatusBarView.pullDown(help: String(localized: "Indentation"))
     let encodingButton = StatusBarView.pullDown(help: String(localized: "Text encoding"))
     let lineEndingButton = StatusBarView.pullDown(help: String(localized: "Line endings"))
     let languageButton = StatusBarView.pullDown(help: String(localized: "Language for syntax colouring"))
+    private var contentStacks: [NSStackView] = []
+
+    /// With no tab open (the start screen) the bar stays, empty: no stale line or language.
+    var showsContent: Bool {
+        get { contentStacks.first?.isHidden == false }
+        set { for stack in contentStacks { stack.isHidden = !newValue } }
+    }
 
     init() {
         super.init(frame: .zero)
@@ -21,9 +30,19 @@ final class StatusBarView: NSView {
         macroLabel.textColor = .systemRed
         macroLabel.isHidden = !MacroRecorder.shared.isRecording
         NotificationCenter.default.addObserver(self, selector: #selector(macroStateChanged), name: MacroRecorder.didChange, object: nil)
-        let left = NSStackView(views: [positionLabel, selectionLabel, linesLabel, macroLabel])
+        let lock = NSTextAttachment()
+        lock.image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+        let privateText = NSMutableAttributedString(attachment: lock)
+        privateText.append(NSAttributedString(string: " " + String(localized: "Private")))
+        privateLabel.attributedStringValue = privateText
+        privateLabel.toolTip = String(localized: "This tab is private: Nimopad never saves its text to disk or keeps its versions. File ▸ Private Tab turns it off.")
+        privateLabel.setAccessibilityLabel(String(localized: "Private tab"))
+        privateLabel.isHidden = true
+        let left = NSStackView(views: [positionLabel, selectionLabel, linesLabel, privateLabel, macroLabel])
         left.spacing = 16
         let right = NSStackView(views: [indentButton, encodingButton, lineEndingButton, languageButton])
+        contentStacks = [left, right]
         right.spacing = 6
         for stack in [left, right] {
             stack.orientation = .horizontal

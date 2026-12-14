@@ -238,8 +238,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     }
 
     private static func toggle(_ symbol: String, help: String) -> NSButton {
-        let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: help) ?? NSImage(),
-                              target: nil, action: nil)
+        let button = ToggleButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: help) ?? NSImage(),
+                                  target: nil, action: nil)
         button.setButtonType(.pushOnPushOff)
         button.bezelStyle = .accessoryBarAction
         button.toolTip = help

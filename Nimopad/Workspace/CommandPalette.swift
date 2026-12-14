@@ -153,6 +153,8 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     // MARK: Table
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PaletteRowView() }
+
     func numberOfRows(in tableView: NSTableView) -> Int { results.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -265,4 +267,17 @@ final class PaletteRow: NSStackView {
 /// A titled-but-chromeless panel that can become key (so the search field gets typing).
 final class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
+}
+
+
+/// A palette row: the selection is a rounded band in Nimopad's accent colour, the same whether
+/// or not the palette has focus (not the system's blue or grey bar).
+final class PaletteRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        let theme = Theme.current(for: effectiveAppearance)
+        theme.accent.withAlphaComponent(theme.isDark ? 0.32 : 0.20).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 6, yRadius: 6).fill()
+    }
+    override var isEmphasized: Bool { get { false } set {} }
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 }
