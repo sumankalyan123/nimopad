@@ -379,7 +379,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         // Open tabs: their current text (unsaved changes included) wins over the disk.
         var overrides: [URL: String] = [:]
         var untitled: [(TextDocument, String)] = []
-        for document in workspace?.tabs ?? [] where !document.isLargeFile {
+        for document in workspace?.tabs ?? [] where document.isTextTab {
             if let url = document.fileURL { overrides[url.standardizedFileURL] = document.textStorage.string }
             else { untitled.append((document, document.textStorage.string)) }
         }
@@ -390,7 +390,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         case .folder(let url): roots = [url]
         case .openTabs:
             roots = []
-            tabFiles = (workspace?.tabs ?? []).compactMap { $0.isLargeFile ? nil : $0.fileURL }.filter { filter.matches($0.lastPathComponent) }
+            tabFiles = (workspace?.tabs ?? []).compactMap { $0.isTextTab ? $0.fileURL : nil }.filter { filter.matches($0.lastPathComponent) }
         }
         let searchUntitled = scope == .openTabs && filter.isEmpty
 
@@ -580,7 +580,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
                 document = workspace.openFile(group.url, preview: false, reportErrors: false)
             }
             guard let document, let editor = document.editor else { continue }
-            if document.isLargeFile { readOnly += 1; continue }   // opened in the read-only viewer
+            if !document.isTextTab { readOnly += 1; continue }   // opened in the read-only viewer
             // A slow pattern leaves the tab unchanged rather than freezing Nimopad.
             let result = search.replacingMatches(in: editor.textView.string, with: template,
                                                  shouldStop: TextSearch.deadline(after: .seconds(2)))

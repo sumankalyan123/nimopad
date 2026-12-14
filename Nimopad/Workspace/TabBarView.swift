@@ -628,14 +628,16 @@ enum TabMenu {
         }
         add(document.isPinned ? String(localized: "Unpin Tab") : String(localized: "Pin Tab")) { workspace.togglePin(document) }
         if workspace.isPreview(document) { add(String(localized: "Keep Open")) { workspace.makePermanent(document) } }
-        add(document.isPrivate ? String(localized: "Stop Keeping Private") : String(localized: "Make Private")) {
-            document.isPrivate.toggle()
+        if document.isTextTab {
+            add(document.isPrivate ? String(localized: "Stop Keeping Private") : String(localized: "Make Private")) {
+                document.isPrivate.toggle()
+            }
         }
-        if !document.isLargeFile, !document.isPrivate {
+        if document.isTextTab, !document.isPrivate {
             add(String(localized: "Version History…")) { HistoryWindowController.shared.show(for: document) }
         }
         menu.addItem(.separator())
-        if let active = workspace.activeDocument, active !== document, !active.isLargeFile, !document.isLargeFile {
+        if let active = workspace.activeDocument, active !== document, active.isTextTab, document.isTextTab {
             add("Compare with “\(active.displayName ?? "Active Tab")”") {
                 CompareWindowController.shared.compare(.tab(document.sessionID), with: .tab(active.sessionID))
             }

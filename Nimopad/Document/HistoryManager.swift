@@ -42,7 +42,7 @@ final class HistoryManager {
 
     /// The history key of a tab, or nil if its versions aren't kept.
     func key(for document: TextDocument) -> String? {
-        guard isEnabled, Self.isOn, !document.isLargeFile, !document.isPrivate else { return nil }
+        guard isEnabled, Self.isOn, document.isTextTab, !document.isPrivate else { return nil }
         if let url = document.fileURL {
             return HistoryStore.isSensitiveFileName(url.lastPathComponent) ? nil : HistoryStore.key(forFileAt: url)
         }

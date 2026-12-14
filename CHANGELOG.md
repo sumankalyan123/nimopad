@@ -5,6 +5,16 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.2.2 — 2026-12-14
+
+Nimopad opens pictures.
+
+- **Pictures open in a tab:** PNG, JPEG, GIF (animated too), HEIC, WebP, TIFF, BMP, ICO and more, from File ▸ Open, the sidebar or Finder's Open With. They're read-only: Nimopad shows pictures but doesn't edit them.
+- **Zoom** with ⌘+ and ⌘−, pinch on the trackpad, or the zoom menu. A picture first fits the window (small ones stay at their real size); ⌘0 shows it at actual size. Zoomed in, pixels stay sharp.
+- The bar above the picture says what it is (format, size in pixels, file size). A checkerboard shows through see-through parts. Right-click to copy the picture or show it in Finder.
+- **SVG files** open as code, with the picture beside it: View ▸ SVG Preview (⇧⌘M) redraws it as you type.
+- A picture changed by another app is shown again.
+
 ## 0.2.1 — 2026-12-14
 
 A design pass: the 0.2 features look and feel finished.

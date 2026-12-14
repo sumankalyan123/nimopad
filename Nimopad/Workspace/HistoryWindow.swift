@@ -67,6 +67,8 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         if let document = target, key == nil {
             if document.isPrivate {
                 reason = String(localized: "This tab is private: Nimopad doesn't keep versions of it.")
+            } else if document.isImage {
+                reason = String(localized: "Pictures open read-only, so they have no versions to keep.")
             } else if document.isLargeFile {
                 reason = String(localized: "Large files open read-only, so they have no versions to keep.")
             } else if !HistoryManager.isOn {

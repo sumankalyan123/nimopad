@@ -24,6 +24,15 @@ final class StatusBarView: NSView {
         set { for stack in contentStacks { stack.isHidden = !newValue } }
     }
 
+    /// Indentation, encoding, line endings and language: not for a picture tab.
+    var showsTextControls: Bool {
+        get { !languageButton.isHidden }
+        set {
+            guard newValue == languageButton.isHidden else { return }
+            for button in [indentButton, encodingButton, lineEndingButton, languageButton] { button.isHidden = !newValue }
+        }
+    }
+
     init() {
         super.init(frame: .zero)
         macroLabel.stringValue = String(localized: "● Recording macro")

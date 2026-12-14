@@ -28,16 +28,37 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         return view
     }
 
-    enum PreviewKind { case markdown, table, tree }
+    private var picturePreviewStorage: PicturePreviewView?
+    /// The drawn SVG, made the first time it's needed.
+    var picturePreview: PicturePreviewView {
+        if let picturePreviewStorage { return picturePreviewStorage }
+        let view = PicturePreviewView()
+        view.isHidden = true
+        _ = self.view
+        panes?.addArrangedSubview(view)
+        picturePreviewStorage = view
+        return view
+    }
+
+    enum PreviewKind { case markdown, table, tree, picture }
     /// What View ▸ Preview shows for this tab's language (nil: none).
     var previewKind: PreviewKind? {
-        switch textDocument?.language.family {
+        if isSVG { return .picture }
+        return switch textDocument?.language.family {
         case .markdown?: .markdown
         case .csv?: .table
         case .json?: .tree
         default: nil
         }
     }
+    /// An SVG file (by its name, or XML that starts as one): its preview is the picture.
+    var isSVG: Bool {
+        guard let document = textDocument else { return false }
+        let name = document.fileURL?.lastPathComponent ?? document.restoredTitle ?? ""
+        if name.lowercased().hasSuffix(".svg") { return true }
+        return document.language.id == "xml" && document.textStorage.string.prefix(1_000).contains("<svg")
+    }
+
     /// The status bar to keep up to date (set by the workspace for the active editor only).
     weak var statusBar: StatusBarView? { didSet { if statusBar != nil { configureStatusMenus(); updateStatus() } } }
     /// The tab (tests, and macros that run document commands).
@@ -45,8 +66,12 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     var highlighterForTesting: SyntaxHighlighter { highlighter }
     /// Large-file mode: this viewer is shown instead of the text view.
     private(set) var largeViewer: LargeFileViewer?
+    /// A picture: this viewer is shown instead of the text view.
+    private(set) var imageViewer: ImageViewer?
+    /// A read-only viewer (large file or picture) is shown instead of the text view.
+    var isViewer: Bool { largeViewer != nil || imageViewer != nil }
     /// The view that should get the keyboard focus.
-    var focusView: NSView { largeViewer?.textView ?? textView }
+    var focusView: NSView { largeViewer?.textView ?? imageViewer ?? textView }
     private(set) var theme: Theme = .paper
 
     init(document: TextDocument) {
@@ -72,6 +97,23 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     override func loadView() {
         let container = AppearanceObservingView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         container.onAppearanceChange = { [weak self] in self?.applyTheme() }
+        if let file = textDocument?.image {
+            let viewer = ImageViewer(file: file)
+            viewer.onChange = { [weak self] in self?.updateStatus() }
+            viewer.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(viewer)
+            NSLayoutConstraint.activate([
+                viewer.topAnchor.constraint(equalTo: container.topAnchor),
+                viewer.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                viewer.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                viewer.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            ])
+            imageViewer = viewer
+            view = container
+            NotificationCenter.default.addObserver(self, selector: #selector(documentStateDidChange),
+                                                   name: TextDocument.stateDidChange, object: textDocument)
+            return
+        }
         if let file = textDocument?.largeFile {
             let viewer = LargeFileViewer(file: file)
             viewer.longLine = textDocument?.openedForLongLine
@@ -225,6 +267,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         switch previewKind ?? .markdown {
         case .markdown: preview.render(textView.string)
         case .table, .tree: dataPreview.render(textView.string)
+        case .picture: picturePreview.render(textView.string)
         }
     }
 
@@ -285,7 +328,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     /// View ▸ Markdown Preview (⇧⌘M)
     @objc func toggleMarkdownPreview(_ sender: Any?) {
-        guard largeViewer == nil else { NSSound.beep(); return }   // read-only viewer: no preview
+        guard !isViewer else { NSSound.beep(); return }   // read-only viewer: no preview
         setPreviewVisible(!isShowingPreview)
     }
 
@@ -299,6 +342,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         } else {
             dataPreviewStorage?.isHidden = true
         }
+        if kind == .picture { picturePreview.showFadingIn() } else { picturePreviewStorage?.isHidden = true }
         WorkspaceWindowController.shared.content.toolStrip.refresh()
         if kind == .markdown { preview.apply(theme: theme) }
         if kind != nil { renderPreview() }
@@ -321,9 +365,12 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     func textDidChange(_ notification: Notification) {
         if isShowingPreview {
-            if (previewKind ?? .markdown) == .markdown {
+            switch previewKind ?? .markdown {
+            case .markdown:
                 preview.setNeedsRender { [weak self] in self?.textView.string ?? "" }
-            } else {
+            case .picture:
+                picturePreview.setNeedsRender { [weak self] in self?.textView.string ?? "" }
+            case .table, .tree:
                 dataPreview.setNeedsRender { [weak self] in self?.textView.string ?? "" }
             }
         }
@@ -344,7 +391,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     /// Looks for passwords and keys a moment after typing stops (off the main thread), and
     /// offers to make the tab private.
     func scheduleSecretScan(after delay: Duration = .seconds(1)) {
-        guard let document = textDocument, !document.isPrivate, !document.isLargeFile,
+        guard let document = textDocument, !document.isPrivate, document.isTextTab,
               !secretsDismissed, secretsNotice == nil else { return }
         secretScan?.cancel()
         secretScan = Task { [weak self] in
@@ -397,7 +444,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     /// The editor just became the visible one.
     func didBecomeActive() {
-        guard largeViewer == nil else { updateStatus(); return }
+        guard !isViewer else { updateStatus(); return }
         if needsSettings {
             needsSettings = false
             applySettings()
@@ -422,6 +469,14 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     func updateStatus() {
         guard let document = textDocument, let statusBar else { return }
+        statusBar.showsTextControls = imageViewer == nil
+        if let viewer = imageViewer {
+            statusBar.privateLabel.isHidden = true
+            statusBar.positionLabel.stringValue = String(localized: "\(viewer.file.dimensions) pixels")
+            statusBar.selectionLabel.stringValue = String(localized: "Read-only")
+            statusBar.linesLabel.stringValue = String(localized: "Zoom \(viewer.scrollView.zoomLabel)")
+            return
+        }
         if let viewer = largeViewer {
             statusBar.privateLabel.isHidden = true
             let line = viewer.textView.currentLine + 1
@@ -460,7 +515,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     // MARK: Format menu actions
 
     @objc func setLineEnding(_ sender: NSMenuItem) {
-        guard let document = textDocument, largeViewer == nil, LineEnding.allCases.indices.contains(sender.tag) else {
+        guard let document = textDocument, !isViewer, LineEnding.allCases.indices.contains(sender.tag) else {
             NSSound.beep(); return
         }
         let target = LineEnding.allCases[sender.tag]
@@ -556,6 +611,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     /// Toolbar ▸ Find: opens the find bar even when the sidebar has the keyboard focus.
     @objc func showFindBar(_ sender: Any?) {
         if let largeViewer { largeViewer.focusFind(); return }
+        guard imageViewer == nil else { NSSound.beep(); return }
         performFind(.showFindInterface)
     }
 
@@ -582,6 +638,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     /// Find menu commands (⌘F, ⌥⌘F, ⌘G, ⇧⌘G, ⌘E) arrive here, from the text view or the bar.
     func performFind(_ action: NSTextFinder.Action) {
+        guard imageViewer == nil else { NSSound.beep(); return }
         if let largeViewer {
             let item = NSMenuItem()
             item.tag = action.rawValue
@@ -645,7 +702,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func apply(_ tool: TextTool) {
         // A large-file tab is read-only: its hidden text view is empty, and changing it would
         // leave an "edited" tab whose session snapshot comes back on every launch.
-        guard largeViewer == nil else { NSSound.beep(); return }
+        guard !isViewer else { NSSound.beep(); return }
         let text = textView.string as NSString
         let selection = textView.selectedRange()
         let range = selection.length > 0 ? selection : NSRange(location: 0, length: text.length)
@@ -675,7 +732,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     /// Format ▸ Go to Line… (⌘L)
     @objc func goToLine(_ sender: Any?) {
-        guard let window = view.window, let document = textDocument else { return }
+        guard let window = view.window, let document = textDocument, imageViewer == nil else { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "Go to Line")
         let lineCount = largeViewer?.file.lineCount ?? document.lineIndex.lineCount
@@ -695,7 +752,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     }
 
     func jump(toLine line: Int, column: Int?) {
-        guard let document = textDocument else { return }
+        guard let document = textDocument, imageViewer == nil else { return }
         if let largeViewer { largeViewer.goTo(line: line - 1); return }
         let text = textView.string as NSString
         let start = document.lineIndex.startOffset(ofLine: line)
@@ -717,9 +774,16 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     @objc func toggleInvisibles(_ sender: Any?) { EditorSettings.showInvisibles.toggle() }
     @objc func toggleLineNumbers(_ sender: Any?) { EditorSettings.showLineNumbers.toggle() }
     @objc func toggleCurrentLineHighlight(_ sender: Any?) { EditorSettings.highlightCurrentLine.toggle() }
-    @objc func makeTextBigger(_ sender: Any?) { EditorSettings.fontSize += 1 }
-    @objc func makeTextSmaller(_ sender: Any?) { EditorSettings.fontSize -= 1 }
-    @objc func makeTextDefaultSize(_ sender: Any?) { EditorSettings.fontSize = 14 }
+    // In a picture tab, the same keys zoom the picture (⌘+, ⌘−, ⌘0).
+    @objc func makeTextBigger(_ sender: Any?) {
+        if let imageViewer { imageViewer.zoomIn(sender) } else { EditorSettings.fontSize += 1 }
+    }
+    @objc func makeTextSmaller(_ sender: Any?) {
+        if let imageViewer { imageViewer.zoomOut(sender) } else { EditorSettings.fontSize -= 1 }
+    }
+    @objc func makeTextDefaultSize(_ sender: Any?) {
+        if let imageViewer { imageViewer.actualSize(sender) } else { EditorSettings.fontSize = 14 }
+    }
 
     // MARK: Macros and column editing
 
@@ -824,6 +888,20 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let document = textDocument else { return false }
+        if imageViewer != nil {
+            // A picture: only zooming.
+            switch item.action {
+            case #selector(makeTextBigger(_:)): item.title = String(localized: "Zoom In"); return true
+            case #selector(makeTextSmaller(_:)): item.title = String(localized: "Zoom Out"); return true
+            case #selector(makeTextDefaultSize(_:)): return true
+            default: return false
+            }
+        }
+        switch item.action {
+        case #selector(makeTextBigger(_:)): item.title = String(localized: "Bigger")
+        case #selector(makeTextSmaller(_:)): item.title = String(localized: "Smaller")
+        default: break
+        }
         if largeViewer != nil {
             // Read-only: only moving around and the app-wide view settings make sense.
             switch item.action {
@@ -860,6 +938,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             switch previewKind {
             case .table?: item.title = String(localized: "Table Preview")
             case .tree?: item.title = String(localized: "JSON Tree")
+            case .picture?: item.title = String(localized: "SVG Preview")
             default: item.title = String(localized: "Markdown Preview")
             }
             return previewKind != nil || isShowingPreview
