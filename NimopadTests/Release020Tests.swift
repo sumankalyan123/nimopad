@@ -656,4 +656,32 @@ final class Release020Tests: XCTestCase {
         XCTAssertTrue(types.contains { ($0["CFBundleURLSchemes"] as? [String])?.contains("nimopad") == true })
         XCTAssertTrue(CommandLineBridge.installCommand.contains("/usr/local/bin/nimo"))
     }
+
+    // MARK: Shortcuts
+
+    func testShortcutsActions() async throws {
+        var newNote = NewNoteIntent()
+        newNote.text = "from Shortcuts"
+        _ = try await newNote.perform()
+        let note = try XCTUnwrap(workspace.activeDocument)
+        XCTAssertEqual(note.textStorage.string, "from Shortcuts")
+
+        var add = AddToNoteIntent()
+        add.text = "more"
+        _ = try await add.perform()
+        XCTAssertEqual(note.textStorage.string, "from Shortcuts\nmore\n")
+
+        var read = FrontTabTextIntent()
+        read.selectionOnly = false
+        let all = try await read.perform()
+        XCTAssertEqual(all.value, "from Shortcuts\nmore\n")
+        note.editor?.textView.setSelectedRange(NSRange(location: 5, length: 9))
+        read.selectionOnly = true
+        let selected = try await read.perform()
+        XCTAssertEqual(selected.value, "Shortcuts")
+
+        XCTAssertEqual(NimopadShortcuts.appShortcuts.count, 3)
+        let metadata = Bundle.main.url(forResource: "Metadata", withExtension: "appintents")
+        XCTAssertNotNil(metadata, "the actions are listed for the Shortcuts app")
+    }
 }
