@@ -320,17 +320,17 @@ final class SessionManager {
         if report.recoveredFromCorruption {
             alert.messageText = String(localized: "Nimopad's list of open tabs was damaged")
             lines.append(report.restoredFromBackup
-                ? "Your tabs were brought back from a backup copy."
-                : "Tabs with unsaved text were recovered; other files may need to be opened again.")
+                ? String(localized: "Your tabs were brought back from a backup copy.")
+                : String(localized: "Tabs with unsaved text were recovered; other files may need to be opened again."))
         }
         if !report.unavailable.isEmpty {
             if !report.recoveredFromCorruption {
                 alert.messageText = report.unavailable.count == 1
-                    ? "A file couldn't be reopened" : "\(report.unavailable.count) files couldn't be reopened"
+                    ? String(localized: "A file couldn't be reopened") : String(localized: "\(report.unavailable.count) files couldn't be reopened")
             }
             let names = report.unavailable.prefix(8).map { "• " + ($0.filePath ?? $0.title) }
             lines.append(names.joined(separator: "\n") + (report.unavailable.count > 8 ? "\n…" : ""))
-            lines.append("They may be on a drive that isn't connected. Their tabs come back when the files are available again.")
+            lines.append(String(localized: "They may be on a drive that isn't connected. Their tabs come back when the files are available again."))
             alert.addButton(withTitle: String(localized: "OK"))
             alert.addButton(withTitle: String(localized: "Forget Them"))
         }
@@ -387,7 +387,7 @@ final class SessionManager {
         guard tab.isUntitled || snapshot != nil else { return nil }
         let document = TextDocument()
         document.sessionID = tab.id
-        document.restoredTitle = tab.isUntitled ? tab.title : "\(tab.title) (file missing)"
+        document.restoredTitle = tab.isUntitled ? tab.title : String(localized: "\(tab.title) (file missing)")
         document.lineEnding = tab.lineEnding
         document.restoreEncoding(tab.encoding, hasBOM: tab.hasBOM)   // as chosen for it (Format ▸ Convert…)
         if let snapshot { document.restoreUnsavedText(snapshot) }
@@ -451,7 +451,7 @@ final class NimoDocumentController: NSDocumentController {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.message = "Choose files to open, or a folder to show in the sidebar."
+        panel.message = String(localized: "Choose files to open, or a folder to show in the sidebar.")
         let handle: (NSApplication.ModalResponse) -> Void = { response in
             MainActor.assumeIsolated {
                 guard response == .OK else { return }

@@ -32,6 +32,16 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
     private(set) var patternError: String?
     static let maxMatches = 10_000
     private var pendingSearch: DispatchWorkItem?
+    /// A search that didn't finish in `quickTime` goes on in the background for at most
+    /// `timeLimit`: a pattern like `(a+)+$` can otherwise freeze Nimopad for minutes.
+    static let quickTime: Duration = .milliseconds(100)
+    static var timeLimit: Duration = .seconds(5)
+    private var backgroundSearch: Task<Void, Never>?
+    private var searchGeneration = 0
+    /// A background search or Replace All is running.
+    private(set) var isSearching = false
+    /// Counts edits, so a background Replace All never overwrites newer typing.
+    private var editCount = 0
 
     /// The last search, shared by every tab (like the Mac's find pasteboard) and remembered.
     static var options: SearchOptions {
@@ -189,7 +199,9 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
     }
 
     @objc private func textDidChange(_ notification: Notification) {
-        guard notification.object as? NSTextView === textView, !isHidden else { return }
+        guard notification.object as? NSTextView === textView else { return }
+        editCount += 1
+        guard !isHidden else { return }
         scheduleSearch(select: false)
     }
 
@@ -203,24 +215,79 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
     }
 
     /// Finds every match and highlights them; with `select`, moves to the first match after
-    /// the cursor (as you type, like Safari and Xcode).
-    func searchNow(select: Bool) {
+    /// the cursor (as you type, like Safari and Xcode). `completion` runs when the matches are
+    /// known: right away for most searches, later for one that goes on in the background.
+    func searchNow(select: Bool, completion: (() -> Void)? = nil) {
         pendingSearch?.cancel()
+        pendingSearch = nil
+        backgroundSearch?.cancel()
+        backgroundSearch = nil
+        isSearching = false
+        searchGeneration += 1
         clearHighlights()
         patternError = nil
         matches = []
         isTruncated = false
-        guard let textView, !findField.stringValue.isEmpty else { updateCount(); return }
+        guard let textView, !findField.stringValue.isEmpty else { updateCount(); completion?(); return }
+        let search: TextSearch
         do {
-            let search = try TextSearch(query: findField.stringValue, options: options)
-            let found = search.ranges(in: textView.string, limit: Self.maxMatches + 1)
-            isTruncated = found.count > Self.maxMatches
-            matches = Array(found.prefix(Self.maxMatches))
-        } catch SearchError.invalidPattern {
-            patternError = "Not a valid pattern"
-        } catch {}
+            search = try TextSearch(query: findField.stringValue, options: options)
+        } catch {
+            patternError = String(localized: "Not a valid pattern")
+            updateCount()
+            completion?()
+            return
+        }
+        let text = textView.string
+        let limit = Self.maxMatches + 1
+        let quick = search.ranges(in: text, limit: limit, shouldStop: TextSearch.deadline(after: Self.quickTime))
+        guard quick.stopped else {
+            finishSearch(quick.ranges, timedOut: false, select: select)
+            completion?()
+            return
+        }
+        // Too slow for one keystroke: go on in the background, from the start.
+        isSearching = true
+        countLabel.textColor = .secondaryLabelColor
+        countLabel.stringValue = String(localized: "Searching…")
+        let generation = searchGeneration
+        let timeLimit = Self.timeLimit
+        let work = Task.detached(priority: .userInitiated) {
+            search.ranges(in: text, limit: limit, shouldStop: TextSearch.deadline(after: timeLimit))
+        }
+        backgroundSearch = Task { [weak self] in
+            let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard let self, generation == self.searchGeneration else { return }
+            self.isSearching = false
+            self.backgroundSearch = nil
+            self.finishSearch(result.ranges, timedOut: result.stopped, select: select)
+            completion?()
+        }
+    }
+
+    /// Stops a search or Replace All that is still running (the bar is closing).
+    func stopSearching() {
+        pendingSearch?.cancel()
+        pendingSearch = nil
+        backgroundSearch?.cancel()
+        backgroundSearch = nil
+        searchGeneration += 1
+        isSearching = false
+    }
+
+    /// For tests: searches and waits for a background search to finish.
+    func searchAndWait() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            searchNow(select: false) { done.resume() }
+        }
+    }
+
+    private func finishSearch(_ found: [NSRange], timedOut: Bool, select: Bool) {
+        isTruncated = found.count > Self.maxMatches || (timedOut && !found.isEmpty)
+        matches = Array(found.prefix(Self.maxMatches))
+        if timedOut && found.isEmpty { patternError = String(localized: "Too slow: try a simpler pattern") }
         highlight()
-        if select, !matches.isEmpty {
+        if select, let textView, !matches.isEmpty {
             let from = textView.selectedRange().location
             let next = matches.first { $0.location >= from } ?? matches[0]
             reveal(next, indicate: false)
@@ -256,10 +323,10 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
             if findField.stringValue.isEmpty {
                 text = ""
             } else if matches.isEmpty {
-                text = "No results"
+                text = String(localized: "No results")
             } else {
                 let total = matches.count.formatted() + (isTruncated ? "+" : "")
-                text = currentIndex.map { "\($0 + 1) of \(total)" } ?? "\(total) found"
+                text = currentIndex.map { String(localized: "\($0 + 1) of \(total)") } ?? String(localized: "\(total) found")
             }
         }
         countLabel.stringValue = text
@@ -286,7 +353,14 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
 
     /// ⌘G / ⇧⌘G (also with the bar closed: the last search).
     func move(forward: Bool) {
-        if pendingSearch != nil || matches.isEmpty { searchNow(select: false) }
+        if pendingSearch != nil || matches.isEmpty || isSearching {
+            searchNow(select: false) { [weak self] in self?.moveNow(forward: forward) }
+        } else {
+            moveNow(forward: forward)
+        }
+    }
+
+    private func moveNow(forward: Bool) {
         guard let textView, !matches.isEmpty else { NSSound.beep(); return }
         let selection = textView.selectedRange()
         let target: NSRange
@@ -311,19 +385,47 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
         textView.textStorage?.replaceCharacters(in: range, with: replacement)
         textView.didChangeText()
         textView.breakUndoCoalescing()
-        textView.undoManager?.setActionName("Replace")
+        textView.undoManager?.setActionName(String(localized: "Replace"))
         textView.setSelectedRange(NSRange(location: range.location + (replacement as NSString).length, length: 0))
-        searchNow(select: false)
-        move(forward: true)
+        searchNow(select: false) { [weak self] in self?.moveNow(forward: true) }
     }
 
     @objc func replaceAll(_ sender: Any?) {
-        guard let textView, let search else { NSSound.beep(); return }
-        let result = search.replacingMatches(in: textView.string, with: replaceField.stringValue)
-        guard result.count > 0 else { NSSound.beep(); return }
-        replaceAllText?(result.text, "Replace All")
+        guard let textView, let search, !isSearching else { NSSound.beep(); return }
+        let text = textView.string, template = replaceField.stringValue
+        let quick = search.replacingMatches(in: text, with: template, shouldStop: TextSearch.deadline(after: Self.quickTime))
+        guard quick.stopped else { applyReplaceAll(quick.text, count: quick.count); return }
+        // A big text or a slow pattern: replace in the background, then apply it if nothing
+        // was typed meanwhile.
+        isSearching = true
+        countLabel.textColor = .secondaryLabelColor
+        countLabel.stringValue = String(localized: "Replacing…")
+        let edits = editCount, generation = searchGeneration, timeLimit = Self.timeLimit
+        let work = Task.detached(priority: .userInitiated) {
+            search.replacingMatches(in: text, with: template, shouldStop: TextSearch.deadline(after: timeLimit))
+        }
+        backgroundSearch = Task { [weak self] in
+            let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard let self, generation == self.searchGeneration else { return }
+            self.isSearching = false
+            self.backgroundSearch = nil
+            if result.stopped {
+                NSSound.beep()
+                self.countLabel.textColor = .systemRed
+                self.countLabel.stringValue = String(localized: "Too slow: nothing replaced")
+            } else if edits != self.editCount {
+                self.searchNow(select: false)       // the text changed meanwhile; start again
+            } else {
+                self.applyReplaceAll(result.text, count: result.count)
+            }
+        }
+    }
+
+    private func applyReplaceAll(_ text: String, count: Int) {
+        guard count > 0 else { NSSound.beep(); return }
+        replaceAllText?(text, String(localized: "Replace All"))
         searchNow(select: false)
-        countLabel.stringValue = String(localized: "Replaced \(result.count.formatted())")
+        countLabel.stringValue = String(localized: "Replaced \(count.formatted())")
     }
 
     // MARK: Closing and keys

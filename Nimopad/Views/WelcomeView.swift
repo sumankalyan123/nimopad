@@ -158,7 +158,7 @@ private struct ActionRow: View {
 
 private struct Tip: View {
     let keys: String
-    let text: String
+    let text: LocalizedStringKey
     var body: some View {
         GridRow {
             Text(keys)

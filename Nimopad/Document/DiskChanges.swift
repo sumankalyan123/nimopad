@@ -81,11 +81,10 @@ enum DiskChanges {
         alert.alertStyle = .warning
         let names = documents.map { "“\($0.displayName ?? "Untitled")”" }
         alert.messageText = documents.count == 1
-            ? "\(names[0]) was changed by another app"
-            : "\(documents.count) files were changed by another app"
+            ? String(localized: "\(names[0]) was changed by another app")
+            : String(localized: "\(documents.count) files were changed by another app")
         alert.informativeText = (documents.count > 1 ? names.prefix(8).joined(separator: ", ") + ".\n\n" : "")
-            + "You have unsaved edits in Nimopad. Keep your edits (saving will replace the file on disk), "
-            + "or load the file from disk (your edits are discarded)."
+            + String(localized: "You have unsaved edits in Nimopad. Keep your edits (saving will replace the file on disk), or load the file from disk (your edits are discarded).")
         alert.addButton(withTitle: String(localized: "Keep My Edits"))
         alert.addButton(withTitle: String(localized: "Load from Disk"))
         isAsking = true

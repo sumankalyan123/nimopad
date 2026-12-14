@@ -75,7 +75,7 @@ final class ManyTabsTests: XCTestCase {
 
         SessionManager.shared = SessionManager(store: SessionStore(directory: sessionFolder))
         SessionManager.shared.onWriteFailure = { _ in }
-        let time = try await seconds { _ = await SessionManager.shared.restoreSession() }
+        let time = await seconds { _ = await SessionManager.shared.restoreSession() }
         print("⏱ restore \(count) tabs: \(String(format: "%.3f", time)) s")
         XCTAssertEqual(workspace.tabs.count, count)
         XCTAssertTrue(workspace.tabs[10].textStorage.string.hasPrefix("edited "))

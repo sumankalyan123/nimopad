@@ -271,12 +271,12 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             scopePopUp.lastItem?.representedObject = key
             if let image { scopePopUp.lastItem?.image = NSImage(systemSymbolName: image, accessibilityDescription: nil) }
         }
-        if !folders.isEmpty { add(folders.count == 1 ? "Open Folder" : "All Open Folders", "all", image: "folder") }
+        if !folders.isEmpty { add(folders.count == 1 ? String(localized: "Open Folder") : String(localized: "All Open Folders"), "all", image: "folder") }
         if folders.count > 1 { for url in folders { add(url.lastPathComponent, "folder:" + url.path, image: "folder") } }
-        add("Open Tabs", "tabs", image: "doc.on.doc")
+        add(String(localized: "Open Tabs"), "tabs", image: "doc.on.doc")
         for url in chosenFolders where !folders.contains(where: { $0.standardizedFileURL == url.standardizedFileURL }) { add(url.lastPathComponent, "folder:" + url.path, image: "folder") }
         scopePopUp.menu?.addItem(.separator())
-        add("Choose Folder…", "choose")
+        add(String(localized: "Choose Folder…"), "choose")
         if let previous, let index = scopePopUp.itemArray.firstIndex(where: { $0.representedObject as? String == previous }), previous != "choose" {
             scopePopUp.selectItem(at: index)
         } else {
@@ -399,7 +399,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         // Untitled tabs are searched right here (they're in memory and usually small).
         if searchUntitled {
             for (document, text) in untitled {
-                let matches = search.matches(in: text, limit: FileSearcher.maxMatchesPerFile)
+                let (matches, _) = search.matches(in: text, limit: FileSearcher.maxMatchesPerFile,
+                                                  shouldStop: TextSearch.deadline(after: .seconds(1)))   // a slow pattern
                 guard !matches.isEmpty else { continue }
                 let url = URL(string: "\(Self.untitledScheme)://\(document.sessionID.uuidString)")!
                 append([ResultGroup(url: url, title: document.displayName ?? "Untitled", detail: String(localized: "unsaved tab"),
@@ -433,6 +434,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
                 }.value
                 summary.filesSearched += found.1.filesSearched
                 summary.filesSkipped += found.1.filesSkipped
+                summary.filesTimedOut += found.1.filesTimedOut
                 guard let self, !Task.isCancelled else { return }
                 self.append(found.0.map { result in
                     let root = rootsForDisplay.first { result.url.path.hasPrefix($0.path + "/") }
@@ -448,7 +450,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             if Task.isCancelled && self.searchTask?.isCancelled == false { return }
             self.isSearching = false
             self.spinner.stopAnimation(nil)
-            self.updateStatus(searched: summary.filesSearched + (searchUntitled ? untitled.count : 0), skipped: summary.filesSkipped)
+            self.updateStatus(searched: summary.filesSearched + (searchUntitled ? untitled.count : 0), skipped: summary.filesSkipped,
+                              timedOut: summary.filesTimedOut)
             completion?()
         }
     }
@@ -463,7 +466,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
 
     var matchCount: Int { groups.reduce(0) { $0 + $1.matches.count } }
 
-    private func updateStatus(searched: Int? = nil, skipped: Int = 0) {
+    private func updateStatus(searched: Int? = nil, skipped: Int = 0, timedOut: Int = 0) {
         replaceAllButton.isEnabled = !groups.isEmpty && !isSearching
         guard let searched else { statusLabel.stringValue = ""; return }
         if groups.isEmpty {
@@ -471,9 +474,12 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         } else {
             let count = matchCount
             statusLabel.stringValue = String(localized: "\(count.formatted()) match\(count == 1 ? "" : "es") in \(groups.count.formatted()) file\(groups.count == 1 ? "" : "s")")
-                + (groups.contains(where: \.isTruncated) ? " (some files have more)" : "")
+                + (groups.contains(where: \.isTruncated) ? " " + String(localized: "(some files have more)") : "")
         }
-        if skipped > 0 { statusLabel.stringValue += " · \(skipped.formatted()) binary or very large file\(skipped == 1 ? "" : "s") skipped" }
+        if skipped > 0 { statusLabel.stringValue += " · " + String(localized: "\(skipped.formatted()) binary or very large file\(skipped == 1 ? "" : "s") skipped") }
+        if timedOut > 0 {
+            statusLabel.stringValue += " · " + String(localized: "\(timedOut.formatted()) file\(timedOut == 1 ? "" : "s") took too long to search (try a simpler pattern)")
+        }
     }
 
     // MARK: Opening a result
@@ -533,8 +539,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         let count = matchCount
         alert.messageText = String(localized: "Replace \(count.formatted()) match\(count == 1 ? "" : "es") in \(groups.count.formatted()) file\(groups.count == 1 ? "" : "s")?")
         alert.informativeText = groups.count > Self.maxFilesAsTabs
-            ? "That's too many files to open as tabs. Files that are open change in their tabs; the others are changed directly on disk. You can put them back with Undo Replace (until you search again)."
-            : "The changed files open as tabs, so you can check them, undo with ⌘Z, and save with File ▸ Save All (⌥⌘S)."
+            ? String(localized: "That's too many files to open as tabs. Files that are open change in their tabs; the others are changed directly on disk. You can put them back with Undo Replace (until you search again).")
+            : String(localized: "The changed files open as tabs, so you can check them, undo with ⌘Z, and save with File ▸ Save All (⌥⌘S).")
         alert.addButton(withTitle: String(localized: "Replace All"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
@@ -572,7 +578,9 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             }
             guard let document, let editor = document.editor else { continue }
             if document.isLargeFile { readOnly += 1; continue }   // opened in the read-only viewer
-            let result = search.replacingMatches(in: editor.textView.string, with: template)
+            // A slow pattern leaves the tab unchanged rather than freezing Nimopad.
+            let result = search.replacingMatches(in: editor.textView.string, with: template,
+                                                 shouldStop: TextSearch.deadline(after: .seconds(2)))
             guard result.count > 0 else { continue }
             editor.replaceAllText(with: result.text, actionName: "Replace All")
             total += result.count
@@ -582,7 +590,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         replaceAllButton.isEnabled = false
         guard writeDirectly else {
             statusLabel.stringValue = String(localized: "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"). Check the tabs, then File ▸ Save All (⌥⌘S).")
-                + (readOnly > 0 ? " \(readOnly) large file\(readOnly == 1 ? "" : "s") left unchanged (read-only)." : "")
+                + (readOnly > 0 ? " " + String(localized: "\(readOnly) large file\(readOnly == 1 ? "" : "s") left unchanged (read-only).") : "")
             completion?(total)
             return
         }
@@ -632,9 +640,9 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             self.replaceAllButton.title = String(localized: "Replace All")
             self.replaceAllButton.action = #selector(self.replaceAll(_:))
             self.replaceAllButton.isEnabled = false
-            self.statusLabel.stringValue = (stopped ? "Stopped. " : "")
-                + "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"); \(written.formatted()) file\(written == 1 ? "" : "s") changed on disk"
-                + (skipped > 0 ? ", \(skipped) skipped (unchanged, unreadable or with damaged characters)." : ".")
+            self.statusLabel.stringValue = (stopped ? String(localized: "Stopped.") + " " : "")
+                + String(localized: "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"); \(written.formatted()) file\(written == 1 ? "" : "s") changed on disk")
+                + (skipped > 0 ? ", " + String(localized: "\(skipped) skipped (unchanged, unreadable or with damaged characters).") : ".")
             self.undoReplaceButton.isHidden = writes.isEmpty
             completion?(total)
         }
@@ -653,7 +661,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         guard let original = try? Data(contentsOf: url),
               let decoded = try? TextCodec.decode(original),
               !decoded.hadInvalidBytes else { return nil }                 // never damage a file further
-        let result = search.replacingMatches(in: decoded.text, with: template)
+        let result = search.replacingMatches(in: decoded.text, with: template,
+                                             shouldStop: TextSearch.deadline(after: FileSearcher.replaceTimeLimit))
         guard result.count > 0,
               let data = try? TextCodec.encode(result.text, as: decoded.encoding, includeBOM: decoded.hasBOM),
               (try? original.write(to: backup)) != nil else { return nil }

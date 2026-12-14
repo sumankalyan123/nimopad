@@ -123,7 +123,7 @@ enum AppInfo {
         var value: Int32 = 0
         var size = MemoryLayout<Int32>.size
         let translated = sysctlbyname("sysctl.proc_translated", &value, &size, nil, 0) == 0 && value == 1
-        return translated ? "Apple silicon (using Rosetta)" : "Intel"
+        return translated ? String(localized: "Apple silicon (using Rosetta)") : "Intel"
         #endif
     }
 
@@ -134,7 +134,7 @@ enum AppInfo {
 
     /// "Requires macOS 15 Sequoia or later. Runs natively on Apple silicon and Intel Macs."
     static var requirements: String {
-        let chips = architectures.count == 2 ? "Apple silicon and Intel Macs" : (architectures.first.map { "\($0) Macs" } ?? "this Mac")
-        return "Requires \(minimumMacOSName) or later. Runs natively on \(chips)."
+        let chips = architectures.count == 2 ? String(localized: "Apple silicon and Intel Macs") : (architectures.first.map { String(localized: "\($0) Macs") } ?? String(localized: "this Mac"))
+        return String(localized: "Requires \(minimumMacOSName) or later. Runs natively on \(chips).")
     }
 }

@@ -4,6 +4,23 @@ import Testing
 
 @Suite("Search — find, whole word, regex, replace")
 struct SearchTests {
+    @Test("A slow pattern like (a+)+$ stops at its time limit instead of running for minutes")
+    func slowPatternStops() throws {
+        let search = try TextSearch(query: "(a+)+$", options: SearchOptions(regex: true))
+        let text = String(repeating: "a", count: 40) + "b"
+        let clock = ContinuousClock()
+        var result: (ranges: [NSRange], stopped: Bool) = ([], false)
+        let elapsed = clock.measure {
+            result = search.ranges(in: text, shouldStop: TextSearch.deadline(after: .milliseconds(200)))
+        }
+        #expect(result.stopped)
+        #expect(elapsed < .seconds(2))
+        let replaced = search.replacingMatches(in: text, with: "x", shouldStop: TextSearch.deadline(after: .milliseconds(200)))
+        #expect(replaced.stopped && replaced.count == 0 && replaced.text == text, "nothing is changed")
+        let fast = try TextSearch(query: "a+b", options: SearchOptions(regex: true))
+        #expect(fast.ranges(in: text, shouldStop: TextSearch.deadline(after: .seconds(1))) == ([NSRange(location: 0, length: 41)], false))
+    }
+
     @Test("Plain search is case-insensitive by default and finds every match")
     func plain() throws {
         let search = try TextSearch(query: "error")

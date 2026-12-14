@@ -125,6 +125,28 @@ final class Release019Tests: XCTestCase {
         XCTAssertFalse(document.editor?.isFindBarVisible == true)
     }
 
+    func testASlowPatternDoesNotFreezeTheFindBar() async throws {
+        let document = newTab(String(repeating: "a", count: 40) + "b\nabc\n")
+        let saved = FindBar.timeLimit
+        FindBar.timeLimit = .milliseconds(500)
+        defer { FindBar.timeLimit = saved }
+        let start = Date()
+        let bar = try findBar(for: document, "(a+)+$", regex: true)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5, "only a short quick try on the main thread")
+        XCTAssertTrue(bar.isSearching, "the rest goes on in the background")
+        await bar.searchAndWait()
+        XCTAssertFalse(bar.isSearching)
+        XCTAssertEqual(bar.countLabel.stringValue, "Too slow: try a simpler pattern")
+        bar.replaceField.stringValue = "x"
+        bar.replaceAll(nil)
+        for _ in 0..<100 where bar.isSearching { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(document.textStorage.string.hasSuffix("b\nabc\n"), "nothing replaced")
+        bar.findField.stringValue = "abc"
+        bar.regexButton.state = .off
+        await bar.searchAndWait()
+        XCTAssertEqual(bar.matches.count, 1, "a new search replaces the slow one")
+    }
+
     func testFindLookbehindReplacementSeesTheTextBefore() throws {
         let search = try TextSearch(query: #"(?<=\$)\d+"#, options: SearchOptions(regex: true))
         let text = "cost $40 and 50"

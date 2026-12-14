@@ -15,8 +15,9 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
     /// Sideways, for lines wider than the window (the trackpad works too).
     let horizontalScroller = NSScroller(frame: NSRect(x: 0, y: 0, width: 200, height: 15))
     private let caseButton = NSButton()
-    private var indexTask: Task<Void, Never>?
-    private var findTask: Task<Void, Never>?
+    // Read by deinit, which may run on any thread; cancelling a task is safe from anywhere.
+    nonisolated(unsafe) private var indexTask: Task<Void, Never>?
+    nonisolated(unsafe) private var findTask: Task<Void, Never>?
     private var refreshTimer: Timer?
     /// Called when the visible line or the index changes (status bar).
     var onChange: (() -> Void)?
@@ -37,11 +38,10 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
     required init?(coder: NSCoder) { fatalError("Not used") }
 
     deinit {
-        MainActor.assumeIsolated {
-            indexTask?.cancel()
-            findTask?.cancel()
-            refreshTimer?.invalidate()
-        }
+        // No main-actor work here: deinit may run on another thread. The refresh timer
+        // stops itself once the viewer is gone.
+        indexTask?.cancel()
+        findTask?.cancel()
     }
 
     private func build() {
@@ -162,8 +162,9 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         indexTask = Task.detached(priority: .userInitiated) {
             file.buildIndex(isCancelled: { Task.isCancelled })
         }
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.indexTick() }
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }   // the viewer is gone
+            MainActor.assumeIsolated { self.indexTick() }
         }
     }
 

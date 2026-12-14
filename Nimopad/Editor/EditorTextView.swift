@@ -73,9 +73,21 @@ final class EditorTextView: NSTextView {
         // Extra carets (solid, so they're easy to see).
         guard !extraCursors.isEmpty else { return }
         insertionPointColor.setFill()
-        for range in extraCursors where range.length == 0 {
+        // Only carets in the redrawn area ask for layout (there can be 10,000 of them).
+        let visible = visibleCharacters(in: dirtyRect)
+        for range in extraCursors where range.length == 0 && range.location >= visible.lowerBound && range.location <= visible.upperBound {
             if let caret = caretRect(at: range.location), caret.intersects(dirtyRect) { caret.fill() }
         }
+    }
+
+    /// Characters laid out in `rect` (with the one after, where a caret can stand).
+    private func visibleCharacters(in rect: NSRect) -> ClosedRange<Int> {
+        let length = (string as NSString).length
+        guard let layoutManager, let textContainer else { return 0...length }
+        let box = rect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+        let glyphs = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: box, in: textContainer)
+        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        return characters.location...min(length, NSMaxRange(characters) + 1)
     }
 
     /// Where a caret at `location` is drawn.

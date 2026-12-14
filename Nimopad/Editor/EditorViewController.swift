@@ -498,6 +498,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     func closeFindBar() {
         guard let bar = findBarStorage, !bar.isHidden else { return }
+        bar.stopSearching()
         bar.clearHighlights()
         bar.isHidden = true
         view.window?.makeFirstResponder(textView)

@@ -81,11 +81,11 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
                             target: self, action: #selector(swapSides(_:)))
         swap.bezelStyle = .accessoryBarAction
         swap.toolTip = String(localized: "Swap sides")
-        previousButton.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: "Previous change")
+        previousButton.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: String(localized: "Previous change"))
         previousButton.target = self
         previousButton.action = #selector(previousChange(_:))
         previousButton.toolTip = String(localized: "Previous change (⌥↑)")
-        nextButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Next change")
+        nextButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: String(localized: "Next change"))
         nextButton.target = self
         nextButton.action = #selector(nextChange(_:))
         nextButton.toolTip = String(localized: "Next change (⌥↓)")
@@ -202,7 +202,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     func title(of source: Source) -> String {
         switch source {
-        case .tab(let id): return document(id)?.displayName ?? "Closed tab"
+        case .tab(let id): return document(id)?.displayName ?? String(localized: "Closed tab")
         case .file(let url): return url.lastPathComponent
         case .clipboard: return "Clipboard"
         case .savedVersion(let id): return "\(document(id)?.displayName ?? "Tab") (saved on disk)"
@@ -354,7 +354,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         comparison?.cancel()
         comparison = nil
 
-        let tooDifferent = "These texts are too different to compare line by line."
+        let tooDifferent = String(localized: "These texts are too different to compare line by line.")
         if lineCount <= Self.backgroundAboveLines,
            let result = LineDiff.compare(a, b, options: options, workLimit: LineDiff.interactiveWorkLimit) {
             show(result)
@@ -408,17 +408,17 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     private func updateSummary() {
         if result.isIdentical {
-            summaryLabel.stringValue = result.rows.isEmpty ? "Both sides are empty." : "No differences — the texts are the same."
+            summaryLabel.stringValue = result.rows.isEmpty ? String(localized: "Both sides are empty.") : String(localized: "No differences — the texts are the same.")
             return
         }
         var parts: [String] = []
         let changes = result.hunks.count
-        parts.append("\(changes) change\(changes == 1 ? "" : "s")")
-        if result.changedCount > 0 { parts.append("\(result.changedCount) modified") }
-        if result.addedCount > 0 { parts.append("\(result.addedCount) added") }
-        if result.removedCount > 0 { parts.append("\(result.removedCount) removed") }
+        parts.append(String(localized: "\(changes) change\(changes == 1 ? "" : "s")"))
+        if result.changedCount > 0 { parts.append(String(localized: "\(result.changedCount) modified")) }
+        if result.addedCount > 0 { parts.append(String(localized: "\(result.addedCount) added")) }
+        if result.removedCount > 0 { parts.append(String(localized: "\(result.removedCount) removed")) }
         var text = parts.joined(separator: " · ")
-        if let currentHunk { text = "Change \(currentHunk + 1) of \(changes) — " + text }
+        if let currentHunk { text = String(localized: "Change \(currentHunk + 1) of \(changes)") + " — " + text }
         summaryLabel.stringValue = text
     }
 
