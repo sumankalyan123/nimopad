@@ -141,13 +141,13 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: app.nimopad.Nimopad.debug
           NIMO_DISPLAY_NAME: Nimopad Dev
 
-  # `nimo`: opens files in Nimopad from Terminal (Tools/nimo/main.swift). Not sandboxed: it
+  # `nimo`: opens files in Nimopad from Terminal (tools/nimo/main.swift). Not sandboxed: it
   # runs as you, in Terminal, and hands files to Nimopad the normal way.
   nimo:
     type: tool
     platform: macOS
     sources:
-      - path: Tools/nimo
+      - path: tools/nimo
     settings:
       base:
         PRODUCT_NAME: nimo
