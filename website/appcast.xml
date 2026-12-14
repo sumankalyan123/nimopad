@@ -6,6 +6,28 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.2.1</title>
+      <pubDate>Mon, 14 Dec 2026 17:34:34 GMT</pubDate>
+      <sparkle:version>83</sparkle:version>
+      <sparkle:shortVersionString>0.2.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>A design pass: the 0.2 features look and feel finished.</p>
+<ul>
+<li><b>Text no longer hides under the line numbers.</b> In some tabs (JSON, after changing the font size) the start of each line sat under the line numbers, and wrapped lines ran past the right edge. Both are fixed.</li>
+<li><b>Options show when they&#x27;re on.</b> Match Case, Whole Words, Regular Expression and Follow turn the accent colour when on; Follow reads &quot;Following&quot;.</li>
+<li><b>Panels fade in</b> (the find bar, Find in Files, previews and notices) instead of popping up. Reduce Motion turns this off.</li>
+<li><b>Settings has four tabs:</b> General, Files, Features and Updates.</li>
+<li><b>Previews:</b> the CSV table has cleaner rows and right-aligned number columns. The JSON tree starts at the top-level keys. Markdown code blocks get a full-width panel.</li>
+<li><b>Replace Preview</b> says what will be replaced with what, and its rows line up.</li>
+<li><b>Private tabs</b> show a lock in the sidebar and &quot;Private&quot; in the status bar. The password notice is one tidy line.</li>
+<li><b>Version History</b> says how old a version is and whether it matches the tab now.</li>
+<li>The start screen&#x27;s tips cover the new features. The command palette has a rounded selection. Long folder names end in &quot;…&quot;.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.1/Nimopad-0.2.1.dmg" type="application/octet-stream" sparkle:edSignature="y4bEbqoZwaZMCZLQ+BV0B+FTSGJA5OWuqQWLcjB3ZxzPm9AvzIlZxByuGjJ49m2MYuJIbT6ZHjKZcYtkbHrOAg==" length="4636476" />
+    </item>
+    <item>
       <title>Nimopad 0.2.0</title>
       <pubDate>Mon, 14 Dec 2026 16:47:23 GMT</pubDate>
       <sparkle:version>76</sparkle:version>
