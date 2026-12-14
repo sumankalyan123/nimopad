@@ -87,6 +87,19 @@ final class Release020Tests: XCTestCase {
         XCTAssertEqual(history.text(of: try XCTUnwrap(history.versions(key: key).last), key: key), "first\nsecond\nthird\n")
     }
 
+    func testHistoryWindowSummarySaysAgeAndWhetherItDiffers() {
+        let now = Date()
+        let fresh = HistoryVersion(id: "a", date: now.addingTimeInterval(-5), kind: .saved, length: 3, hash: "x")
+        XCTAssertEqual(HistoryWindowController.summary(of: fresh, text: "abc", current: "abc", now: now),
+                       "From a moment ago · Same as the tab now")
+        let older = HistoryVersion(id: "b", date: now.addingTimeInterval(-3600), kind: .saved, length: 3, hash: "y")
+        let line = HistoryWindowController.summary(of: older, text: "abc", current: "abd", now: now)
+        XCTAssertTrue(line.hasPrefix("From "), line)
+        XCTAssertFalse(line.contains("moment"), line)
+        XCTAssertTrue(line.hasSuffix("Different from the tab now"), line)
+        XCTAssertEqual(HistoryWindowController.summary(of: fresh, text: nil, current: "abc", now: now), "From a moment ago")
+    }
+
     func testHistoryWindowRestoresAVersionAsOneUndo() async throws {
         let file = url("a.txt")
         try "old text\n".write(to: file, atomically: true, encoding: .utf8)

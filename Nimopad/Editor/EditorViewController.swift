@@ -292,10 +292,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func setPreviewVisible(_ visible: Bool) {
         let kind = visible ? (previewKind ?? .markdown) : nil      // asked for directly: Markdown
         isShowingPreview = kind != nil
-        preview.isHidden = kind != .markdown
+        if kind == .markdown { preview.showFadingIn() } else { preview.isHidden = true }
         if kind == .table || kind == .tree {
             dataPreview.setMode(kind == .table ? .table : .tree)
-            dataPreview.isHidden = false
+            dataPreview.showFadingIn()
         } else {
             dataPreviewStorage?.isHidden = true
         }
@@ -376,10 +376,12 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             self?.hideSecretsNotice()
         }
         notice.setContentHuggingPriority(.required, for: .vertical)
+        notice.isHidden = true
         column.insertArrangedSubview(notice, at: 0)
         notice.leadingAnchor.constraint(equalTo: column.leadingAnchor).isActive = true
         notice.trailingAnchor.constraint(equalTo: column.trailingAnchor).isActive = true
         secretsNotice = notice
+        notice.showFadingIn()
     }
 
     func hideSecretsNotice() {
@@ -591,7 +593,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         case .showFindInterface, .showReplaceInterface:
             let bar = findBar
             let opening = bar.isHidden
-            bar.isHidden = false
+            bar.showFadingIn()
             if action == .showReplaceInterface { bar.showsReplace = true } else if opening { bar.showsReplace = false }
             // The selection (a word or a short phrase) becomes the search, else the last one.
             if !selection.isEmpty, selection.count < 200, !selection.contains(where: \.isNewline) {

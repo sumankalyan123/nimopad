@@ -201,8 +201,9 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         previewView.font = font
         applyWrap()
         if let version = selectedVersion, let key {
-            previewView.string = HistoryManager.shared.text(of: version, key: key) ?? String(localized: "This version can't be read.")
-            messageLabel.stringValue = version.date.formatted(.relative(presentation: .named))
+            let text = HistoryManager.shared.text(of: version, key: key)
+            previewView.string = text ?? String(localized: "This version can't be read.")
+            messageLabel.stringValue = Self.summary(of: version, text: text, current: target?.textStorage.string)
         } else {
             previewView.string = ""
             messageLabel.stringValue = ""
@@ -223,6 +224,18 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         container.containerSize = NSSize(width: wrap ? scroll.contentSize.width : CGFloat.greatestFiniteMagnitude,
                                          height: CGFloat.greatestFiniteMagnitude)
         if wrap { previewView.frame.size.width = scroll.contentSize.width }
+    }
+
+    /// The line under the list: how old the selected version is, and whether it differs from
+    /// the tab's text now.
+    static func summary(of version: HistoryVersion, text: String?, current: String?, now: Date = Date()) -> String {
+        let age = now.timeIntervalSince(version.date) < 60
+            ? String(localized: "From a moment ago")
+            : String(localized: "From \(version.date.formatted(.relative(presentation: .named, unitsStyle: .wide)))")
+        guard let text, let current else { return age }
+        return text == current
+            ? age + " · " + String(localized: "Same as the tab now")
+            : age + " · " + String(localized: "Different from the tab now")
     }
 
     static func dateText(_ date: Date) -> String {

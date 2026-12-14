@@ -148,6 +148,12 @@
     "A file couldn't be reopened" : {
 
     },
+    "A new note from any app" : {
+
+    },
+    "A single value" : {
+
+    },
     "A whole open folder can't be duplicated here." : {
 
     },
@@ -191,6 +197,12 @@
 
     },
     "Apple silicon and Intel Macs" : {
+
+    },
+    "Array, %lld items" : {
+
+    },
+    "Array, 1 item" : {
 
     },
     "At %@ MB it would need several times that in memory. It stays open read-only, where Find and Go to Line work on the whole file." : {
@@ -391,6 +403,9 @@
     "Differences" : {
 
     },
+    "Different from the tab now" : {
+
+    },
     "Discard your changes and reopen as %@?" : {
 
     },
@@ -416,6 +431,9 @@
 
     },
     "Enter Full Screen" : {
+
+    },
+    "Features" : {
 
     },
     "File" : {
@@ -502,6 +520,9 @@
     "following" : {
 
     },
+    "Following" : {
+
+    },
     "Font" : {
 
     },
@@ -511,7 +532,16 @@
     "Format" : {
 
     },
+    "From %@" : {
+
+    },
+    "From a moment ago" : {
+
+    },
     "Front Tab Text" : {
+
+    },
+    "General" : {
 
     },
     "Get Text of Front Nimopad Tab" : {
@@ -784,9 +814,6 @@
     "Next Match (⌘G)" : {
 
     },
-    "Next tab" : {
-
-    },
     "Nimopad" : {
 
     },
@@ -848,6 +875,15 @@
 
     },
     "Not valid JSON yet" : {
+
+    },
+    "nothing (delete them)" : {
+
+    },
+    "Object, %lld keys" : {
+
+    },
+    "Object, 1 key" : {
 
     },
     "OK" : {
@@ -949,13 +985,13 @@
     "Pin Tab" : {
 
     },
-    "Pin the current tab" : {
-
-    },
     "Play Macro" : {
 
     },
     "Preview" : {
+
+    },
+    "Preview Markdown, CSV and JSON" : {
 
     },
     "Preview Replacements" : {
@@ -991,7 +1027,16 @@
     "Privacy" : {
 
     },
+    "Private" : {
+
+    },
+    "Private tab" : {
+
+    },
     "Private Tab" : {
+
+    },
+    "Private tabs are never saved to disk or kept in version history." : {
 
     },
     "Put back %@ file%@" : {
@@ -1024,6 +1069,9 @@
     "Recent" : {
 
     },
+    "Record a macro (⌃⇧P plays it)" : {
+
+    },
     "Redo" : {
 
     },
@@ -1053,6 +1101,26 @@
     },
     "Replace %@ match%@ in %@ file%@?" : {
 
+    },
+    "Replace %@ matches of “%@” with %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Replace %1$@ matches of “%2$@” with %3$@"
+          }
+        }
+      }
+    },
+    "Replace 1 match of “%@” with %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Replace 1 match of “%1$@” with %2$@"
+          }
+        }
+      }
     },
     "Replace All" : {
 
@@ -1126,6 +1194,9 @@
     "Right side" : {
 
     },
+    "Right-click a row to copy its path or value" : {
+
+    },
     "Run" : {
 
     },
@@ -1133,6 +1204,9 @@
 
     },
     "Run Macro Multiple Times…" : {
+
+    },
+    "Same as the tab now" : {
 
     },
     "Save" : {
@@ -1238,9 +1312,6 @@
 
     },
     "Show All" : {
-
-    },
-    "Show invisible characters" : {
 
     },
     "Show invisible characters (· → ¬)" : {
@@ -1405,7 +1476,10 @@
     "This tab is private: Nimopad doesn't keep versions of it." : {
 
     },
-    "This tab seems to contain a password or key. Make it private, and Nimopad won't write its text to disk or keep its versions." : {
+    "This tab is private: Nimopad never saves its text to disk or keeps its versions. File ▸ Private Tab turns it off." : {
+
+    },
+    "This tab seems to contain a password or key." : {
 
     },
     "This version can't be read." : {
@@ -1468,6 +1542,9 @@
     "Unsaved tabs are kept safely — even after a crash." : {
 
     },
+    "Untick the ones to leave as they are. All the ticked ones are replaced together, as one undo step." : {
+
+    },
     "Untitled" : {
 
     },
@@ -1508,6 +1585,9 @@
 
     },
     "Version history is turned off in Settings." : {
+
+    },
+    "Version history of a file" : {
 
     },
     "Version History…" : {
