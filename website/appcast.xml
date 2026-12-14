@@ -6,6 +6,24 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.2.2</title>
+      <pubDate>Mon, 14 Dec 2026 18:55:42 GMT</pubDate>
+      <sparkle:version>87</sparkle:version>
+      <sparkle:shortVersionString>0.2.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>Nimopad opens pictures.</p>
+<ul>
+<li><b>Pictures open in a tab:</b> PNG, JPEG, GIF (animated too), HEIC, WebP, TIFF, BMP, ICO and more, from File ▸ Open, the sidebar or Finder&#x27;s Open With. They&#x27;re read-only: Nimopad shows pictures but doesn&#x27;t edit them.</li>
+<li><b>Zoom</b> with ⌘+ and ⌘−, pinch on the trackpad, or the zoom menu. A picture first fits the window (small ones stay at their real size); ⌘0 shows it at actual size. Zoomed in, pixels stay sharp.</li>
+<li>The bar above the picture says what it is (format, size in pixels, file size). A checkerboard shows through see-through parts. Right-click to copy the picture or show it in Finder.</li>
+<li><b>SVG files</b> open as code, with the picture beside it: View ▸ SVG Preview (⇧⌘M) redraws it as you type.</li>
+<li>A picture changed by another app is shown again.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.2/Nimopad-0.2.2.dmg" type="application/octet-stream" sparkle:edSignature="NybhwQL1Nwy9qLjBbw73E0ReIcn6wVe3LTA/h/OJDcoF4zt1bzmpRxDfmD692qSMREy71lXbjyogyKXeOavJAQ==" length="4711340" />
+    </item>
+    <item>
       <title>Nimopad 0.2.1</title>
       <pubDate>Mon, 14 Dec 2026 17:34:34 GMT</pubDate>
       <sparkle:version>83</sparkle:version>
