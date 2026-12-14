@@ -16,7 +16,7 @@ Fast with hundreds of tabs, a find bar with regular expressions, and VoiceOver.
 - **The red close button** now closes the window and keeps Nimopad running, like other Mac apps. Click the Dock icon, or choose Window ▸ Nimopad (⌘0), to bring it back with every tab. ⌘Q quits.
 - **Replace All across many files** works in the background, with progress and a Stop button.
 - **VoiceOver** can now reach every tab (press to switch, an action to close), the toolbar, the find bar, the status bar and the large-file viewer. Every button has a name.
-- **A shorter toolbar:** a dozen everyday buttons. The rest are in the toolbar's Customize menu.
+- **The toolbar** shows the everyday buttons, now with Undo and Redo. A new Customize button at its right end (also View ▸ Customize Toolbar…) lists every button to show or hide.
 - The large-file viewer has a sideways scroll bar.
 - Coming back to Nimopad no longer pauses to re-read folders on a slow drive, and Compare doesn't re-read files that haven't changed.
 - Nimopad writes problems to the Mac's own log (Console), with file names hidden, so a reported problem can be traced. It collects nothing and sends nothing.

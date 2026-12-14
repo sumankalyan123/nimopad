@@ -23,8 +23,9 @@ struct StripTool {
     let kind: Kind
     let isDefault: Bool
 
-    /// Every button, in the order they appear (groups are split by a thin line). About a dozen
-    /// are shown at first (`isDefault`); the rest are a click away in Customize Toolbar.
+    /// Every button, in the order they appear (groups are split by a thin line). The everyday
+    /// ones are shown at first (`isDefault`); the rest are one click away: the Customize
+    /// button at the right end of the strip, or View ▸ Customize Toolbar….
     static let all: [StripTool] = {
         // Never `.shared` here: the strip is built while `.shared` is still being created.
         let workspace: @MainActor @Sendable () -> WorkspaceWindowController? = { WorkspaceWindowController.sharedIfCreated }
@@ -37,7 +38,7 @@ struct StripTool {
             .init(id: "open", title: String(localized: "Open"), symbol: "folder", help: String(localized: "Open a File or Folder (⌘O)"), group: "file",
                   kind: .action(#selector(NSDocumentController.openDocument(_:))), isDefault: true),
             .init(id: "openFolder", title: String(localized: "Open Folder"), symbol: "folder.badge.plus", help: String(localized: "Open Folder… (⇧⌘O)"), group: "file",
-                  kind: .action(#selector(WorkspaceWindowController.openFolderPanel(_:))), isDefault: false),
+                  kind: .action(#selector(WorkspaceWindowController.openFolderPanel(_:))), isDefault: true),
             .init(id: "save", title: String(localized: "Save"), symbol: "square.and.arrow.down", help: String(localized: "Save (⌘S)"), group: "file",
                   kind: .action(#selector(NSDocument.save(_:))), isDefault: true),
             .init(id: "saveAs", title: String(localized: "Save As"), symbol: "square.and.arrow.down.on.square", help: String(localized: "Save As… (⇧⌘S)"), group: "file",
@@ -48,9 +49,9 @@ struct StripTool {
                   kind: .action(#selector(NSDocument.printDocument(_:))), isDefault: false),
 
             .init(id: "undo", title: String(localized: "Undo"), symbol: "arrow.uturn.backward", help: String(localized: "Undo (⌘Z)"), group: "edit",
-                  kind: .action(Selector(("undo:"))), isDefault: false),
+                  kind: .action(Selector(("undo:"))), isDefault: true),
             .init(id: "redo", title: String(localized: "Redo"), symbol: "arrow.uturn.forward", help: String(localized: "Redo (⇧⌘Z)"), group: "edit",
-                  kind: .action(Selector(("redo:"))), isDefault: false),
+                  kind: .action(Selector(("redo:"))), isDefault: true),
             .init(id: "cut", title: String(localized: "Cut"), symbol: "scissors", help: String(localized: "Cut (⌘X)"), group: "edit",
                   kind: .action(#selector(NSText.cut(_:))), isDefault: false),
             .init(id: "copy", title: String(localized: "Copy"), symbol: "doc.on.doc", help: String(localized: "Copy (⌘C)"), group: "edit",
@@ -63,7 +64,7 @@ struct StripTool {
             .init(id: "findInFiles", title: String(localized: "Find in Files"), symbol: "doc.text.magnifyingglass", help: String(localized: "Find in Files (⇧⌘F)"), group: "find",
                   kind: .action(#selector(WorkspaceWindowController.showFindInFiles(_:))), isDefault: true),
             .init(id: "goToLine", title: String(localized: "Go to Line"), symbol: "arrow.right.to.line", help: String(localized: "Go to Line… (⌘L)"), group: "find",
-                  kind: .action(#selector(EditorViewController.goToLine(_:))), isDefault: false),
+                  kind: .action(#selector(EditorViewController.goToLine(_:))), isDefault: true),
 
             .init(id: "wordWrap", title: String(localized: "Word Wrap"), symbol: "return", help: String(localized: "Word Wrap (⌥⌘Z)"), group: "view",
                   kind: .toggle(isOn: { EditorSettings.wrapLines }, isEnabled: { true }, run: { EditorSettings.wrapLines.toggle() }),
@@ -91,9 +92,9 @@ struct StripTool {
                   kind: .language, isDefault: true),
 
             .init(id: "smaller", title: String(localized: "Smaller Text"), symbol: "textformat.size.smaller", help: String(localized: "Smaller Text (⌘−)"), group: "size",
-                  kind: .local({ EditorSettings.fontSize -= 1 }), isDefault: false),
+                  kind: .local({ EditorSettings.fontSize -= 1 }), isDefault: true),
             .init(id: "bigger", title: String(localized: "Bigger Text"), symbol: "textformat.size.larger", help: String(localized: "Bigger Text (⌘+)"), group: "size",
-                  kind: .local({ EditorSettings.fontSize += 1 }), isDefault: false),
+                  kind: .local({ EditorSettings.fontSize += 1 }), isDefault: true),
 
             .init(id: "compare", title: String(localized: "Compare"), symbol: "rectangle.split.2x1", help: String(localized: "Compare… (⌥⌘C)"), group: "tools",
                   kind: .action(#selector(WorkspaceWindowController.compareTabs(_:))), isDefault: true),
@@ -255,6 +256,10 @@ final class ToolStripView: NSView {
     /// » : the buttons that don't fit, as a menu.
     let overflowButton = StripButton(tool: StripTool(id: "overflow", title: String(localized: "More Buttons"), symbol: "chevron.right.2",
                                                      help: String(localized: "More buttons"), group: "overflow", kind: .local({}), isDefault: false))
+    /// Always at the right end: the list of every button, to show or hide each one (so people
+    /// find out the toolbar can be changed).
+    let customizeButton = StripButton(tool: StripTool(id: "customize", title: String(localized: "Customize Toolbar"), symbol: "slider.horizontal.3",
+                                                      help: String(localized: "Customize Toolbar…"), group: "customize", kind: .local({}), isDefault: false))
     /// Ids of the buttons in the » menu, as last laid out.
     private(set) var overflowIDs: [String] = []
     private var firstRowCenter: CGFloat = 16
@@ -269,11 +274,13 @@ final class ToolStripView: NSView {
         overflowButton.target = self
         overflowButton.action = #selector(showOverflowMenu(_:))
         overflowButton.setAccessibilityLabel(String(localized: "More toolbar buttons"))
+        customizeButton.target = self
+        customizeButton.action = #selector(showCustomizeMenu(_:))
+        customizeButton.setAccessibilityLabel(String(localized: "Customize Toolbar"))
         NotificationCenter.default.addObserver(self, selector: #selector(rebuild), name: ToolStripConfig.didChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshFromNotification), name: EditorSettings.didChange, object: nil)
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
-        setAccessibilityLabel(String(localized: "Toolbar"))
         setAccessibilityLabel(String(localized: "Toolbar"))
         rebuild()
     }
@@ -311,6 +318,7 @@ final class ToolStripView: NSView {
             }
         }
         addSubview(overflowButton)
+        addSubview(customizeButton)
         refresh()
         needsLayout = true
     }
@@ -330,8 +338,8 @@ final class ToolStripView: NSView {
         let size = Self.buttonSize, gap = Self.spacing
         let separator = gap + Self.dividerWidth + gap
         func groupWidth(_ group: [StripButton]) -> CGFloat { CGFloat(group.count) * (size + gap) - gap }
-        let trailingWidth = trailingButtons.isEmpty ? 0
-            : CGFloat(trailingButtons.count) * (size + gap) - gap + Self.gapBeforeTrailing
+        // The trailing buttons (command palette) and the Customize button, at the right end.
+        let trailingWidth = CGFloat(trailingButtons.count + 1) * (size + gap) - gap + Self.gapBeforeTrailing
         let total = groups.enumerated().reduce(CGFloat(0)) { $0 + groupWidth($1.element) + ($1.offset > 0 ? separator : 0) }
         var limit = width - Self.margin - trailingWidth
         if startX + total > limit { limit -= Self.gapBeforeOverflow + size }     // room for »
@@ -415,7 +423,7 @@ final class ToolStripView: NSView {
         if !plan.overflow.isEmpty { place(overflowButton, x: plan.overflowX) }
         overflowIDs = plan.overflow.map(\.tool.id)
         var x = bounds.width - Self.margin
-        for button in trailingButtons.reversed() {
+        for button in [customizeButton] + trailingButtons.reversed() {
             x -= size
             place(button, x: x)
             x -= Self.spacing
@@ -459,6 +467,12 @@ final class ToolStripView: NSView {
             menu.addItem(item)
         }
         return menu
+    }
+
+    /// The list of every button (also View ▸ Customize Toolbar…).
+    @objc func showCustomizeMenu(_ sender: Any?) {
+        let anchor = customizeButton
+        ToolStripMenu.shared.makeMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.maxY + 4), in: anchor)
     }
 
     @objc private func showOverflowMenu(_ sender: StripButton) {

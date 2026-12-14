@@ -603,6 +603,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         ToolStripConfig.isVisible.toggle()
     }
 
+    /// View ▸ Customize Toolbar…: the list of every toolbar button (the toolbar is shown first
+    /// if it was hidden).
+    @objc func customizeToolStrip(_ sender: Any?) {
+        if !ToolStripConfig.isVisible { ToolStripConfig.isVisible = true }
+        window?.contentView?.layoutSubtreeIfNeeded()
+        content.toolStrip.showCustomizeMenu(sender)
+    }
+
     @objc func toggleWorkspaceSidebar(_ sender: Any?) {
         sidebarItem.animator().isCollapsed.toggle()
     }

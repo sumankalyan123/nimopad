@@ -195,6 +195,7 @@ enum MainMenu {
         menu.addItem(item(String(localized: "Actual Size"), #selector(EditorViewController.makeTextDefaultSize(_:)), "0"))
         menu.addItem(.separator())
         menu.addItem(item(String(localized: "Hide Toolbar"), #selector(WorkspaceWindowController.toggleToolStrip(_:)), "t", [.command, .option]))
+        menu.addItem(item(String(localized: "Customize Toolbar…"), #selector(WorkspaceWindowController.customizeToolStrip(_:))))
         let buttons = NSMenu(title: String(localized: "Toolbar Buttons"))
         buttons.delegate = ToolStripMenu.shared
         let buttonsItem = item(String(localized: "Toolbar Buttons"), nil)

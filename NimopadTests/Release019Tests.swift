@@ -180,10 +180,25 @@ final class Release019Tests: XCTestCase {
         XCTAssertNil(delegate.aboutWindowIfOpen, "its blinking cursor no longer runs in the background")
     }
 
-    func testTheDefaultToolbarIsShorter() {
-        XCTAssertEqual(ToolStripConfig.defaultIDs.count, 12)
-        XCTAssertTrue(ToolStripConfig.defaultIDs.contains("find"))
-        XCTAssertNotNil(StripTool.with(id: "goToLine"), "the others are still in Customize Toolbar")
+    func testTheToolbarShowsEverydayButtonsAndSaysItCanBeCustomized() throws {
+        XCTAssertEqual(ToolStripConfig.defaultIDs.count, 18)
+        for id in ["undo", "redo", "openFolder", "goToLine", "find", "findInFiles"] {
+            XCTAssertTrue(ToolStripConfig.defaultIDs.contains(id), id)
+        }
+        XCTAssertFalse(ToolStripConfig.defaultIDs.contains("tool.case.upper"), "the cryptic ones are optional")
+        // The Customize button is always there, at the right end.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
+        let strip = ToolStripView(frame: NSRect(x: 0, y: 0, width: 1200, height: 38))
+        window.contentView?.addSubview(strip)
+        strip.layoutSubtreeIfNeeded()
+        XCTAssertFalse(strip.customizeButton.isHidden)
+        XCTAssertNotNil(strip.customizeButton.image)
+        XCTAssertGreaterThan(strip.customizeButton.frame.minX, try XCTUnwrap(strip.buttons["palette"]).frame.maxX)
+        XCTAssertLessThanOrEqual(strip.customizeButton.frame.maxX, strip.bounds.width)
+        let menu = ToolStripMenu.shared.makeMenu()
+        XCTAssertEqual(menu.items.first { $0.title == "Format JSON" }?.state, .off, "every button is listed, to switch on")
+        let view = try XCTUnwrap(NSApp.mainMenu?.item(withTitle: "View")?.submenu)
+        XCTAssertNotNil(view.item(withTitle: "Customize Toolbar…"))
     }
 
     // MARK: Background work

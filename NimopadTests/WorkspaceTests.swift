@@ -266,10 +266,11 @@ final class WelcomeAndToolbarTests: XCTestCase {
     }
 
     func testDefaultToolbarHasTheAgreedButtons() {
-        // 0.1.9: a dozen everyday buttons; the rest are in Customize Toolbar.
+        // 0.1.9: the everyday buttons; the rest are in Customize Toolbar.
         XCTAssertEqual(ToolStripConfig.itemIDs,
-                       ["sidebar", "newTab", "open", "save", "find", "findInFiles",
-                        "wordWrap", "invisibles", "preview", "language", "compare", "palette"])
+                       ["sidebar", "newTab", "open", "openFolder", "save", "undo", "redo",
+                        "find", "findInFiles", "goToLine", "wordWrap", "invisibles", "preview", "language",
+                        "smaller", "bigger", "compare", "palette"])
         XCTAssertEqual(Set(strip.buttons.keys), Set(ToolStripConfig.itemIDs))
         for (id, button) in strip.buttons {
             XCTAssertNotNil(button.image, "\(id) has no icon (bad SF Symbol name?)")
@@ -293,7 +294,7 @@ final class WelcomeAndToolbarTests: XCTestCase {
     func testOldSavedListStillGetsNewDefaultButtons() {
         defer { ToolStripConfig.reset() }
         // An earlier version saved the whole list after the user added Copy and Go to Line.
-        ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs.filter { $0 != "smaller" && $0 != "bigger" } + ["compare", "findInFiles"])
+        ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs + ["compare", "findInFiles"])
         XCTAssertEqual(ToolStripConfig.itemIDs, ToolStripConfig.defaultIDs, "new default buttons appear")
         // A button removed back then stays removed.
         ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs.filter { $0 != "find" } + ["saveAs"])
