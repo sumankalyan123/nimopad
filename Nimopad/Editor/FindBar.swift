@@ -1,0 +1,346 @@
+import AppKit
+import NimoCore
+
+/// The editor's find bar (⌘F, ⌥⌘F for replace): plain text, whole words or regular
+/// expressions, with or without case; every match highlighted, "3 of 12", next/previous,
+/// Replace and Replace All. Apple's own find bar has no regular expressions, so Nimopad has
+/// its own, using the same search as Find in Files.
+@MainActor
+final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
+    let findField = NSSearchField()
+    let replaceField = NSTextField()
+    let caseButton = FindBar.toggle("Aa", help: String(localized: "Match Case"))
+    let wordButton = FindBar.toggle("W", help: String(localized: "Whole Words"))
+    let regexButton = FindBar.toggle(".*", help: String(localized: "Regular Expression"))
+    let countLabel = NSTextField(labelWithString: "")
+    private let previousButton = NSButton()
+    private let nextButton = NSButton()
+    private let doneButton = NSButton(title: String(localized: "Done"), target: nil, action: nil)
+    let replaceButton = NSButton(title: String(localized: "Replace"), target: nil, action: nil)
+    let replaceAllButton = NSButton(title: String(localized: "All"), target: nil, action: nil)
+    private let replaceRow: NSStackView
+
+    /// The text view searched.
+    weak var textView: NSTextView?
+    /// Replaces the whole text as one undo step (the editor's own way).
+    var replaceAllText: ((String, String) -> Void)?
+    var onClose: (() -> Void)?
+
+    /// Matches in the current text (at most `maxMatches`).
+    private(set) var matches: [NSRange] = []
+    private(set) var isTruncated = false
+    private(set) var patternError: String?
+    static let maxMatches = 10_000
+    private var pendingSearch: DispatchWorkItem?
+
+    /// The last search, shared by every tab (like the Mac's find pasteboard) and remembered.
+    static var options: SearchOptions {
+        get {
+            let defaults = UserDefaults.standard
+            return SearchOptions(caseSensitive: defaults.bool(forKey: "FindCaseSensitive"),
+                                 wholeWord: defaults.bool(forKey: "FindWholeWord"),
+                                 regex: defaults.bool(forKey: "FindRegex"))
+        }
+        set {
+            let defaults = UserDefaults.standard
+            defaults.set(newValue.caseSensitive, forKey: "FindCaseSensitive")
+            defaults.set(newValue.wholeWord, forKey: "FindWholeWord")
+            defaults.set(newValue.regex, forKey: "FindRegex")
+        }
+    }
+    static var sharedQuery: String {
+        get { NSPasteboard(name: .find).string(forType: .string) ?? "" }
+        set {
+            let board = NSPasteboard(name: .find)
+            board.clearContents()
+            board.setString(newValue, forType: .string)
+        }
+    }
+
+    var showsReplace: Bool {
+        get { !replaceRow.isHidden }
+        set { replaceRow.isHidden = !newValue }
+    }
+
+    private static func toggle(_ title: String, help: String) -> NSButton {
+        let button = NSButton(title: title, target: nil, action: nil)
+        button.setButtonType(.pushOnPushOff)
+        button.bezelStyle = .accessoryBarAction
+        button.font = .monospacedSystemFont(ofSize: 11, weight: .semibold)
+        button.toolTip = help
+        button.setAccessibilityLabel(help)
+        return button
+    }
+
+    override init(frame: NSRect) {
+        replaceRow = NSStackView()
+        super.init(frame: frame)
+        findField.placeholderString = String(localized: "Find")
+        findField.sendsSearchStringImmediately = true
+        findField.delegate = self
+        findField.target = self
+        findField.action = #selector(queryChanged(_:))
+        findField.setAccessibilityLabel(String(localized: "Find"))
+        replaceField.placeholderString = String(localized: "Replace")
+        replaceField.delegate = self
+        replaceField.setAccessibilityLabel(String(localized: "Replace with"))
+        for button in [caseButton, wordButton, regexButton] {
+            button.target = self
+            button.action = #selector(optionChanged(_:))
+        }
+        for (button, symbol, label, action) in [(previousButton, "chevron.up", "Previous Match", #selector(findPrevious(_:))),
+                                                (nextButton, "chevron.down", "Next Match", #selector(findNext(_:)))] {
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+            button.bezelStyle = .accessoryBarAction
+            button.target = self
+            button.action = action
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+        }
+        previousButton.toolTip = String(localized: "Previous Match (⇧⌘G)")
+        nextButton.toolTip = String(localized: "Next Match (⌘G)")
+        doneButton.bezelStyle = .accessoryBarAction
+        doneButton.target = self
+        doneButton.action = #selector(done(_:))
+        doneButton.setAccessibilityLabel(String(localized: "Close Find"))
+        for button in [replaceButton, replaceAllButton] { button.bezelStyle = .accessoryBarAction }
+        replaceButton.target = self
+        replaceButton.action = #selector(replaceCurrent(_:))
+        replaceButton.toolTip = String(localized: "Replace this match and find the next")
+        replaceAllButton.target = self
+        replaceAllButton.action = #selector(replaceAll(_:))
+        replaceAllButton.toolTip = String(localized: "Replace every match (one undo step)")
+        replaceAllButton.setAccessibilityLabel(String(localized: "Replace All"))
+        countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        countLabel.textColor = .secondaryLabelColor
+        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        countLabel.setAccessibilityLabel(String(localized: "Matches"))
+
+        let findRow = NSStackView(views: [findField, caseButton, wordButton, regexButton, countLabel, previousButton, nextButton, doneButton])
+        for view in [replaceField, replaceButton, replaceAllButton] { replaceRow.addArrangedSubview(view) }
+        for row in [findRow, replaceRow] {
+            row.orientation = .horizontal
+            row.spacing = 6
+            row.setHuggingPriority(.defaultHigh, for: .vertical)
+        }
+        findRow.setCustomSpacing(10, after: regexButton)
+        // Room on the right for the buttons; the fields take the rest.
+        let rightSpacer = NSView()
+        replaceRow.addArrangedSubview(rightSpacer)
+        let column = NSStackView(views: [findRow, replaceRow])
+        column.orientation = .vertical
+        column.alignment = .leading
+        column.spacing = 6
+        column.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        column.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(column)
+        NSLayoutConstraint.activate([
+            column.topAnchor.constraint(equalTo: topAnchor),
+            column.leadingAnchor.constraint(equalTo: leadingAnchor),
+            column.trailingAnchor.constraint(equalTo: trailingAnchor),
+            column.bottomAnchor.constraint(equalTo: bottomAnchor),
+            findRow.trailingAnchor.constraint(equalTo: column.trailingAnchor, constant: -10),
+            replaceField.widthAnchor.constraint(equalTo: findField.widthAnchor),
+            findField.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
+        ])
+        findField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        showsReplace = false
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(String(localized: "Find and Replace"))
+        let options = Self.options
+        caseButton.state = options.caseSensitive ? .on : .off
+        wordButton.state = options.wholeWord ? .on : .off
+        regexButton.state = options.regex ? .on : .off
+        NotificationCenter.default.addObserver(self, selector: #selector(textDidChange(_:)), name: NSText.didChangeNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let theme = Theme.current(for: effectiveAppearance)
+        theme.tabBarBackground.setFill()
+        dirtyRect.intersection(bounds).fill()
+        theme.separator.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+    }
+
+    override var isFlipped: Bool { false }
+
+    // MARK: Searching
+
+    var options: SearchOptions {
+        SearchOptions(caseSensitive: caseButton.state == .on, wholeWord: wordButton.state == .on, regex: regexButton.state == .on)
+    }
+
+    /// The current search, or nil (empty query, or a pattern that doesn't compile).
+    var search: TextSearch? {
+        try? TextSearch(query: findField.stringValue, options: options)
+    }
+
+    @objc private func queryChanged(_ sender: Any?) {
+        Self.sharedQuery = findField.stringValue
+        scheduleSearch(select: true)
+    }
+
+    @objc private func optionChanged(_ sender: Any?) {
+        Self.options = options
+        scheduleSearch(select: true)
+    }
+
+    @objc private func textDidChange(_ notification: Notification) {
+        guard notification.object as? NSTextView === textView, !isHidden else { return }
+        scheduleSearch(select: false)
+    }
+
+    /// Searches soon (right away for small texts; after a pause for big ones).
+    func scheduleSearch(select: Bool) {
+        pendingSearch?.cancel()
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.searchNow(select: select) } }
+        pendingSearch = work
+        let length = textView?.string.utf16.count ?? 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + (length > 1_000_000 ? 0.25 : 0.03), execute: work)
+    }
+
+    /// Finds every match and highlights them; with `select`, moves to the first match after
+    /// the cursor (as you type, like Safari and Xcode).
+    func searchNow(select: Bool) {
+        pendingSearch?.cancel()
+        clearHighlights()
+        patternError = nil
+        matches = []
+        isTruncated = false
+        guard let textView, !findField.stringValue.isEmpty else { updateCount(); return }
+        do {
+            let search = try TextSearch(query: findField.stringValue, options: options)
+            let found = search.ranges(in: textView.string, limit: Self.maxMatches + 1)
+            isTruncated = found.count > Self.maxMatches
+            matches = Array(found.prefix(Self.maxMatches))
+        } catch SearchError.invalidPattern {
+            patternError = "Not a valid pattern"
+        } catch {}
+        highlight()
+        if select, !matches.isEmpty {
+            let from = textView.selectedRange().location
+            let next = matches.first { $0.location >= from } ?? matches[0]
+            reveal(next, indicate: false)
+        }
+        updateCount()
+    }
+
+    private func highlight() {
+        guard let layoutManager = textView?.layoutManager else { return }
+        let theme = Theme.current(for: effectiveAppearance)
+        let color = theme.accent.withAlphaComponent(theme.isDark ? 0.28 : 0.2)
+        for range in matches { layoutManager.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: range) }
+    }
+
+    func clearHighlights() {
+        guard let textView, let layoutManager = textView.layoutManager else { return }
+        layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: (textView.string as NSString).length))
+    }
+
+    /// Index of the match that is selected now, if any.
+    private var currentIndex: Int? {
+        guard let selection = textView?.selectedRange() else { return nil }
+        return matches.firstIndex(of: selection)
+    }
+
+    private func updateCount() {
+        let text: String
+        if let patternError {
+            text = patternError
+            countLabel.textColor = .systemRed
+        } else {
+            countLabel.textColor = .secondaryLabelColor
+            if findField.stringValue.isEmpty {
+                text = ""
+            } else if matches.isEmpty {
+                text = "No results"
+            } else {
+                let total = matches.count.formatted() + (isTruncated ? "+" : "")
+                text = currentIndex.map { "\($0 + 1) of \(total)" } ?? "\(total) found"
+            }
+        }
+        countLabel.stringValue = text
+        countLabel.setAccessibilityValue(text)
+        let hasMatches = !matches.isEmpty
+        previousButton.isEnabled = hasMatches
+        nextButton.isEnabled = hasMatches
+        replaceAllButton.isEnabled = hasMatches
+        replaceButton.isEnabled = hasMatches
+    }
+
+    private func reveal(_ range: NSRange, indicate: Bool) {
+        guard let textView else { return }
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+        if indicate { textView.showFindIndicator(for: range) }
+        updateCount()
+    }
+
+    // MARK: Moving
+
+    @objc func findNext(_ sender: Any?) { move(forward: true) }
+    @objc func findPrevious(_ sender: Any?) { move(forward: false) }
+
+    /// ⌘G / ⇧⌘G (also with the bar closed: the last search).
+    func move(forward: Bool) {
+        if pendingSearch != nil || matches.isEmpty { searchNow(select: false) }
+        guard let textView, !matches.isEmpty else { NSSound.beep(); return }
+        let selection = textView.selectedRange()
+        let target: NSRange
+        if forward {
+            target = matches.first { $0.location > selection.location || ($0.location == selection.location && selection.length == 0) }
+                ?? matches[0]
+        } else {
+            target = matches.last { $0.location < selection.location } ?? matches[matches.count - 1]
+        }
+        reveal(target, indicate: true)
+    }
+
+    // MARK: Replacing
+
+    @objc func replaceCurrent(_ sender: Any?) {
+        guard let textView, let search, let index = currentIndex else { move(forward: true); return }
+        let range = matches[index]
+        let replacement = search.replacement(for: range, in: textView.string, template: replaceField.stringValue)
+        // One undo step per Replace (NSTextView would merge them, like typing).
+        textView.breakUndoCoalescing()
+        guard textView.shouldChangeText(in: range, replacementString: replacement) else { return }
+        textView.textStorage?.replaceCharacters(in: range, with: replacement)
+        textView.didChangeText()
+        textView.breakUndoCoalescing()
+        textView.undoManager?.setActionName("Replace")
+        textView.setSelectedRange(NSRange(location: range.location + (replacement as NSString).length, length: 0))
+        searchNow(select: false)
+        move(forward: true)
+    }
+
+    @objc func replaceAll(_ sender: Any?) {
+        guard let textView, let search else { NSSound.beep(); return }
+        let result = search.replacingMatches(in: textView.string, with: replaceField.stringValue)
+        guard result.count > 0 else { NSSound.beep(); return }
+        replaceAllText?(result.text, "Replace All")
+        searchNow(select: false)
+        countLabel.stringValue = String(localized: "Replaced \(result.count.formatted())")
+    }
+
+    // MARK: Closing and keys
+
+    @objc func done(_ sender: Any?) { onClose?() }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            if control === replaceField { replaceCurrent(nil); return true }
+            move(forward: !(NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false))
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):   // Esc
+            onClose?()
+            return true
+        default:
+            return false
+        }
+    }
+}

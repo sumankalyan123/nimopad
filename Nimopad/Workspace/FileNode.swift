@@ -10,7 +10,7 @@ final class FileNode {
     private var loadedChildren: [FileNode]?
 
     /// Names never shown in the tree.
-    static let ignoredNames: Set<String> = [".DS_Store", ".git", ".svn", ".hg", ".Trash"]
+    nonisolated static let ignoredNames: Set<String> = [".DS_Store", ".git", ".svn", ".hg", ".Trash"]
 
     init(url: URL, isDirectory: Bool, parent: FileNode?) {
         self.url = url
@@ -70,6 +70,39 @@ final class FileNode {
         return changed
     }
 
+    /// The same as `refresh()`, with folder listings read beforehand (off the main thread,
+    /// by `listings(for:)`). Folders missing from `listings` are left as they are.
+    @discardableResult
+    func refresh(using listings: [URL: [Entry]]) -> Bool {
+        guard isDirectory, let old = loadedChildren, let entries = listings[url] else { return false }
+        var byName: [String: FileNode] = [:]
+        for node in old { byName[node.name] = node }
+        var changed = entries.count != old.count
+        let merged = entries.map { entry -> FileNode in
+            if let existing = byName[entry.name], existing.isDirectory == entry.isDirectory { return existing }
+            changed = true
+            return FileNode(url: url.appendingPathComponent(entry.name), isDirectory: entry.isDirectory, parent: self)
+        }
+        loadedChildren = merged
+        for child in merged where child.isDirectory && child.hasLoadedChildren {
+            if child.refresh(using: listings) { changed = true }
+        }
+        return changed
+    }
+
+    /// This folder and every folder below it whose contents were already read.
+    var loadedFolderURLs: [URL] {
+        guard isDirectory, let loadedChildren else { return [] }
+        return [url] + loadedChildren.flatMap(\.loadedFolderURLs)
+    }
+
+    /// Reads several folders (call off the main thread: a network drive can be slow).
+    nonisolated static func listings(for urls: [URL]) -> [URL: [Entry]] {
+        var result: [URL: [Entry]] = [:]
+        for url in urls { result[url] = list(url) }
+        return result
+    }
+
     func child(named name: String) -> FileNode? { children.first { $0.name == name } }
 
     /// Points this node (and the nodes below it) at a new location after a rename or move.
@@ -78,7 +111,18 @@ final class FileNode {
         for child in loadedChildren ?? [] { child.relocate(to: newURL.appendingPathComponent(child.name)) }
     }
 
+    /// One item in a folder listing.
+    struct Entry: Sendable, Equatable {
+        let name: String
+        let isDirectory: Bool
+    }
+
     private static func load(_ url: URL, parent: FileNode) -> [FileNode] {
+        list(url).map { FileNode(url: url.appendingPathComponent($0.name), isDirectory: $0.isDirectory, parent: parent) }
+    }
+
+    /// Folders first, then files, each sorted the way Finder does.
+    nonisolated static func list(_ url: URL) -> [Entry] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
         // A folder opened through a link is listed where it points (URL-based listing refuses
         // a link); its files keep paths under `url`, the way the folder was opened.
@@ -88,8 +132,7 @@ final class FileNode {
             .filter { !ignoredNames.contains($0.lastPathComponent) }
             .map { child in
                 let values = try? child.resourceValues(forKeys: Set(keys))
-                let isFolder = (values?.isDirectory ?? false) && !(values?.isPackage ?? false)
-                return FileNode(url: url.appendingPathComponent(child.lastPathComponent), isDirectory: isFolder, parent: parent)
+                return Entry(name: child.lastPathComponent, isDirectory: (values?.isDirectory ?? false) && !(values?.isPackage ?? false))
             }
             .sorted { a, b in
                 if a.isDirectory != b.isDirectory { return a.isDirectory }

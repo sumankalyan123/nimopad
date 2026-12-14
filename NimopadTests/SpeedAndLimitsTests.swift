@@ -131,7 +131,8 @@ final class SpeedAndLimitsTests: XCTestCase {
         XCTAssertEqual(panel.groups.count, count + 1)
 
         panel.replaceField.stringValue = "bye"
-        XCTAssertEqual(panel.performReplaceAll(), count + 1)
+        let replacedCount = await panel.replaceAllAndWait()
+        XCTAssertEqual(replacedCount, count + 1)
         XCTAssertEqual(workspace.tabs.count, tabsBefore, "no new tabs: too many files")
         XCTAssertEqual(open.textStorage.string, "say bye 0\n", "an open file changes in its tab")
         XCTAssertEqual(try String(contentsOf: url("file0.txt"), encoding: .utf8), "say hello 0\n", "…not on disk")

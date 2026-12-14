@@ -20,7 +20,7 @@ final class MarkdownPreviewView: NSView {
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
-        textView.setAccessibilityLabel("Markdown preview")
+        textView.setAccessibilityLabel(String(localized: "Markdown preview"))
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true

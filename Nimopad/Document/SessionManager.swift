@@ -59,8 +59,25 @@ final class SessionManager {
         scheduleWrite()
     }
 
-    /// Something other than text changed (cursor, save, encoding, tab order…).
+    /// Something other than text changed (save, encoding, tab order…).
     func stateDidChange() { scheduleWrite() }
+
+    /// Only the cursor moved: saved a few seconds later (with other cursor moves), not 300 ms
+    /// after every arrow key — with hundreds of tabs each write is the whole tab list.
+    func selectionDidChange() {
+        guard isEnabled, !isTerminating, pendingWrite == nil, pendingSelectionWrite == nil else { return }
+        pendingSelectionWrite = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.selectionSaveDelay)
+            guard !Task.isCancelled, let self else { return }
+            self.pendingSelectionWrite = nil
+            self.writeNow(synchronously: false)
+        }
+    }
+    private var pendingSelectionWrite: Task<Void, Never>?
+    static var selectionSaveDelay: Duration = .seconds(3)
+    var hasPendingSelectionSave: Bool { pendingSelectionWrite != nil }
+    /// The state last written to the backup copy (without cursors).
+    private var lastBackedUp: SessionState?
 
     func documentWillClose(_ document: TextDocument) {
         guard isEnabled, !isTerminating else { return }
@@ -89,6 +106,7 @@ final class SessionManager {
         pendingWrite = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
+            self?.pendingWrite = nil
             self?.writeNow(synchronously: false)
         }
     }
@@ -100,6 +118,9 @@ final class SessionManager {
     @discardableResult
     func writeNow(synchronously: Bool) -> String? {
         pendingWrite?.cancel()
+        pendingWrite = nil
+        pendingSelectionWrite?.cancel()
+        pendingSelectionWrite = nil
         let documents = orderedDocuments()
         var tabs: [SessionTab] = []
         var snapshotWrites: [(UUID, String?)] = []   // nil text = delete the snapshot
@@ -145,6 +166,10 @@ final class SessionManager {
                                  sidebarWidth: Double(workspace.sidebarWidth))
         let keep = Set(tabs.filter(\.hasSnapshot).map(\.id))
         let writes = snapshotWrites   // immutable copy for the background queue
+        stateWrites += 1
+        let structure = state.ignoringSelections
+        let backup = structure != lastBackedUp
+        lastBackedUp = structure
         let work: @Sendable () -> String? = { [store] in
             var failure: String?
             for (id, text) in writes {
@@ -154,7 +179,7 @@ final class SessionManager {
                     store.deleteSnapshot(for: id)
                 }
             }
-            do { try store.saveState(state) } catch { failure = failure ?? error.localizedDescription }
+            do { try store.saveState(state, backup: backup) } catch { failure = failure ?? error.localizedDescription }
             if failure == nil { store.pruneSnapshots(keeping: keep) }
             return failure
         }
@@ -170,14 +195,19 @@ final class SessionManager {
         return nil
     }
 
+    /// How many times the tab list was written (for tests).
+    private(set) var stateWrites = 0
+
     private func writeFinished(failure: String?) {
         guard let failure else {
             lastWriteFailed = false
             warnedAboutFailure = false
             return
         }
+        Log.session.error("Writing the session failed: \(failure, privacy: .public)")
         lastWriteFailed = true
         rewriteAllSnapshots = true
+        lastBackedUp = nil   // write the backup again too
         if !warnedAboutFailure {
             warnedAboutFailure = true
             onWriteFailure(failure)
@@ -195,8 +225,8 @@ final class SessionManager {
     static func showWriteFailure(_ message: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Nimopad can't keep your unsaved changes right now"
-        alert.informativeText = "Saving them for the next launch failed: \(message)\n\nNimopad keeps trying. Until it works, save your files yourself (⌘S); quitting will ask about unsaved changes."
+        alert.messageText = String(localized: "Nimopad can't keep your unsaved changes right now")
+        alert.informativeText = String(localized: "Saving them for the next launch failed: \(message)\n\nNimopad keeps trying. Until it works, save your files yourself (⌘S); quitting will ask about unsaved changes.")
         if let window = WorkspaceWindowController.shared.window, window.isVisible {
             alert.beginSheetModal(for: window)
         } else {
@@ -250,6 +280,7 @@ final class SessionManager {
             }
         }
         var restored: [UUID: TextDocument] = [:]
+        workspace.beginTabUpdates()   // one tab-bar update at the end, only the front tab shown
         for tab in state.tabs {
             if let document = await restore(tab) {
                 restored[tab.id] = document
@@ -268,8 +299,10 @@ final class SessionManager {
         if let id = state.selectedTabID, let document = restored[id] {
             workspace.activate(document)
         }
+        workspace.endTabUpdates()
         writeNow(synchronously: false)
         report.restoredCount = restored.count
+        Log.session.info("Restored \(restored.count) of \(state.tabs.count) tabs; unavailable \(report.unavailable.count); damaged list \(report.recoveredFromCorruption), from backup \(report.restoredFromBackup)")
         return report
     }
 
@@ -285,7 +318,7 @@ final class SessionManager {
         let alert = NSAlert()
         var lines: [String] = []
         if report.recoveredFromCorruption {
-            alert.messageText = "Nimopad's list of open tabs was damaged"
+            alert.messageText = String(localized: "Nimopad's list of open tabs was damaged")
             lines.append(report.restoredFromBackup
                 ? "Your tabs were brought back from a backup copy."
                 : "Tabs with unsaved text were recovered; other files may need to be opened again.")
@@ -298,8 +331,8 @@ final class SessionManager {
             let names = report.unavailable.prefix(8).map { "• " + ($0.filePath ?? $0.title) }
             lines.append(names.joined(separator: "\n") + (report.unavailable.count > 8 ? "\n…" : ""))
             lines.append("They may be on a drive that isn't connected. Their tabs come back when the files are available again.")
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Forget Them")
+            alert.addButton(withTitle: String(localized: "OK"))
+            alert.addButton(withTitle: String(localized: "Forget Them"))
         }
         alert.informativeText = lines.joined(separator: "\n\n")
         let handle: (NSApplication.ModalResponse) -> Void = { response in
@@ -422,7 +455,7 @@ final class NimoDocumentController: NSDocumentController {
         let handle: (NSApplication.ModalResponse) -> Void = { response in
             MainActor.assumeIsolated {
                 guard response == .OK else { return }
-                for url in panel.urls { WorkspaceWindowController.shared.open(url) }
+                WorkspaceWindowController.shared.open(panel.urls)
             }
         }
         if let window = WorkspaceWindowController.shared.window, window.isVisible {

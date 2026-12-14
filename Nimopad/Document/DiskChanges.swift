@@ -44,6 +44,7 @@ enum DiskChanges {
             }
         }
         if !missing.isEmpty { confirmMissing(missing) }
+        if !edited.isEmpty { Log.files.notice("\(edited.count) edited tab(s) changed on disk by another app") }
         guard !edited.isEmpty else { return }
         if let answer = answerForTests {
             resolve(edited, loadFromDisk: answer(edited))
@@ -85,8 +86,8 @@ enum DiskChanges {
         alert.informativeText = (documents.count > 1 ? names.prefix(8).joined(separator: ", ") + ".\n\n" : "")
             + "You have unsaved edits in Nimopad. Keep your edits (saving will replace the file on disk), "
             + "or load the file from disk (your edits are discarded)."
-        alert.addButton(withTitle: "Keep My Edits")
-        alert.addButton(withTitle: "Load from Disk")
+        alert.addButton(withTitle: String(localized: "Keep My Edits"))
+        alert.addButton(withTitle: String(localized: "Load from Disk"))
         isAsking = true
         let handle: (NSApplication.ModalResponse) -> Void = { response in
             isAsking = false

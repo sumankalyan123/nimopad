@@ -1,0 +1,50 @@
+# Runs every test on each pull request and on main: NimoCore (swift test), then the app
+# (xcodebuild test). A pull request with a failing test shows a red cross on GitHub.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      # Passed into the app under test: speed tests allow for a slower, shared machine.
+      TEST_RUNNER_NIMO_CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version && swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Core tests (NimoCore)
+        run: swift test --package-path Packages/NimoCore
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: App tests
+        run: |
+          set -o pipefail
+          xcodebuild test -project Nimopad.xcodeproj -scheme Nimopad \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            | tee "$RUNNER_TEMP/app-tests.log" | grep -E "error:|Test Suite '.*' (passed|failed)|Executed [0-9]+ tests" || true
+          grep -q "TEST SUCCEEDED" "$RUNNER_TEMP/app-tests.log"
+
+      - name: Keep the test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-tests-log
+          path: ${{ runner.temp }}/app-tests.log

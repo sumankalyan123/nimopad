@@ -119,7 +119,9 @@ public struct TextSearch: @unchecked Sendable {   // NSRegularExpression is immu
     /// The replacement for one match found by this search (for replacing inside an editor).
     public func replacement(for range: NSRange, in text: String, template: String) -> String {
         guard options.regex else { return template }
-        guard let result = expression.firstMatch(in: text, range: range), result.range == range else { return template }
+        // Transparent bounds: lookbehind and lookahead see the text around the match.
+        guard let result = expression.firstMatch(in: text, options: [.withTransparentBounds, .withoutAnchoringBounds], range: range),
+              result.range == range else { return template }
         return expression.replacementString(for: result, in: text, offset: 0, template: template)
     }
 

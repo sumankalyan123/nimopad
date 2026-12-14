@@ -256,7 +256,7 @@ final class TabBarView: NSView {
         addButton.bezelStyle = .accessoryBarAction
         addButton.target = nil
         addButton.action = #selector(NSDocumentController.newDocument(_:))
-        addButton.toolTip = "New Tab (⌘N)"
+        addButton.toolTip = String(localized: "New Tab (⌘N)")
         addButton.contentTintColor = .secondaryLabelColor
         addButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(addButton)
@@ -282,8 +282,9 @@ final class TabBarView: NSView {
             stack.trailingAnchor.constraint(equalTo: documentView.trailingAnchor),
         ])
         registerForDraggedTypes([TabItemView.dragType])
+        setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
-        setAccessibilityLabel("Tabs")
+        setAccessibilityLabel(String(localized: "Tabs"))
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
@@ -368,24 +369,44 @@ final class TabBarView: NSView {
                 added.append(view)
             }
         }
-        // Put arranged subviews in tab order (insert new ones, move moved ones).
-        for (index, view) in ordered.enumerated() {
-            if stack.arrangedSubviews.firstIndex(of: view) != index {
-                if view.superview === stack { stack.removeArrangedSubview(view) }
-                stack.insertArrangedSubview(view, at: min(index, stack.arrangedSubviews.count))
+        // Put arranged subviews in tab order (insert new ones, move moved ones). Usually
+        // nothing moved: check that in one pass first (300 tabs × a search each was slow).
+        if stack.arrangedSubviews != ordered {
+            for (index, view) in ordered.enumerated() {
+                let arranged = stack.arrangedSubviews
+                if index >= arranged.count || arranged[index] !== view {
+                    if view.superview === stack { stack.removeArrangedSubview(view) }
+                    stack.insertArrangedSubview(view, at: min(index, stack.arrangedSubviews.count))
+                }
             }
         }
         tabViews = ordered
         for (item, document) in zip(tabViews, tabs) {
             item.configure(document: document, isActive: document === active, isPreview: document === preview)
         }
-        if animate {
+        // Animate a tab or two coming in; hundreds at once (a restore) just appear.
+        if animate, !added.isEmpty, added.count <= 4 {
             for view in added { view.alphaValue = 0 }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.18
                 context.allowsImplicitAnimation = true
                 for view in added { view.animator().alphaValue = 1 }
                 stack.layoutSubtreeIfNeeded()
+            }
+        }
+        if let active, let view = tabViews.first(where: { $0.document === active }) {
+            DispatchQueue.main.async { view.scrollToVisible(view.bounds) }
+        }
+    }
+
+    /// Only the active tab changed (switching tabs): restyle the two tabs involved instead
+    /// of every tab.
+    func updateActive(_ active: TextDocument?, preview: TextDocument?) {
+        for view in tabViews {
+            guard let document = view.document else { continue }
+            let shouldBeActive = document === active
+            if view.isActiveTab != shouldBeActive || view.isPreviewTab != (document === preview) {
+                view.configure(document: document, isActive: shouldBeActive, isPreview: document === preview)
             }
         }
         if let active, let view = tabViews.first(where: { $0.document === active }) {
@@ -421,6 +442,8 @@ final class TabItemView: NSView, NSDraggingSource {
     private let closeButton = NSButton()
     private var isActive = false
     private var isPreview = false
+    var isActiveTab: Bool { isActive }
+    var isPreviewTab: Bool { isPreview }
     private var isHovered = false { didSet { updateCloseButton(); needsDisplay = true } }
     private var mouseDownPoint: NSPoint?
 
@@ -436,7 +459,7 @@ final class TabItemView: NSView, NSDraggingSource {
         closeButton.bezelStyle = .accessoryBarAction
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
-        closeButton.setAccessibilityLabel("Close tab")
+        closeButton.setAccessibilityLabel(String(localized: "Close tab"))
         let row = NSStackView(views: [fileIcon, titleField, pinIcon, closeButton])
         row.orientation = .horizontal
         row.spacing = 6
@@ -456,7 +479,27 @@ final class TabItemView: NSView, NSDraggingSource {
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
                                        owner: self, userInfo: nil))
+        // VoiceOver: each tab is a "radio button" in the tab group — press to switch to it,
+        // and a "Close Tab" action (VO-Command-Space) closes it.
+        setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let document else { return false }
+        bar?.workspace?.activate(document)
+        return true
+    }
+
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        guard document != nil else { return nil }
+        return [NSAccessibilityCustomAction(name: String(localized: "Close Tab")) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let document = self.document else { return false }
+                self.bar?.workspace?.close(document)
+                return true
+            }
+        }]
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
@@ -470,7 +513,8 @@ final class TabItemView: NSView, NSDraggingSource {
         titleField.font = isPreview ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         titleField.stringValue = title
         titleField.textColor = isActive ? .labelColor : .secondaryLabelColor
-        fileIcon.image = FileIcon.image(for: document.fileURL ?? URL(fileURLWithPath: "/\(title).\(document.language.extensions.sorted().first ?? "txt")"), size: 11)
+        let icon = FileIcon.image(for: document.fileURL ?? URL(fileURLWithPath: "/\(title).\(document.language.extensions.sorted().first ?? "txt")"), size: 11)
+        if fileIcon.image !== icon { fileIcon.image = icon }   // (setting an image is slow)
         fileIcon.alphaValue = isActive ? 1 : 0.75
         pinIcon.isHidden = !document.isPinned
         toolTip = document.fileURL?.path ?? title
@@ -480,6 +524,11 @@ final class TabItemView: NSView, NSDraggingSource {
         needsDisplay = true
     }
 
+    private static let unsavedImage = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Unsaved")?
+        .withSymbolConfiguration(.init(pointSize: 7, weight: .regular))
+    private static let closeImage = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")?
+        .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+
     var title: String { titleField.stringValue }
     var showsPin: Bool { !pinIcon.isHidden }
     var isItalic: Bool { titleField.font?.fontDescriptor.symbolicTraits.contains(.italic) ?? false }
@@ -487,13 +536,8 @@ final class TabItemView: NSView, NSDraggingSource {
     private func updateCloseButton() {
         guard let document else { return }
         let edited = document.isDocumentEdited
-        if edited && !isHovered {
-            closeButton.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Unsaved")
-            closeButton.symbolConfiguration = .init(pointSize: 7, weight: .regular)
-        } else {
-            closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")
-            closeButton.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
-        }
+        let image = edited && !isHovered ? Self.unsavedImage : Self.closeImage
+        if closeButton.image !== image { closeButton.image = image }
         closeButton.contentTintColor = .secondaryLabelColor
         closeButton.isHidden = document.isPinned && !edited || (!edited && !isHovered && !isActive)
     }

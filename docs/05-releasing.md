@@ -19,6 +19,8 @@ update window, in **Help ▸ What's New in Nimopad**, and once after someone upd
 1. Raise `MARKETING_VERSION` in `project.yml`, and write the `CHANGELOG.md` section.
 2. Commit and merge to `main`.
 3. Build: `tools/release.sh`
+   - first runs every test (NimoCore, then the app) and stops if any fails. Setting
+     `NIMO_SKIP_TESTS=1` skips them, for trying the script only; never publish such a build.
    - builds one app for Apple silicon **and** Intel, checks it starts, makes
      `dist/<version>/Nimopad-<version>.dmg`, signs it for updates, and adds it to
      `website/appcast.xml` (the update feed) and `website/index.html` (the download page).
@@ -31,6 +33,27 @@ update window, in **Help ▸ What's New in Nimopad**, and once after someone upd
      **https://sumankalyan123.github.io/nimopad/**
 7. Within a day, people with automatic checks on get the update; anyone can use
    **Help ▸ Check for Updates…** right away.
+
+## Checks on every pull request
+
+GitHub runs `.github/workflows/tests.yml` on each pull request and on `main`: the NimoCore
+tests, then the app tests, on a GitHub Mac. A red cross on the pull request means a test
+failed; the log is attached to the run. Speed tests allow four times as long there
+(`TEST_RUNNER_NIMO_CI`), because the machines are shared.
+
+## Interface text and translation
+
+Text people see goes through `String(localized:)` (SwiftUI text is translatable already)
+and is collected in `Nimopad/Resources/Localizable.xcstrings`. Xcode updates that catalog
+whenever you build in Xcode. After a command-line build, `tools/update-string-catalog.py
+<DerivedData folder>` does the same. To add a language: open the catalog in Xcode, click
+**+**, pick the language and fill in the translations.
+
+## Dependencies
+
+Sparkle is pinned to one exact version in `project.yml` (`exactVersion`). To move to a newer
+one: read its release notes, change the version, run the tests, and try an update end to end
+(`NIMO_TEST_BUILD=1 tools/release.sh`).
 
 ## How people get updates
 

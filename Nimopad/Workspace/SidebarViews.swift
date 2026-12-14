@@ -120,7 +120,7 @@ final class SidebarTopBar: NSView {
 
 /// The bar along the bottom (level with the status bar): Open Folder….
 final class SidebarBottomBar: NSView {
-    let openFolderButton = SidebarButton(symbol: "plus", title: "Open Folder…", help: "Show a folder's files in the sidebar (⇧⌘O)")
+    let openFolderButton = SidebarButton(symbol: "plus", title: String(localized: "Open Folder…"), help: String(localized: "Show a folder's files in the sidebar (⇧⌘O)"))
 
     init() {
         super.init(frame: .zero)
@@ -149,7 +149,7 @@ final class SidebarFilterBox: NSView {
     let field = SidebarFilterField()
     private let icon = NSImageView()
     private let hint = NSTextField(labelWithString: "⌥⌘O")
-    let clearButton = SidebarButton(symbol: "xmark.circle.fill", pointSize: 11, help: "Clear the filter")
+    let clearButton = SidebarButton(symbol: "xmark.circle.fill", pointSize: 11, help: String(localized: "Clear the filter"))
     private var isFocused = false
 
     init() {
@@ -162,7 +162,7 @@ final class SidebarFilterBox: NSView {
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.cell?.wraps = false
-        field.setAccessibilityLabel("Filter files")
+        field.setAccessibilityLabel(String(localized: "Filter files"))
         field.onFocusChange = { [weak self] focused in
             self?.isFocused = focused
             self?.refresh()
@@ -170,7 +170,7 @@ final class SidebarFilterBox: NSView {
         icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
         hint.font = .systemFont(ofSize: 11)
-        hint.toolTip = "Filter Files (⌥⌘O)"
+        hint.toolTip = String(localized: "Filter Files (⌥⌘O)")
         clearButton.hoverFill = false
         for view in [icon, field, hint, clearButton] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -466,13 +466,23 @@ final class SidebarCell: NSTableCellView, NSTextFieldDelegate {
     enum Emphasis { case normal, preview, current, quiet }
 
     private let slot = NSImageView()
-    private let closeButton = SidebarButton(symbol: "xmark", pointSize: 8.5, help: "Close Tab")
+    private let closeButton = SidebarButton(symbol: "xmark", pointSize: 8.5, help: String(localized: "Close Tab"))
     private let icon = NSImageView()
     private let title = NSTextField(labelWithString: "")
     private var leading: Leading = .none
     /// Open-tab rows: the × shown on hover (pinned tabs have none).
     var onClose: (() -> Void)? { didSet { updateSlot() } }
     var isHovered = false { didSet { if oldValue != isHovered { updateSlot() } } }
+
+    static let reuseIdentifier = NSUserInterfaceItemIdentifier("SidebarCell")
+
+    /// Rows are reused as the list scrolls or reloads: start clean.
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        onClose = nil
+        isHovered = false
+        toolTip = nil
+    }
 
     // Rename
     private var isRenaming = false
@@ -756,7 +766,7 @@ final class SidebarCountBadge: NSView {
 /// A quiet message row ("No folder open" with a button, "No files match").
 final class SidebarMessageCell: NSTableCellView {
     private let message = NSTextField(wrappingLabelWithString: "")
-    private let button = SidebarButton(symbol: "folder.badge.plus", title: "Open Folder…", help: "Show a folder's files in the sidebar (⇧⌘O)")
+    private let button = SidebarButton(symbol: "folder.badge.plus", title: String(localized: "Open Folder…"), help: String(localized: "Show a folder's files in the sidebar (⇧⌘O)"))
 
     init(text: String, detail: String?, showsButton: Bool, onButton: (() -> Void)?) {
         super.init(frame: .zero)

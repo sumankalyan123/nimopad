@@ -64,6 +64,14 @@ final class Updates: NSObject, SPUUpdaterDelegate {
     nonisolated func feedURLString(for updater: SPUUpdater) -> String? {
         AppInfo.allowsTestOptions ? UserDefaults.standard.string(forKey: "NimoUpdateFeed") : nil
     }
+
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        Log.updates.info("Update available: \(item.displayVersionString, privacy: .public)")
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        Log.updates.error("Update check stopped: \(error.localizedDescription, privacy: .public)")
+    }
 }
 
 extension Updates: NSMenuItemValidation {

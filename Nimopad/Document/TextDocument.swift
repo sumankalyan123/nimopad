@@ -136,6 +136,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     /// "name (deleted)", so nothing is lost and Save asks where to put it.
     func markDeletedOnDisk() {
         guard let name = fileURL?.lastPathComponent else { return }
+        Log.files.notice("Deleted by another app: \(name, privacy: .private)")
         securityScopedURL?.stopAccessingSecurityScopedResource()
         securityScopedURL = nil
         fileURL = nil
@@ -218,7 +219,11 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         let textLength = textStorage.length
         let start = min(max(0, location), textLength)
         textView.setSelectedRange(NSRange(location: start, length: min(max(0, length), textLength - start)))
-        textView.scrollRangeToVisible(textView.selectedRange())
+        if textView.window != nil {
+            textView.scrollRangeToVisible(textView.selectedRange())
+        } else {
+            editor?.pendingScrollToSelection = true   // when the tab is first shown
+        }
     }
 
     /// Sandbox access to the file, opened when the tab came back from the last session
@@ -247,6 +252,21 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     /// Save panels and alerts attach to the workspace window.
     override var windowForSheet: NSWindow? { WorkspaceWindowController.shared.window }
 
+    /// The file's path with links resolved, to find its tab quickly (cached per file URL:
+    /// resolving links asks the file system).
+    var pathKey: String? {
+        guard let url = fileURL else { return nil }
+        if let cache = pathKeyCache, cache.url == url { return cache.key }
+        let key = Self.pathKey(for: url)
+        pathKeyCache = (url, key)
+        return key
+    }
+    private var pathKeyCache: (url: URL, key: String)?
+
+    nonisolated static func pathKey(for url: URL) -> String {
+        url.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
     override var fileURL: URL? {
         didSet {
             guard oldValue != fileURL else { return }
@@ -271,8 +291,8 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                        completionHandler: @escaping (Error?) -> Void) {
         if isLargeFile {
-            completionHandler(Self.error("“\(displayName ?? "This file")” is open read-only in large-file mode.",
-                                         "Click “Open as Text” to load the whole file if you need to edit it."))
+            completionHandler(Self.error(String(localized: "“\(displayName ?? "This file")” is open read-only in large-file mode."),
+                                         String(localized: "Click “Open as Text” to load the whole file if you need to edit it.")))
             return
         }
         super.save(to: url, ofType: typeName, for: saveOperation) { error in
@@ -322,6 +342,9 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         }
         let useLargeMode = !asked && (size >= threshold || longestLine >= Self.longLineLimit)
         MainActor.assumeIsolated { openedForLongLine = useLargeMode && size < threshold ? longestLine : nil }
+        if useLargeMode {
+            Log.largeFiles.info("Large-file mode: \(size) bytes, longest line \(longestLine), threshold \(threshold)")
+        }
         guard useLargeMode else {
             try super.read(from: url, ofType: typeName)
             MainActor.assumeIsolated { largeFile = nil }
@@ -332,10 +355,10 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
             do {
                 file = try LargeTextFile(url: url)
             } catch LargeFileError.binary {
-                throw Self.error("“\(url.lastPathComponent)” looks like a binary file.", "Nimopad opens text files only.")
+                throw Self.error(String(localized: "“\(url.lastPathComponent)” looks like a binary file."), String(localized: "Nimopad opens text files only."))
             } catch LargeFileError.unsupportedEncoding(let encoding) {
-                throw Self.error("“\(url.lastPathComponent)” is too large to open in \(encoding.label).",
-                                 "Large-file mode reads UTF-8 and other single-byte encodings.")
+                throw Self.error(String(localized: "“\(url.lastPathComponent)” is too large to open in \(encoding.label)."),
+                                 String(localized: "Large-file mode reads UTF-8 and other single-byte encodings."))
             }
             largeFile = file
             encoding = file.encoding
@@ -362,11 +385,11 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
             do {
                 decoded = try TextCodec.decode(data)
             } catch TextCodecError.binaryData {
-                throw Self.error("“\(fileURL?.lastPathComponent ?? "This file")” looks like a binary file.",
-                                 "Nimopad opens text files only.")
+                throw Self.error(String(localized: "“\(fileURL?.lastPathComponent ?? "This file")” looks like a binary file."),
+                                 String(localized: "Nimopad opens text files only."))
             } catch TextCodecError.undecodable(let encoding) {
-                throw Self.error("“\(fileURL?.lastPathComponent ?? "This file")” can't be read as \(encoding.label).",
-                                 "The file may be damaged, or its start marks it as \(encoding.label) by mistake.")
+                throw Self.error(String(localized: "“\(fileURL?.lastPathComponent ?? "This file")” can't be read as \(encoding.label)."),
+                                 String(localized: "The file may be damaged, or its start marks it as \(encoding.label) by mistake."))
             }
             apply(decoded)
         }
@@ -379,8 +402,8 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         do {
             apply(try TextCodec.decode(data, as: newEncoding))
         } catch {
-            throw Self.error("“\(url.lastPathComponent)” can't be read as \(newEncoding.label).",
-                             "Try a different encoding.")
+            throw Self.error(String(localized: "“\(url.lastPathComponent)” can't be read as \(newEncoding.label)."),
+                             String(localized: "Try a different encoding."))
         }
         undoManager?.removeAllActions()
         updateChangeCount(.changeCleared)
@@ -432,8 +455,8 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         try MainActor.assumeIsolated {
             if hadInvalidBytes {
                 throw Self.error(
-                    "“\(displayName ?? "This file")” contains bytes that aren't valid \(encoding.label).",
-                    "To protect the original file, Nimopad won't overwrite it. Choose Format ▸ Reopen with Encoding to pick the right encoding, or Format ▸ Convert to Encoding ▸ UTF-8 to keep the text as shown.")
+                    String(localized: "“\(displayName ?? "This file")” contains bytes that aren't valid \(encoding.label)."),
+                    String(localized: "To protect the original file, Nimopad won't overwrite it. Choose Format ▸ Reopen with Encoding to pick the right encoding, or Format ▸ Convert to Encoding ▸ UTF-8 to keep the text as shown."))
             }
             do {
                 // Pasted text, text tools and replacements can bring other line breaks in:
@@ -441,8 +464,8 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
                 let text = keepsMixedLineEndings ? textStorage.string : lineEnding.normalize(textStorage.string)
                 return try TextCodec.encode(text, as: encoding, includeBOM: hasBOM)
             } catch {
-                throw Self.error("Some characters can't be saved as \(encoding.label).",
-                                 "Choose Format ▸ Convert to Encoding ▸ UTF-8, then save again.")
+                throw Self.error(String(localized: "Some characters can't be saved as \(encoding.label)."),
+                                 String(localized: "Choose Format ▸ Convert to Encoding ▸ UTF-8, then save again."))
             }
         }
     }

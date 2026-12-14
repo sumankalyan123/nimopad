@@ -12,6 +12,8 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
     let infoLabel = NSTextField(labelWithString: "")
     let findStatus = NSTextField(labelWithString: "")
     private let scroller = NSScroller()
+    /// Sideways, for lines wider than the window (the trackpad works too).
+    let horizontalScroller = NSScroller(frame: NSRect(x: 0, y: 0, width: 200, height: 15))
     private let caseButton = NSButton()
     private var indexTask: Task<Void, Never>?
     private var findTask: Task<Void, Never>?
@@ -52,34 +54,34 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         infoLabel.lineBreakMode = .byTruncatingTail
         infoLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        findField.placeholderString = "Find in this file"
+        findField.placeholderString = String(localized: "Find in this file")
         findField.font = .systemFont(ofSize: 12)
         findField.sendsWholeSearchString = true
         findField.delegate = self
         findField.target = self
         findField.action = #selector(findNext(_:))
-        findField.setAccessibilityLabel("Find in large file")
+        findField.setAccessibilityLabel(String(localized: "Find in large file"))
         caseButton.image = NSImage(systemSymbolName: "textformat", accessibilityDescription: "Match Case")
         caseButton.setButtonType(.pushOnPushOff)
         caseButton.bezelStyle = .accessoryBarAction
-        caseButton.toolTip = "Match Case"
+        caseButton.toolTip = String(localized: "Match Case")
         let previous = NSButton(image: NSImage(systemSymbolName: "chevron.up", accessibilityDescription: "Previous")!,
                                 target: self, action: #selector(findPrevious(_:)))
         let next = NSButton(image: NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Next")!,
                             target: self, action: #selector(findNext(_:)))
         for button in [previous, next] { button.bezelStyle = .accessoryBarAction; button.isBordered = true }
-        previous.toolTip = "Previous (⇧⌘G)"
-        next.toolTip = "Next (⌘G)"
+        previous.toolTip = String(localized: "Previous (⇧⌘G)")
+        next.toolTip = String(localized: "Next (⌘G)")
         findStatus.font = .systemFont(ofSize: 11)
         findStatus.textColor = .secondaryLabelColor
 
         var bannerViews: [NSView] = [icon, infoLabel]
         if file.byteCount <= Self.openAsTextLimit {
-            let openButton = NSButton(title: "Open as Text", target: self, action: #selector(openAsText(_:)))
+            let openButton = NSButton(title: String(localized: "Open as Text"), target: self, action: #selector(openAsText(_:)))
             openButton.bezelStyle = .accessoryBarAction
             openButton.isBordered = true
             openButton.font = .systemFont(ofSize: 11)
-            openButton.toolTip = "Load the whole file into the normal editor so you can edit it (uses more memory)"
+            openButton.toolTip = String(localized: "Load the whole file into the normal editor so you can edit it (uses more memory)")
             bannerViews.append(openButton)
         }
         let left = NSStackView(views: bannerViews)
@@ -99,10 +101,20 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         scroller.target = self
         scroller.action = #selector(scrollerMoved(_:))
         scroller.isEnabled = true
+        scroller.setAccessibilityLabel(String(localized: "Scroll through the file"))
 
         addSubview(banner)
         addSubview(textView)
         addSubview(scroller)
+        horizontalScroller.translatesAutoresizingMaskIntoConstraints = false
+        horizontalScroller.scrollerStyle = .overlay
+        horizontalScroller.target = self
+        horizontalScroller.action = #selector(horizontalScrollerMoved(_:))
+        horizontalScroller.isEnabled = true
+        horizontalScroller.isHidden = true
+        horizontalScroller.setAccessibilityLabel(String(localized: "Scroll sideways"))
+        addSubview(horizontalScroller)
+        textView.onHorizontalChange = { [weak self] in self?.updateHorizontalScroller() }
         NSLayoutConstraint.activate([
             banner.topAnchor.constraint(equalTo: topAnchor),
             banner.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -122,9 +134,14 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
             scroller.bottomAnchor.constraint(equalTo: textView.bottomAnchor),
             scroller.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroller.widthAnchor.constraint(equalToConstant: NSScroller.scrollerWidth(for: .regular, scrollerStyle: .overlay)),
+            horizontalScroller.leadingAnchor.constraint(equalTo: textView.leadingAnchor),
+            horizontalScroller.trailingAnchor.constraint(equalTo: scroller.leadingAnchor),
+            horizontalScroller.bottomAnchor.constraint(equalTo: textView.bottomAnchor),
+            horizontalScroller.heightAnchor.constraint(equalToConstant: NSScroller.scrollerWidth(for: .regular, scrollerStyle: .overlay)),
         ])
+        setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Large file viewer")
+        setAccessibilityLabel(String(localized: "Large file viewer"))
         updateInfo()
     }
 
@@ -176,16 +193,16 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         let size = ByteCountFormatter.string(fromByteCount: Int64(file.byteCount), countStyle: .file)
         let lines = file.lineCount.formatted()
         if let longLine {
-            infoLabel.stringValue = "Read-only · one line is \(longLine.formatted()) characters long"
-            infoLabel.toolTip = "Opened in the fast viewer: the editor takes seconds to lay out a line this long. Lines are shown up to 4,000 characters; Find searches all of it. Open as Text to edit (slow)."
+            infoLabel.stringValue = String(localized: "Read-only · one line is \(longLine.formatted()) characters long")
+            infoLabel.toolTip = String(localized: "Opened in the fast viewer: the editor takes seconds to lay out a line this long. Lines are shown up to 4,000 characters; Find searches all of it. Open as Text to edit (slow).")
             return
         }
         if file.isIndexed {
-            infoLabel.stringValue = "Large file, read-only · \(size) · \(lines) lines"
+            infoLabel.stringValue = String(localized: "Large file, read-only · \(size) · \(lines) lines")
         } else {
-            infoLabel.stringValue = "Large file, read-only · \(size) · counting lines \(Int(file.indexProgress * 100))%"
+            infoLabel.stringValue = String(localized: "Large file, read-only · \(size) · counting lines \(Int(file.indexProgress * 100))%")
         }
-        infoLabel.toolTip = "Opened in large-file mode for speed: lines load as you scroll. \(file.encoding.label)."
+        infoLabel.toolTip = String(localized: "Opened in large-file mode for speed: lines load as you scroll. \(file.encoding.label). Lines longer than 4,000 characters are shown cut short (…); Find and Copy use the whole line.")
     }
 
     // MARK: Scrolling
@@ -197,6 +214,23 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         let maxTop = textView.maxTopLine
         scroller.doubleValue = maxTop > 0 ? min(1, Double(textView.topLine) / Double(maxTop)) : 0
         scroller.isHidden = total <= rows
+    }
+
+    private func updateHorizontalScroller() {
+        let overflow = textView.contentWidth - textView.textAreaWidth
+        horizontalScroller.isHidden = overflow <= 1
+        guard overflow > 1 else { return }
+        horizontalScroller.knobProportion = max(0.05, textView.textAreaWidth / textView.contentWidth)
+        horizontalScroller.doubleValue = min(1, textView.horizontalOffset / overflow)
+    }
+
+    @objc private func horizontalScrollerMoved(_ sender: NSScroller) {
+        let overflow = max(0, textView.contentWidth - textView.textAreaWidth)
+        switch sender.hitPart {
+        case .decrementPage: textView.horizontalOffset -= textView.textAreaWidth * 0.8
+        case .incrementPage: textView.horizontalOffset += textView.textAreaWidth * 0.8
+        default: textView.horizontalOffset = sender.doubleValue * overflow
+        }
     }
 
     @objc private func scrollerMoved(_ sender: NSScroller) {
@@ -245,14 +279,14 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
             start = file.byteRange(ofLine: textView.selection?.lowerBound ?? textView.topLine)?.lowerBound ?? 0
         }
         let from = min(start, file.byteCount)
-        findStatus.stringValue = "Searching…"
+        findStatus.stringValue = String(localized: "Searching…")
         findTask = Task { [weak self] in
             let hit = await Task.detached(priority: .userInitiated) {
                 file.find(query, from: from, forward: forward, caseSensitive: caseSensitive, isCancelled: { Task.isCancelled })
             }.value
             guard let self, !Task.isCancelled else { return }
             if let hit {
-                self.findStatus.stringValue = "Line \((hit.line + 1).formatted())"
+                self.findStatus.stringValue = String(localized: "Line \((hit.line + 1).formatted())")
                 self.textView.selection = nil
                 self.textView.highlight = (hit, file.characterRange(of: hit))
                 if hit.line < self.textView.topLine || hit.line >= self.textView.topLine + self.textView.visibleRows - 1 {
@@ -262,7 +296,7 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
                 self.textView.needsDisplay = true
                 self.onChange?()
             } else {
-                self.findStatus.stringValue = "Not found"
+                self.findStatus.stringValue = String(localized: "Not found")
                 NSSound.beep()
             }
             completion?(hit)
@@ -301,6 +335,20 @@ final class LargeFileTextView: NSView {
     private(set) var topLine = 0
     private var xOffset: CGFloat = 0
     private var scrollRemainder: CGFloat = 0
+    /// Width of the widest line drawn so far (for the horizontal scroller).
+    private(set) var contentWidth: CGFloat = 0
+    var onHorizontalChange: (() -> Void)?
+    var textAreaWidth: CGFloat { max(1, bounds.width - gutterWidth - 10) }
+
+    /// How far the text is scrolled sideways (kept within the widest line).
+    var horizontalOffset: CGFloat {
+        get { xOffset }
+        set {
+            xOffset = min(max(0, newValue), max(0, contentWidth - textAreaWidth + 20))
+            needsDisplay = true
+            onHorizontalChange?()
+        }
+    }
     /// Selected lines (0-based).
     var selection: ClosedRange<Int>? { didSet { needsDisplay = true } }
     /// The current Find match.
@@ -333,8 +381,17 @@ final class LargeFileTextView: NSView {
         super.init(frame: .zero)
         clipsToBounds = true
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: EditorSettings.didChange, object: nil)
+        setAccessibilityElement(true)
         setAccessibilityRole(.textArea)
-        setAccessibilityLabel("Large file contents")
+        setAccessibilityLabel(String(localized: "Large file contents"))
+    }
+
+    /// VoiceOver reads the lines on screen (the file is read-only, and far too big to hand
+    /// over whole).
+    override func accessibilityValue() -> Any? {
+        let last = min(topLine + visibleRows, file.lineCount)
+        guard topLine < last else { return "" }
+        return (topLine..<last).map { file.line($0, maxLength: 1_000) }.joined(separator: "\n")
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
@@ -367,7 +424,10 @@ final class LargeFileTextView: NSView {
         let advance = font.maximumAdvancement.width * 0.6
         let x = CGFloat(range.location) * advance
         let width = bounds.width - gutterWidth - 30
-        if x < xOffset || x > xOffset + width { xOffset = max(0, x - width / 3) }
+        if x < xOffset || x > xOffset + width {
+            contentWidth = max(contentWidth, x + width)
+            horizontalOffset = x - width / 3
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -415,13 +475,20 @@ final class LargeFileTextView: NSView {
                     attributed.addAttribute(.backgroundColor, value: theme.accent.withAlphaComponent(theme.isDark ? 0.45 : 0.3), range: shifted)
                 }
             }
+            let width = attributed.size().width + 20
+            if width > widestDrawn { widestDrawn = width }
             NSGraphicsContext.current?.cgContext.saveGState()
             NSRect(x: gutter, y: y, width: bounds.width - gutter, height: height).clip()
             attributed.draw(at: NSPoint(x: gutter + 10 - xOffset, y: y + baselineOffset - 1))
             NSGraphicsContext.current?.cgContext.restoreGState()
         }
         NSGraphicsContext.restoreGraphicsState()
+        if widestDrawn > contentWidth {
+            contentWidth = widestDrawn
+            DispatchQueue.main.async { [weak self] in self?.onHorizontalChange?() }
+        }
     }
+    private var widestDrawn: CGFloat = 0
 
     // MARK: Input
 
@@ -434,10 +501,7 @@ final class LargeFileTextView: NSView {
             scroll(toLine: topLine + lines)
         }
         let dx = event.scrollingDeltaX * (event.hasPreciseScrollingDeltas ? 1 : lineHeight)
-        if dx != 0 {
-            xOffset = max(0, xOffset - dx)
-            needsDisplay = true
-        }
+        if dx != 0 { horizontalOffset = xOffset - dx }
     }
 
     private func line(at point: NSPoint) -> Int {

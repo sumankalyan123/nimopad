@@ -9,6 +9,19 @@ final class EditorTextView: NSTextView {
     var lineEnding: () -> LineEnding = { .lf }
     /// The file came with mixed line endings and keeps them (no conversion on paste or save).
     var keepsMixedLineEndings: () -> Bool = { false }
+    /// Find menu commands go to the editor's own find bar.
+    var onFindAction: ((NSTextFinder.Action) -> Void)?
+
+    override func performTextFinderAction(_ sender: Any?) {
+        guard let onFindAction else { super.performTextFinderAction(sender); return }
+        let tag = (sender as? NSMenuItem)?.tag ?? (sender as? NSControl)?.tag ?? NSTextFinder.Action.showFindInterface.rawValue
+        onFindAction(NSTextFinder.Action(rawValue: tag) ?? .showFindInterface)
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(performTextFinderAction(_:)), onFindAction != nil { return true }
+        return super.validateUserInterfaceItem(item)
+    }
     /// More cursors than this (Select All Occurrences) would make every keystroke crawl.
     static let maxCursors = 10_000
     var indentation: () -> Indentation = { Indentation(usesTabs: false, width: 4) }

@@ -23,15 +23,22 @@ enum FileIcon {
         let (style, color) = style(for: url, isDirectory: isDirectory)
         switch style {
         case .symbol(let name):
+            // Cached: making a symbol image is slow, and the tab bar and sidebar ask for
+            // the same few hundreds of times when many tabs are open.
+            let key = "\(name)|\(color.description)|\(size)"
+            if let cached = symbolCache[key] { return cached }
             let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
                 .applying(.init(paletteColors: [color]))
-            return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+            let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+            symbolCache[key] = image
+            return image
         case .badge(let text):
             return badge(text, color: color, size: size)
         }
     }
 
     private static var badgeCache: [String: NSImage] = [:]
+    private static var symbolCache: [String: NSImage] = [:]
 
     /// A rounded tile with one to three letters, drawn for both light and dark.
     static func badge(_ text: String, color: NSColor, size: CGFloat) -> NSImage {

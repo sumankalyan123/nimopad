@@ -12,6 +12,24 @@ struct SessionStoreTests {
         store = SessionStore(directory: folder)
     }
 
+    @Test("Cursor-only saves leave the backup copy alone; anything else updates it")
+    func backupOnlyWhenTheListChanges() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let backup = folder.appendingPathComponent("session.backup.json")
+        var tab = SessionTab(title: "notes.txt", hasSnapshot: false, selectionLocation: 3)
+        try store.saveState(SessionState(tabs: [tab]))
+        let first = try Data(contentsOf: backup)
+        tab.selectionLocation = 9
+        let moved = SessionState(tabs: [tab])
+        #expect(moved.ignoringSelections == SessionState(tabs: [SessionTab(id: tab.id, title: "notes.txt", hasSnapshot: false)]).ignoringSelections)
+        try store.saveState(moved, backup: false)
+        #expect(try Data(contentsOf: backup) == first, "the backup isn't rewritten for a cursor move")
+        #expect(store.loadState().state.tabs.first?.selectionLocation == 9, "session.json is")
+        tab.hasSnapshot = true
+        try store.saveState(SessionState(tabs: [tab]))
+        #expect(try Data(contentsOf: backup) != first)
+    }
+
     // T-S01: tabs, order, text and cursor come back.
     @Test("Saves and restores 20 tabs with text and cursor")
     func roundTrip() throws {

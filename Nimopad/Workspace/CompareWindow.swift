@@ -43,7 +43,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: true)
-        window.title = "Compare"
+        window.title = String(localized: "Compare")
         window.minSize = NSSize(width: 640, height: 320)
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("NimopadCompare")
@@ -55,6 +55,17 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     required init?(coder: NSCoder) { fatalError("Not used") }
 
+    /// Line breaks of any kind: LF, CRLF (counted once) and CR alone (classic Mac files
+    /// have no LF at all, and would otherwise skip the size limits).
+    static func lineBreaks(in text: String) -> Int {
+        var count = 0, previous: UInt16 = 0
+        for unit in text.utf16 {
+            if unit == 13 || (unit == 10 && previous != 13) { count += 1 }
+            previous = unit
+        }
+        return count
+    }
+
     // MARK: Building
 
     private func build() {
@@ -64,20 +75,20 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
             popUp.action = #selector(sourceChosen(_:))
             popUp.font = .systemFont(ofSize: 12)
         }
-        leftPopUp.setAccessibilityLabel("Left side")
-        rightPopUp.setAccessibilityLabel("Right side")
+        leftPopUp.setAccessibilityLabel(String(localized: "Left side"))
+        rightPopUp.setAccessibilityLabel(String(localized: "Right side"))
         let swap = NSButton(image: NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: "Swap sides")!,
                             target: self, action: #selector(swapSides(_:)))
         swap.bezelStyle = .accessoryBarAction
-        swap.toolTip = "Swap sides"
+        swap.toolTip = String(localized: "Swap sides")
         previousButton.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: "Previous change")
         previousButton.target = self
         previousButton.action = #selector(previousChange(_:))
-        previousButton.toolTip = "Previous change (⌥↑)"
+        previousButton.toolTip = String(localized: "Previous change (⌥↑)")
         nextButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Next change")
         nextButton.target = self
         nextButton.action = #selector(nextChange(_:))
-        nextButton.toolTip = "Next change (⌥↓)"
+        nextButton.toolTip = String(localized: "Next change (⌥↓)")
         for button in [previousButton, nextButton] { button.bezelStyle = .accessoryBarAction; button.isBordered = true }
         previousButton.keyEquivalent = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
         previousButton.keyEquivalentModifierMask = [.option]
@@ -89,7 +100,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         let refreshButton = NSButton(image: NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Compare again")!,
                                      target: self, action: #selector(refresh(_:)))
         refreshButton.bezelStyle = .accessoryBarAction
-        refreshButton.toolTip = "Compare again"
+        refreshButton.toolTip = String(localized: "Compare again")
         summaryLabel.font = .systemFont(ofSize: 12)
         summaryLabel.textColor = .secondaryLabelColor
         summaryLabel.lineBreakMode = .byTruncatingTail
@@ -128,7 +139,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         tableView.delegate = self
         tableView.target = self
         tableView.doubleAction = #selector(rowDoubleClicked(_:))
-        tableView.setAccessibilityLabel("Differences")
+        tableView.setAccessibilityLabel(String(localized: "Differences"))
         let scroll = NSScrollView()
         scroll.documentView = tableView
         scroll.hasVerticalScroller = true
@@ -204,13 +215,30 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
             guard let document = document(id), !document.isLargeFile else { return nil }
             return document.textStorage.string
         case .file(let url):
-            return FileSearcher.read(url)
+            return readFile(url)
         case .clipboard:
             return NSPasteboard.general.string(forType: .string) ?? ""
         case .savedVersion(let id):
             guard let url = document(id)?.fileURL else { return nil }
-            return FileSearcher.read(url)
+            return readFile(url)
         }
+    }
+
+    /// Files on disk are read again only when their date or size changed: coming back to
+    /// the Compare window then costs a quick look at the file, not reading (up to 32 MB) again.
+    private var fileCache: [URL: (date: Date?, size: Int, text: String?)] = [:]
+    private(set) var fileReads = 0
+
+    private func readFile(_ url: URL) -> String? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let date = attributes?[.modificationDate] as? Date
+        let size = (attributes?[.size] as? NSNumber)?.intValue ?? -1
+        if let cached = fileCache[url], cached.date == date, cached.size == size { return cached.text }
+        fileReads += 1
+        let text = FileSearcher.read(url)
+        fileCache[url] = (date, size, text)
+        if fileCache.count > 8 { fileCache.removeAll() }   // only the files being compared matter
+        return text
     }
 
     private func reloadPopUps() {
@@ -303,16 +331,16 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     private func runDiff() {
         guard let left, let right else { return }
-        window?.title = "Compare — \(title(of: left)) ↔ \(title(of: right))"
+        window?.title = String(localized: "Compare — \(title(of: left)) ↔ \(title(of: right))")
         guard let a = text(of: left), let b = text(of: right) else {
             comparedFingerprint = nil
-            show(DiffResult.empty, message: "One side can't be read (closed tab, binary or very large file).")
+            show(DiffResult.empty, message: String(localized: "One side can't be read (closed tab, binary or very large file)."))
             return
         }
-        let lineCount = a.utf16.lazy.filter { $0 == 10 }.count + b.utf16.lazy.filter { $0 == 10 }.count
+        let lineCount = Self.lineBreaks(in: a) + Self.lineBreaks(in: b)
         if lineCount > Self.maxLines {
             comparedFingerprint = nil
-            show(DiffResult.empty, message: "These texts are too long to compare here (over \(Self.maxLines.formatted()) lines together).")
+            show(DiffResult.empty, message: String(localized: "These texts are too long to compare here (over \(Self.maxLines.formatted()) lines together)."))
             return
         }
         let options = LineDiff.Options(ignoreWhitespace: ignoreWhitespaceButton.state == .on)
@@ -334,7 +362,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
             return
         }
         // Don't leave the previous comparison on screen while this one runs.
-        show(DiffResult.empty, message: "Comparing \(lineCount.formatted()) lines…")
+        show(DiffResult.empty, message: String(localized: "Comparing \(lineCount.formatted()) lines…"))
         comparingFingerprint = fingerprint
         // Detached so it runs off the main thread; cancelling this task stops the diff itself.
         comparison = Task.detached(priority: .userInitiated) { [weak self] in
@@ -470,7 +498,16 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         let theme = Theme.current(for: tableView.effectiveAppearance)
         let isLeft = id.hasPrefix("left")
         let line = isLeft ? entry.left : entry.right
-        let cell = DiffCellView()
+        // Reused as the table scrolls (a comparison can have hundreds of thousands of rows).
+        let identifier = id.hasSuffix("Number") ? DiffCellView.numberIdentifier : DiffCellView.textIdentifier
+        let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? DiffCellView ?? {
+            let new = DiffCellView()
+            new.identifier = identifier
+            return new
+        }()
+        cell.toolTip = nil
+        cell.isGutter = false
+        cell.text.alignment = .natural
         let red = NSColor.systemRed, green = NSColor.systemGreen, amber = NSColor.systemOrange
         let strength: CGFloat = theme.isDark ? 0.20 : 0.13
         switch entry.kind {
@@ -553,8 +590,10 @@ final class DiffRowView: NSTableRowView {
 /// One cell of the comparison: tinted background, one line of text, no wrapping.
 final class DiffCellView: NSTableCellView {
     let text = NSTextField(labelWithString: "")
-    var fill: NSColor?
-    var isGutter = false
+    var fill: NSColor? { didSet { needsDisplay = true } }
+    var isGutter = false { didSet { needsDisplay = true } }
+    static let numberIdentifier = NSUserInterfaceItemIdentifier("DiffNumber")
+    static let textIdentifier = NSUserInterfaceItemIdentifier("DiffText")
 
     init() {
         super.init(frame: .zero)

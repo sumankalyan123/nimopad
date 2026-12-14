@@ -23,57 +23,58 @@ struct StripTool {
     let kind: Kind
     let isDefault: Bool
 
-    /// Every button, in the order they appear (groups are split by a thin line).
+    /// Every button, in the order they appear (groups are split by a thin line). About a dozen
+    /// are shown at first (`isDefault`); the rest are a click away in Customize Toolbar.
     static let all: [StripTool] = {
         // Never `.shared` here: the strip is built while `.shared` is still being created.
         let workspace: @MainActor @Sendable () -> WorkspaceWindowController? = { WorkspaceWindowController.sharedIfCreated }
         var tools: [StripTool] = [
-            .init(id: "sidebar", title: "Sidebar", symbol: "sidebar.left", help: "Show or Hide Sidebar (⌃⌘S)", group: "nav",
+            .init(id: "sidebar", title: String(localized: "Sidebar"), symbol: "sidebar.left", help: String(localized: "Show or Hide Sidebar (⌃⌘S)"), group: "nav",
                   kind: .action(#selector(WorkspaceWindowController.toggleWorkspaceSidebar(_:))), isDefault: true),
 
-            .init(id: "newTab", title: "New Tab", symbol: "plus.square", help: "New Tab (⌘N)", group: "file",
+            .init(id: "newTab", title: String(localized: "New Tab"), symbol: "plus.square", help: String(localized: "New Tab (⌘N)"), group: "file",
                   kind: .action(#selector(NSDocumentController.newDocument(_:))), isDefault: true),
-            .init(id: "open", title: "Open", symbol: "folder", help: "Open a File or Folder (⌘O)", group: "file",
+            .init(id: "open", title: String(localized: "Open"), symbol: "folder", help: String(localized: "Open a File or Folder (⌘O)"), group: "file",
                   kind: .action(#selector(NSDocumentController.openDocument(_:))), isDefault: true),
-            .init(id: "openFolder", title: "Open Folder", symbol: "folder.badge.plus", help: "Open Folder… (⇧⌘O)", group: "file",
-                  kind: .action(#selector(WorkspaceWindowController.openFolderPanel(_:))), isDefault: true),
-            .init(id: "save", title: "Save", symbol: "square.and.arrow.down", help: "Save (⌘S)", group: "file",
+            .init(id: "openFolder", title: String(localized: "Open Folder"), symbol: "folder.badge.plus", help: String(localized: "Open Folder… (⇧⌘O)"), group: "file",
+                  kind: .action(#selector(WorkspaceWindowController.openFolderPanel(_:))), isDefault: false),
+            .init(id: "save", title: String(localized: "Save"), symbol: "square.and.arrow.down", help: String(localized: "Save (⌘S)"), group: "file",
                   kind: .action(#selector(NSDocument.save(_:))), isDefault: true),
-            .init(id: "saveAs", title: "Save As", symbol: "square.and.arrow.down.on.square", help: "Save As… (⇧⌘S)", group: "file",
+            .init(id: "saveAs", title: String(localized: "Save As"), symbol: "square.and.arrow.down.on.square", help: String(localized: "Save As… (⇧⌘S)"), group: "file",
                   kind: .action(#selector(NSDocument.saveAs(_:))), isDefault: false),
-            .init(id: "closeTab", title: "Close Tab", symbol: "xmark.square", help: "Close Tab (⌘W)", group: "file",
+            .init(id: "closeTab", title: String(localized: "Close Tab"), symbol: "xmark.square", help: String(localized: "Close Tab (⌘W)"), group: "file",
                   kind: .action(#selector(WorkspaceWindowController.closeTab(_:))), isDefault: false),
-            .init(id: "print", title: "Print", symbol: "printer", help: "Print… (⌘P)", group: "file",
+            .init(id: "print", title: String(localized: "Print"), symbol: "printer", help: String(localized: "Print… (⌘P)"), group: "file",
                   kind: .action(#selector(NSDocument.printDocument(_:))), isDefault: false),
 
-            .init(id: "undo", title: "Undo", symbol: "arrow.uturn.backward", help: "Undo (⌘Z)", group: "edit",
+            .init(id: "undo", title: String(localized: "Undo"), symbol: "arrow.uturn.backward", help: String(localized: "Undo (⌘Z)"), group: "edit",
                   kind: .action(Selector(("undo:"))), isDefault: false),
-            .init(id: "redo", title: "Redo", symbol: "arrow.uturn.forward", help: "Redo (⇧⌘Z)", group: "edit",
+            .init(id: "redo", title: String(localized: "Redo"), symbol: "arrow.uturn.forward", help: String(localized: "Redo (⇧⌘Z)"), group: "edit",
                   kind: .action(Selector(("redo:"))), isDefault: false),
-            .init(id: "cut", title: "Cut", symbol: "scissors", help: "Cut (⌘X)", group: "edit",
+            .init(id: "cut", title: String(localized: "Cut"), symbol: "scissors", help: String(localized: "Cut (⌘X)"), group: "edit",
                   kind: .action(#selector(NSText.cut(_:))), isDefault: false),
-            .init(id: "copy", title: "Copy", symbol: "doc.on.doc", help: "Copy (⌘C)", group: "edit",
+            .init(id: "copy", title: String(localized: "Copy"), symbol: "doc.on.doc", help: String(localized: "Copy (⌘C)"), group: "edit",
                   kind: .action(#selector(NSText.copy(_:))), isDefault: false),
-            .init(id: "paste", title: "Paste", symbol: "doc.on.clipboard", help: "Paste (⌘V)", group: "edit",
+            .init(id: "paste", title: String(localized: "Paste"), symbol: "doc.on.clipboard", help: String(localized: "Paste (⌘V)"), group: "edit",
                   kind: .action(#selector(NSText.paste(_:))), isDefault: false),
 
-            .init(id: "find", title: "Find", symbol: "magnifyingglass", help: "Find and Replace (⌘F)", group: "find",
+            .init(id: "find", title: String(localized: "Find"), symbol: "magnifyingglass", help: String(localized: "Find and Replace (⌘F)"), group: "find",
                   kind: .action(#selector(EditorViewController.showFindBar(_:))), isDefault: true),
-            .init(id: "findInFiles", title: "Find in Files", symbol: "doc.text.magnifyingglass", help: "Find in Files (⇧⌘F)", group: "find",
+            .init(id: "findInFiles", title: String(localized: "Find in Files"), symbol: "doc.text.magnifyingglass", help: String(localized: "Find in Files (⇧⌘F)"), group: "find",
                   kind: .action(#selector(WorkspaceWindowController.showFindInFiles(_:))), isDefault: true),
-            .init(id: "goToLine", title: "Go to Line", symbol: "arrow.right.to.line", help: "Go to Line… (⌘L)", group: "find",
-                  kind: .action(#selector(EditorViewController.goToLine(_:))), isDefault: true),
+            .init(id: "goToLine", title: String(localized: "Go to Line"), symbol: "arrow.right.to.line", help: String(localized: "Go to Line… (⌘L)"), group: "find",
+                  kind: .action(#selector(EditorViewController.goToLine(_:))), isDefault: false),
 
-            .init(id: "wordWrap", title: "Word Wrap", symbol: "return", help: "Word Wrap (⌥⌘Z)", group: "view",
+            .init(id: "wordWrap", title: String(localized: "Word Wrap"), symbol: "return", help: String(localized: "Word Wrap (⌥⌘Z)"), group: "view",
                   kind: .toggle(isOn: { EditorSettings.wrapLines }, isEnabled: { true }, run: { EditorSettings.wrapLines.toggle() }),
                   isDefault: true),
-            .init(id: "invisibles", title: "Show Invisibles", symbol: "paragraphsign", help: "Show Invisibles (⌥⌘I)", group: "view",
+            .init(id: "invisibles", title: String(localized: "Show Invisibles"), symbol: "paragraphsign", help: String(localized: "Show Invisibles (⌥⌘I)"), group: "view",
                   kind: .toggle(isOn: { EditorSettings.showInvisibles }, isEnabled: { true }, run: { EditorSettings.showInvisibles.toggle() }),
                   isDefault: true),
-            .init(id: "lineNumbers", title: "Line Numbers", symbol: "list.number", help: "Line Numbers", group: "view",
+            .init(id: "lineNumbers", title: String(localized: "Line Numbers"), symbol: "list.number", help: String(localized: "Line Numbers"), group: "view",
                   kind: .toggle(isOn: { EditorSettings.showLineNumbers }, isEnabled: { true }, run: { EditorSettings.showLineNumbers.toggle() }),
-                  isDefault: true),
-            .init(id: "preview", title: "Markdown Preview", symbol: "eye", help: "Markdown Preview (⇧⌘M)", group: "view",
+                  isDefault: false),
+            .init(id: "preview", title: String(localized: "Markdown Preview"), symbol: "eye", help: String(localized: "Markdown Preview (⇧⌘M)"), group: "view",
                   kind: .toggle(isOn: { workspace()?.activeDocument?.editor?.isShowingPreview == true },
                                 isEnabled: {
                                     let document = workspace()?.activeDocument
@@ -82,22 +83,22 @@ struct StripTool {
                                 run: { workspace()?.activeDocument?.editor?.toggleMarkdownPreview(nil) }),
                   isDefault: true),
 
-            .init(id: "shiftLeft", title: "Outdent", symbol: "decrease.indent", help: "Shift Left (⌘[)", group: "format",
-                  kind: .action(#selector(EditorTextView.shiftLeft(_:))), isDefault: true),
-            .init(id: "shiftRight", title: "Indent", symbol: "increase.indent", help: "Shift Right (⌘])", group: "format",
-                  kind: .action(#selector(EditorTextView.shiftRight(_:))), isDefault: true),
-            .init(id: "language", title: "Language", symbol: "chevron.left.forwardslash.chevron.right", help: "Syntax Language", group: "format",
+            .init(id: "shiftLeft", title: String(localized: "Outdent"), symbol: "decrease.indent", help: String(localized: "Shift Left (⌘[)"), group: "format",
+                  kind: .action(#selector(EditorTextView.shiftLeft(_:))), isDefault: false),
+            .init(id: "shiftRight", title: String(localized: "Indent"), symbol: "increase.indent", help: String(localized: "Shift Right (⌘])"), group: "format",
+                  kind: .action(#selector(EditorTextView.shiftRight(_:))), isDefault: false),
+            .init(id: "language", title: String(localized: "Language"), symbol: "chevron.left.forwardslash.chevron.right", help: String(localized: "Syntax Language"), group: "format",
                   kind: .language, isDefault: true),
 
-            .init(id: "smaller", title: "Smaller Text", symbol: "textformat.size.smaller", help: "Smaller Text (⌘−)", group: "size",
-                  kind: .local({ EditorSettings.fontSize -= 1 }), isDefault: true),
-            .init(id: "bigger", title: "Bigger Text", symbol: "textformat.size.larger", help: "Bigger Text (⌘+)", group: "size",
-                  kind: .local({ EditorSettings.fontSize += 1 }), isDefault: true),
+            .init(id: "smaller", title: String(localized: "Smaller Text"), symbol: "textformat.size.smaller", help: String(localized: "Smaller Text (⌘−)"), group: "size",
+                  kind: .local({ EditorSettings.fontSize -= 1 }), isDefault: false),
+            .init(id: "bigger", title: String(localized: "Bigger Text"), symbol: "textformat.size.larger", help: String(localized: "Bigger Text (⌘+)"), group: "size",
+                  kind: .local({ EditorSettings.fontSize += 1 }), isDefault: false),
 
-            .init(id: "compare", title: "Compare", symbol: "rectangle.split.2x1", help: "Compare… (⌥⌘C)", group: "tools",
+            .init(id: "compare", title: String(localized: "Compare"), symbol: "rectangle.split.2x1", help: String(localized: "Compare… (⌥⌘C)"), group: "tools",
                   kind: .action(#selector(WorkspaceWindowController.compareTabs(_:))), isDefault: true),
-            .init(id: "pinTab", title: "Pin Tab", symbol: "pin", help: "Pin or Unpin Tab (⌥⌘P)", group: "tools",
-                  kind: .action(#selector(WorkspaceWindowController.togglePinTab(_:))), isDefault: true),
+            .init(id: "pinTab", title: String(localized: "Pin Tab"), symbol: "pin", help: String(localized: "Pin or Unpin Tab (⌥⌘P)"), group: "tools",
+                  kind: .action(#selector(WorkspaceWindowController.togglePinTab(_:))), isDefault: false),
         ]
         let textTools: [(String, String)] = [
             ("json.format", "curlybraces"), ("lines.sort", "arrow.up.arrow.down"),
@@ -106,9 +107,9 @@ struct StripTool {
         for (id, symbol) in textTools {
             guard let tool = TextTool.with(id: id) else { continue }
             tools.append(.init(id: "tool." + id, title: tool.name, symbol: symbol, help: tool.name, group: "tools",
-                               kind: .textTool(id), isDefault: true))
+                               kind: .textTool(id), isDefault: false))
         }
-        tools.append(.init(id: "palette", title: "Command Palette", symbol: "command", help: "Command Palette (⇧⌘P)", group: "end",
+        tools.append(.init(id: "palette", title: String(localized: "Command Palette"), symbol: "command", help: String(localized: "Command Palette (⇧⌘P)"), group: "end",
                            kind: .action(#selector(WorkspaceWindowController.showCommandPalette(_:))), isDefault: true))
         return tools
     }()
@@ -218,12 +219,12 @@ final class ToolStripMenu: NSObject, NSMenuDelegate {
             menu.addItem(item)
         }
         menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem(title: "Reset to Default Buttons") { ToolStripConfig.reset() })
-        menu.addItem(ClosureMenuItem(title: "Hide Toolbar") { ToolStripConfig.isVisible = false })
+        menu.addItem(ClosureMenuItem(title: String(localized: "Reset to Default Buttons")) { ToolStripConfig.reset() })
+        menu.addItem(ClosureMenuItem(title: String(localized: "Hide Toolbar")) { ToolStripConfig.isVisible = false })
     }
 
     func makeMenu() -> NSMenu {
-        let menu = NSMenu(title: "Toolbar Buttons")
+        let menu = NSMenu(title: String(localized: "Toolbar Buttons"))
         fill(menu)
         return menu
     }
@@ -252,8 +253,8 @@ final class ToolStripView: NSView {
     /// Buttons kept at the right end (the command palette).
     private var trailingButtons: [StripButton] = []
     /// » : the buttons that don't fit, as a menu.
-    let overflowButton = StripButton(tool: StripTool(id: "overflow", title: "More Buttons", symbol: "chevron.right.2",
-                                                     help: "More buttons", group: "overflow", kind: .local({}), isDefault: false))
+    let overflowButton = StripButton(tool: StripTool(id: "overflow", title: String(localized: "More Buttons"), symbol: "chevron.right.2",
+                                                     help: String(localized: "More buttons"), group: "overflow", kind: .local({}), isDefault: false))
     /// Ids of the buttons in the » menu, as last laid out.
     private(set) var overflowIDs: [String] = []
     private var firstRowCenter: CGFloat = 16
@@ -267,11 +268,13 @@ final class ToolStripView: NSView {
         setContentCompressionResistancePriority(.required, for: .vertical)
         overflowButton.target = self
         overflowButton.action = #selector(showOverflowMenu(_:))
-        overflowButton.setAccessibilityLabel("More toolbar buttons")
+        overflowButton.setAccessibilityLabel(String(localized: "More toolbar buttons"))
         NotificationCenter.default.addObserver(self, selector: #selector(rebuild), name: ToolStripConfig.didChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshFromNotification), name: EditorSettings.didChange, object: nil)
+        setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
-        setAccessibilityLabel("Toolbar")
+        setAccessibilityLabel(String(localized: "Toolbar"))
+        setAccessibilityLabel(String(localized: "Toolbar"))
         rebuild()
     }
 
@@ -429,7 +432,7 @@ final class ToolStripView: NSView {
     /// The buttons that didn't fit, as menu items (same icons, checkmarks for on/off).
     func makeOverflowMenu() -> NSMenu {
         refresh()
-        let menu = NSMenu(title: "More Buttons")
+        let menu = NSMenu(title: String(localized: "More Buttons"))
         menu.autoenablesItems = false
         var lastGroup: String?
         for id in overflowIDs {
@@ -476,7 +479,7 @@ final class ToolStripView: NSView {
             guard let tool = TextTool.with(id: id) else { return }
             WorkspaceWindowController.shared.activeDocument?.editor?.apply(tool)
         case .language:
-            let menu = NSMenu(title: "Language")
+            let menu = NSMenu(title: String(localized: "Language"))
             FormatMenus.languageItems().forEach(menu.addItem)
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
         }

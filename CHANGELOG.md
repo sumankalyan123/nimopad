@@ -5,6 +5,24 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.1.9 — 2026-12-14
+
+Fast with hundreds of tabs, a find bar with regular expressions, and VoiceOver.
+
+- **Hundreds of tabs stay fast.** Opening 300 files took 41 seconds and now takes under one. Restoring 300 tabs at launch, switching tabs, typing and changing the font size are all quick however many tabs are open. Only the tab you look at is laid out.
+- **Big files:** typing near the top of a file with a million lines is as fast as anywhere else, and jumping to the end of a big file no longer pauses while colours catch up.
+- **Find (⌘F) has regular expressions**, whole words and match case, shows "3 of 12", highlights every match, and replaces with `$1`-style groups. Replace All is one undo step.
+- **Reopen Closed Tab (⇧⌘T)** brings back the last file you closed, where its tab was.
+- **The red close button** now closes the window and keeps Nimopad running, like other Mac apps. Click the Dock icon, or choose Window ▸ Nimopad (⌘0), to bring it back with every tab. ⌘Q quits.
+- **Replace All across many files** works in the background, with progress and a Stop button.
+- **VoiceOver** can now reach every tab (press to switch, an action to close), the toolbar, the find bar, the status bar and the large-file viewer. Every button has a name.
+- **A shorter toolbar:** a dozen everyday buttons. The rest are in the toolbar's Customize menu.
+- The large-file viewer has a sideways scroll bar.
+- Coming back to Nimopad no longer pauses to re-read folders on a slow drive, and Compare doesn't re-read files that haven't changed.
+- Nimopad writes problems to the Mac's own log (Console), with file names hidden, so a reported problem can be traced. It collects nothing and sends nothing.
+- Smaller fixes: Compare counts line breaks in classic Mac files, Undo Replace copies are cleaned up when Nimopad quits, the About window stops its animation when closed, and Find in Files releases folders it no longer needs.
+- New: Help ▸ Acknowledgements, a privacy page on the website, and interface text ready for translation.
+
 ## 0.1.5 — 2026-12-14
 
 Hardening.

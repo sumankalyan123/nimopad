@@ -50,10 +50,10 @@ struct WelcomeView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                ActionRow(symbol: "square.and.pencil", title: "New Tab", shortcut: "⌘N", action: onNewTab)
-                ActionRow(symbol: "doc", title: "Open File…", shortcut: "⌘O", action: onOpenFile)
-                ActionRow(symbol: "folder", title: "Open Folder…", shortcut: "⇧⌘O", action: onOpenFolder)
-                ActionRow(symbol: "command", title: "Command Palette", shortcut: "⇧⌘P", action: onCommandPalette)
+                ActionRow(symbol: "square.and.pencil", title: String(localized: "New Tab"), shortcut: "⌘N", action: onNewTab)
+                ActionRow(symbol: "doc", title: String(localized: "Open File…"), shortcut: "⌘O", action: onOpenFile)
+                ActionRow(symbol: "folder", title: String(localized: "Open Folder…"), shortcut: "⇧⌘O", action: onOpenFolder)
+                ActionRow(symbol: "command", title: String(localized: "Command Palette"), shortcut: "⇧⌘P", action: onCommandPalette)
             }
             .padding(.top, 6)
         }

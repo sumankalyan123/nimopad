@@ -27,7 +27,7 @@ enum FormatMenus {
         [
             submenu("Reopen with Encoding", encodingItems(action: #selector(EditorViewController.reopenWithEncoding(_:)))),
             submenu("Convert to Encoding", encodingItems(action: #selector(EditorViewController.convertToEncoding(_:)))),
-            NSMenuItem(title: "Byte Order Mark", action: #selector(EditorViewController.toggleByteOrderMark(_:)), keyEquivalent: ""),
+            NSMenuItem(title: String(localized: "Byte Order Mark"), action: #selector(EditorViewController.toggleByteOrderMark(_:)), keyEquivalent: ""),
         ]
     }
 
@@ -40,19 +40,19 @@ enum FormatMenus {
         }
         items.append(.separator())
         for width in [2, 3, 4, 8] {
-            let item = NSMenuItem(title: "Width: \(width)", action: #selector(EditorViewController.setIndentWidth(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: String(localized: "Width: \(width)"), action: #selector(EditorViewController.setIndentWidth(_:)), keyEquivalent: "")
             item.tag = width
             items.append(item)
         }
         items.append(.separator())
-        items.append(NSMenuItem(title: "Convert Indentation to Current Setting",
+        items.append(NSMenuItem(title: String(localized: "Convert Indentation to Current Setting"),
                                 action: #selector(EditorViewController.convertIndentation(_:)), keyEquivalent: ""))
         return items
     }
 
     /// "Auto Detect" + every language.
     static func languageItems() -> [NSMenuItem] {
-        let auto = NSMenuItem(title: "Auto Detect", action: #selector(EditorViewController.setLanguage(_:)), keyEquivalent: "")
+        let auto = NSMenuItem(title: String(localized: "Auto Detect"), action: #selector(EditorViewController.setLanguage(_:)), keyEquivalent: "")
         auto.tag = -1
         var items = [auto, .separator()]
         for (index, language) in Language.all.enumerated() {

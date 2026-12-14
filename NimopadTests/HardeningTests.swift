@@ -90,7 +90,7 @@ final class HardeningTests: XCTestCase {
         panel.findField.stringValue = find
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in panel.startSearch { done.resume() } }
         panel.replaceField.stringValue = replacement
-        return panel.performReplaceAll()
+        return await panel.replaceAllAndWait()
     }
 
     func testReplaceAllOnDiskKeepsPermissionsAndNeverDamagesAFile() async throws {

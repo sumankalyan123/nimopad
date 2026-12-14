@@ -43,11 +43,11 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         background.state = .active
         panel.contentView = background
 
-        searchField.placeholderString = "Type a command or text tool…"
+        searchField.placeholderString = String(localized: "Type a command or text tool…")
         searchField.font = .systemFont(ofSize: 17)
         searchField.delegate = self
         searchField.focusRingType = .none
-        searchField.setAccessibilityLabel("Search commands")
+        searchField.setAccessibilityLabel(String(localized: "Search commands"))
 
         let column = NSTableColumn(identifier: .init("command"))
         table.addTableColumn(column)
@@ -59,14 +59,14 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         table.delegate = self
         table.target = self
         table.doubleAction = #selector(runSelected)
-        table.setAccessibilityLabel("Commands")
+        table.setAccessibilityLabel(String(localized: "Commands"))
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
 
-        let hint = NSTextField(labelWithString: "↑↓ move   ↵ run   esc close   ·   tools work on the selection, or the whole file")
+        let hint = NSTextField(labelWithString: String(localized: "↑↓ move   ↵ run   esc close   ·   tools work on the selection, or the whole file"))
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
 
@@ -157,15 +157,12 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let command = results[row]
-        let title = NSTextField(labelWithString: command.title)
-        title.font = .systemFont(ofSize: 14)
-        let group = NSTextField(labelWithString: command.group)
-        group.font = .systemFont(ofSize: 12)
-        group.textColor = .secondaryLabelColor
-        let stack = NSStackView(views: [title, NSView(), group])
-        stack.orientation = .horizontal
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
-        return stack
+        // Reused as the list scrolls and filters (every keystroke reloads it).
+        let cell = tableView.makeView(withIdentifier: PaletteRow.identifier, owner: nil) as? PaletteRow ?? PaletteRow()
+        cell.title.stringValue = command.title
+        cell.group.stringValue = command.group
+        cell.setAccessibilityLabel(String(localized: "\(command.title), \(command.group)"))
+        return cell
     }
 
     // MARK: Commands
@@ -196,6 +193,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         app("Go to Line…", "Edit") { workspace.activeDocument?.editor?.goToLine(nil) }
         app(workspace.activeDocument?.isPinned == true ? "Unpin Tab" : "Pin Tab", "Tabs") { workspace.togglePinTab(nil) }
         app("Close Other Tabs", "Tabs") { workspace.closeOtherTabs(nil) }
+        app("Reopen Closed Tab", "Tabs") { workspace.reopenClosedTab(nil) }
         app("Toggle Sidebar", "View") { workspace.toggleWorkspaceSidebar(nil) }
         app("Filter Files in Sidebar", "View") { workspace.focusSidebarFilter(nil) }
         if editable { app("Toggle Markdown Preview", "View") { workspace.activeDocument?.editor?.toggleMarkdownPreview(nil) } }
@@ -219,6 +217,30 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         app("Settings…", "Nimopad") { SettingsWindowController.shared.showWindow(nil) }
         return list
     }
+}
+
+/// One command in the palette list: its name, and its menu on the right.
+final class PaletteRow: NSStackView {
+    static let identifier = NSUserInterfaceItemIdentifier("PaletteRow")
+    let title = NSTextField(labelWithString: "")
+    let group = NSTextField(labelWithString: "")
+
+    init() {
+        super.init(frame: .zero)
+        identifier = Self.identifier
+        title.font = .systemFont(ofSize: 14)
+        group.font = .systemFont(ofSize: 12)
+        group.textColor = .secondaryLabelColor
+        title.lineBreakMode = .byTruncatingTail
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        orientation = .horizontal
+        edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        for view in [title, NSView(), group] { addArrangedSubview(view) }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.cell)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
 }
 
 /// A titled-but-chromeless panel that can become key (so the search field gets typing).

@@ -6,6 +6,7 @@ options:
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
+  developmentLanguage: en
 
 settings:
   base:
@@ -13,7 +14,7 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     # The version people see (major.minor.fix). Raise it for each release — see docs/05-releasing.md.
-    MARKETING_VERSION: "0.1.5"
+    MARKETING_VERSION: "0.1.9"
     # The build number. tools/release.sh sets it to the number of git commits, so it only goes up.
     CURRENT_PROJECT_VERSION: "1"
     # "Sign to Run Locally" for now. tools/release.sh signs with your Developer ID once you have one.
@@ -22,14 +23,20 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
+    # Interface text is ready for translation: String(localized:) and SwiftUI text are
+    # collected into Nimopad/Resources/Localizable.xcstrings when you build in Xcode.
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
 
 packages:
   NimoCore:
     path: Packages/NimoCore
   # Updates for the website version (Help ▸ Check for Updates…). https://sparkle-project.org
+  # Pinned to the exact reviewed version: every build (yours, CI, a release) uses the same
+  # Sparkle. To update it, read its release notes, change this, and test an update end to end.
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    from: 2.10.0
+    exactVersion: 2.10.1
 
 targets:
   Nimopad:
@@ -39,6 +46,9 @@ targets:
       - path: Nimopad
       # Release notes, shown in Help ▸ What's New in Nimopad.
       - path: CHANGELOG.md
+        buildPhase: resources
+      # Licences of included third-party software (Help ▸ Acknowledgements).
+      - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources
     dependencies:
       - package: NimoCore

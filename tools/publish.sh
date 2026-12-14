@@ -64,7 +64,7 @@ if git ls-remote --exit-code --heads "$URL" gh-pages >/dev/null 2>&1; then
 else
   mkdir -p "$WORK" && git -C "$WORK" init -q -b gh-pages && git -C "$WORK" remote add origin "$URL"
 fi
-cp website/index.html website/icon.png website/appcast.xml "$WORK/"
+cp website/*.html website/icon.png website/appcast.xml "$WORK/"
 touch "$WORK/.nojekyll"   # serve the files as they are
 
 cd "$WORK"

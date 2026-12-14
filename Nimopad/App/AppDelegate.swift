@@ -51,6 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        // Undo Replace is only offered until Nimopad quits: its copies can go.
+        if !Self.isRunningTests { FindInFilesPanel.removeLeftoverUndoFolders() }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Keep every tab, saved or not…
         if SessionManager.shared.prepareForTermination() {
@@ -83,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Files and folders from Finder, the Dock, or `open` on the command line.
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls { WorkspaceWindowController.shared.open(url) }
+        WorkspaceWindowController.shared.open(urls)
     }
 
     /// Clicking the Dock icon brings the workspace back.
@@ -119,19 +124,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return workspace
     }
 
+    /// Window ▸ Nimopad (⌘0): the workspace window, with all its tabs.
+    @objc func showWorkspace(_ sender: Any?) { _ = frontWorkspace() }
+
+    /// Help ▸ Acknowledgements: the licences of third-party software in Nimopad (Sparkle),
+    /// shown read-only in a preview tab.
+    @objc func showAcknowledgements(_ sender: Any?) {
+        guard let url = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md") else { NSSound.beep(); return }
+        _ = frontWorkspace().openFile(url, preview: true)
+    }
+
     @objc func showWhatsNew(_ sender: Any?) { WhatsNewWindowController.shared.showAll() }
 
     /// Help ▸ System Requirements: what Nimopad needs, and what this Mac is.
     @objc func showSystemRequirements(_ sender: Any?) {
         let alert = NSAlert()
-        alert.messageText = "System Requirements"
+        alert.messageText = String(localized: "System Requirements")
         alert.informativeText = """
             \(AppInfo.requirements)
 
             This Mac: \(AppInfo.thisMac), \(AppInfo.thisMacOS).
             Nimopad \(AppInfo.version) (\(AppInfo.build)).
             """
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: String(localized: "OK"))
         alert.runModal()
     }
 
@@ -149,6 +164,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Updates (website version): schedules the automatic checks you allowed.
         Updates.shared.start()
+        // Undo Replace copies from a previous run that didn't quit normally.
+        if !Self.isRunningTests { DispatchQueue.global(qos: .utility).async { FindInFilesPanel.removeLeftoverUndoFolders() } }
         // Test aid (Debug, update-test and launch-check copies only): `-NimoQuitAfter 3` quits
         // through the normal ⌘Q path after 3 s — which is when Sparkle installs an update.
         let quitAfter = AppInfo.allowsTestOptions ? UserDefaults.standard.double(forKey: "NimoQuitAfter") : 0
@@ -345,16 +362,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     #endif
 
+    @objc private func aboutWindowWillClose(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: notification.object)
+        DispatchQueue.main.async { self.aboutWindow = nil }
+    }
+
+    /// The About window, while it's open (for tests).
+    var aboutWindowIfOpen: NSWindow? { aboutWindow }
+
     /// "About Nimopad" menu item. The window content is SwiftUI (see AboutView.swift).
     @objc func showAbout(_ sender: Any?) {
         if aboutWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: AboutView()))
-            window.title = "About Nimopad"
+            window.title = String(localized: "About Nimopad")
             window.styleMask = [.titled, .closable, .fullSizeContentView]
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
             window.center()
             aboutWindow = window
+            // Let it go when closed: its blinking cursor would otherwise keep waking the
+            // app twice a second for as long as Nimopad runs.
+            NotificationCenter.default.addObserver(self, selector: #selector(aboutWindowWillClose(_:)),
+                                                   name: NSWindow.willCloseNotification, object: window)
         }
         aboutWindow?.makeKeyAndOrderFront(sender)
     }
@@ -364,7 +393,7 @@ extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(closeTab(_:)) {
             // Only reached when the workspace isn't the key window.
-            item.title = "Close Window"
+            item.title = String(localized: "Close Window")
             return NSApp.keyWindow?.styleMask.contains(.closable) == true
         }
         if item.action == #selector(saveAllDocuments(_:)) {
