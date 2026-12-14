@@ -192,6 +192,21 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 workspace.togglePrivateTab(nil)
             }
         }
+        if editable {
+            app(MacroRecorder.shared.isRecording ? "Stop Recording Macro" : "Start Recording Macro", "Macros") {
+                workspace.activeDocument?.editor?.toggleMacroRecording(nil)
+            }
+            if !MacroRecorder.shared.current.isEmpty {
+                app("Play Macro", "Macros") { workspace.activeDocument?.editor?.playMacro(nil) }
+            }
+            for macro in MacroRecorder.shared.saved {
+                app("Play Macro: \(macro.name)", "Macros") {
+                    if let editor = workspace.activeDocument?.editor { MacroRecorder.shared.play(macro, in: editor.textView) }
+                }
+                app("Delete Saved Macro: \(macro.name)", "Macros") { MacroRecorder.shared.deleteSaved(named: macro.name) }
+            }
+            app("Insert Number Sequence… (Multiple Cursors)", "Edit") { workspace.activeDocument?.editor?.insertNumberSequence(nil) }
+        }
         app("Add Next Occurrence (Multiple Cursors)", "Edit") { workspace.activeDocument?.editor?.textView.selectNextOccurrence(nil) }
         app("Select All Occurrences", "Edit") { workspace.activeDocument?.editor?.textView.selectAllOccurrences(nil) }
         app("Go to Line…", "Edit") { workspace.activeDocument?.editor?.goToLine(nil) }

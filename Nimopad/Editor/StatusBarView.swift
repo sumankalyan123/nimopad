@@ -8,6 +8,8 @@ final class StatusBarView: NSView {
     let positionLabel = StatusBarView.label()
     let selectionLabel = StatusBarView.label()
     let linesLabel = StatusBarView.label()
+    /// "● Recording macro" while a macro is recorded.
+    let macroLabel = StatusBarView.label()
     let indentButton = StatusBarView.pullDown(help: String(localized: "Indentation"))
     let encodingButton = StatusBarView.pullDown(help: String(localized: "Text encoding"))
     let lineEndingButton = StatusBarView.pullDown(help: String(localized: "Line endings"))
@@ -15,7 +17,11 @@ final class StatusBarView: NSView {
 
     init() {
         super.init(frame: .zero)
-        let left = NSStackView(views: [positionLabel, selectionLabel, linesLabel])
+        macroLabel.stringValue = String(localized: "● Recording macro")
+        macroLabel.textColor = .systemRed
+        macroLabel.isHidden = !MacroRecorder.shared.isRecording
+        NotificationCenter.default.addObserver(self, selector: #selector(macroStateChanged), name: MacroRecorder.didChange, object: nil)
+        let left = NSStackView(views: [positionLabel, selectionLabel, linesLabel, macroLabel])
         left.spacing = 16
         let right = NSStackView(views: [indentButton, encodingButton, lineEndingButton, languageButton])
         right.spacing = 6
@@ -53,6 +59,8 @@ final class StatusBarView: NSView {
     }
 
     override var isFlipped: Bool { false }
+
+    @objc private func macroStateChanged() { macroLabel.isHidden = !MacroRecorder.shared.isRecording }
 
     /// Sets the menu of a pull-down button. Item 0 of a pull-down is its visible title.
     func setMenu(_ items: [NSMenuItem], for button: NSPopUpButton) {

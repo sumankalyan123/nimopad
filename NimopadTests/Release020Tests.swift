@@ -379,4 +379,92 @@ final class Release020Tests: XCTestCase {
             XCTAssertTrue(QuickCapture.shared.responds(to: NSSelectorFromString((service["NSMessage"] as? String ?? "") + ":userData:error:")))
         }
     }
+
+    // MARK: Macros and column editing
+
+    func testMacroQuotesEveryLineToTheEnd() throws {
+        let document = newTab("alpha\nbeta\ngamma\n")
+        let editor = try XCTUnwrap(document.editor)
+        let textView = editor.textView
+        workspace.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        let undo = try XCTUnwrap(document.undoManager)
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = true; MacroRecorder.shared.reset() }
+
+        undo.beginUndoGrouping()
+        editor.toggleMacroRecording(nil)
+        XCTAssertTrue(MacroRecorder.shared.isRecording)
+        XCTAssertFalse(try XCTUnwrap(document.editor?.statusBar).macroLabel.isHidden, "the status bar says so")
+        textView.insertText("\"", replacementRange: NSRange(location: NSNotFound, length: 0))
+        textView.doCommand(by: #selector(NSResponder.moveToEndOfLine(_:)))
+        textView.insertText("\",", replacementRange: NSRange(location: NSNotFound, length: 0))
+        textView.doCommand(by: #selector(NSResponder.moveDown(_:)))
+        textView.doCommand(by: #selector(NSResponder.moveToBeginningOfLine(_:)))
+        editor.toggleMacroRecording(nil)
+        undo.endUndoGrouping()
+        XCTAssertEqual(MacroRecorder.shared.current.steps.count, 5)
+        XCTAssertEqual(textView.string, "\"alpha\",\nbeta\ngamma\n")
+
+        undo.beginUndoGrouping()
+        let runs = MacroRecorder.shared.play(in: textView, toEnd: true)
+        undo.endUndoGrouping()
+        XCTAssertEqual(runs, 2)
+        XCTAssertEqual(textView.string, "\"alpha\",\n\"beta\",\n\"gamma\",\n")
+        undo.undo()
+        XCTAssertEqual(textView.string, "\"alpha\",\nbeta\ngamma\n", "all runs undo in one step")
+    }
+
+    func testMacrosWithFindAndMenuCommandsAndSavedMacros() throws {
+        let document = newTab("id=1 x\nid=22 y\nid=333 z\n")
+        let editor = try XCTUnwrap(document.editor)
+        let textView = editor.textView
+        workspace.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        let recorder = MacroRecorder.shared
+        let undo = try XCTUnwrap(document.undoManager)
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = true; recorder.reset(); recorder.saved = [] }
+
+        undo.beginUndoGrouping()
+        recorder.startRecording(in: textView)
+        let bar = editor.findBar
+        bar.findField.stringValue = #"\d+"#
+        bar.regexButton.state = .on
+        bar.move(forward: true)                                 // selects "1"
+        let item = NSMenuItem(title: "Upper", action: #selector(NSResponder.uppercaseWord(_:)), keyEquivalent: "")
+        NotificationCenter.default.post(name: NSMenu.didSendActionNotification, object: nil, userInfo: ["MenuItem": item])
+        textView.insertText("#", replacementRange: NSRange(location: NSNotFound, length: 0))
+        recorder.stopRecording()
+        undo.endUndoGrouping()
+        XCTAssertEqual(recorder.current.steps.first, .find(query: #"\d+"#, caseSensitive: false, wholeWord: false, regex: true, forward: true))
+        XCTAssertTrue(recorder.current.steps.contains(.action("uppercaseWord:", tag: 0, object: nil)), "menu commands to the editor")
+        XCTAssertEqual(textView.string, "id=# x\nid=22 y\nid=333 z\n")
+
+        recorder.saveCurrent(as: "Number to hash")
+        XCTAssertEqual(recorder.saved.map(\.name), ["Number to hash"])
+        let saved = try XCTUnwrap(recorder.saved.first)
+        recorder.reset()
+        undo.beginUndoGrouping()
+        XCTAssertEqual(recorder.play(saved, in: textView, toEnd: true), 2, "stops when Find finds nothing more")
+        undo.endUndoGrouping()
+        XCTAssertEqual(textView.string, "id=# x\nid=# y\nid=# z\n")
+
+        // The saved macro shows in Edit ▸ Macros.
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Start Recording", action: nil, keyEquivalent: "")
+        SavedMacrosMenu.shared.menuNeedsUpdate(menu)
+        XCTAssertEqual(menu.items.last?.title, "Number to hash")
+        recorder.deleteSaved(named: "Number to hash")
+        SavedMacrosMenu.shared.menuNeedsUpdate(menu)
+        XCTAssertEqual(menu.items.count, 1)
+    }
+
+    func testInsertNumberSequenceAtEveryCursor() throws {
+        let document = newTab("a\nb\nc\n")
+        let editor = try XCTUnwrap(document.editor)
+        editor.textView.setCursors([NSRange(location: 0, length: 0), NSRange(location: 2, length: 0), NSRange(location: 4, length: 0)])
+        editor.insertNumbers(start: 8, step: 1, width: 2)
+        XCTAssertEqual(editor.textView.string, "08a\n09b\n10c\n")
+    }
 }

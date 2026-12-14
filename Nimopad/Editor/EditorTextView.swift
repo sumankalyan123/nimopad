@@ -502,7 +502,16 @@ final class EditorTextView: NSTextView {
 
     // MARK: Brackets
 
+    /// Keyboard commands (arrows, delete, Return…): recorded while a macro is recorded.
+    override func doCommand(by selector: Selector) {
+        MacroRecorder.shared.recordCommand(selector, in: self)
+        super.doCommand(by: selector)
+    }
+
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
+        if replacementRange.location == NSNotFound || replacementRange == selectedRange() {
+            MacroRecorder.shared.recordInsert((insertString as? String) ?? (insertString as? NSAttributedString)?.string ?? "", in: self)
+        }
         if hasMultipleCursors, replacementRange.location == NSNotFound || replacementRange == selectedRange() {
             let typed = (insertString as? String) ?? (insertString as? NSAttributedString)?.string ?? ""
             typeAtAllCursors(typed)

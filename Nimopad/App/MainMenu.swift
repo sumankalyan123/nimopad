@@ -121,6 +121,7 @@ enum MainMenu {
                              String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)), [.command, .option]))
         cursors.addItem(item(String(localized: "Add Cursor Below"), #selector(EditorTextView.addCursorBelow(_:)),
                              String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)), [.command, .option]))
+        cursors.addItem(item(String(localized: "Insert Number Sequence…"), #selector(EditorViewController.insertNumberSequence(_:))))
         cursors.addItem(.separator())
         let hint = item(String(localized: "⌥-click adds a cursor · ⌥-drag selects a column · Esc ends"), nil)
         hint.isEnabled = false
@@ -128,6 +129,16 @@ enum MainMenu {
         let cursorsItem = item(String(localized: "Multiple Cursors"), nil)
         cursorsItem.submenu = cursors
         menu.addItem(cursorsItem)
+
+        let macros = NSMenu(title: String(localized: "Macros"))
+        macros.addItem(item(String(localized: "Start Recording"), #selector(EditorViewController.toggleMacroRecording(_:)), "r", [.control, .shift]))
+        macros.addItem(item(String(localized: "Play Macro"), #selector(EditorViewController.playMacro(_:)), "p", [.control, .shift]))
+        macros.addItem(item(String(localized: "Run Macro Multiple Times…"), #selector(EditorViewController.runMacroMultipleTimes(_:))))
+        macros.addItem(item(String(localized: "Save Macro…"), #selector(EditorViewController.saveMacro(_:))))
+        macros.delegate = SavedMacrosMenu.shared
+        let macrosItem = item(String(localized: "Macros"), nil)
+        macrosItem.submenu = macros
+        menu.addItem(macrosItem)
         return menu
     }
 
@@ -240,5 +251,28 @@ enum MainMenu {
         let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
         item.submenu = menu
         return item
+    }
+}
+
+
+/// Lists the saved macros at the end of Edit ▸ Macros (rebuilt each time it opens).
+@MainActor
+final class SavedMacrosMenu: NSObject, NSMenuDelegate {
+    static let shared = SavedMacrosMenu()
+    static let savedTag = 4242
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        while let last = menu.items.last, last.tag == Self.savedTag || last.isSeparatorItem { menu.removeItem(last) }
+        let saved = MacroRecorder.shared.saved
+        guard !saved.isEmpty else { return }
+        let separator = NSMenuItem.separator()
+        separator.tag = Self.savedTag
+        menu.addItem(separator)
+        for macro in saved {
+            let item = NSMenuItem(title: macro.name, action: #selector(EditorViewController.playSavedMacro(_:)), keyEquivalent: "")
+            item.representedObject = macro.name
+            item.tag = Self.savedTag
+            menu.addItem(item)
+        }
     }
 }

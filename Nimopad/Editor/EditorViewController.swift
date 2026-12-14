@@ -17,6 +17,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     private(set) var isShowingPreview = false
     /// The status bar to keep up to date (set by the workspace for the active editor only).
     weak var statusBar: StatusBarView? { didSet { if statusBar != nil { configureStatusMenus(); updateStatus() } } }
+    /// The tab (tests, and macros that run document commands).
     var textDocumentForTesting: TextDocument? { textDocument }
     var highlighterForTesting: SyntaxHighlighter { highlighter }
     /// Large-file mode: this viewer is shown instead of the text view.
@@ -638,6 +639,104 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     @objc func makeTextSmaller(_ sender: Any?) { EditorSettings.fontSize -= 1 }
     @objc func makeTextDefaultSize(_ sender: Any?) { EditorSettings.fontSize = 14 }
 
+    // MARK: Macros and column editing
+
+    /// Edit ▸ Macros ▸ Start / Stop Recording (⌃⇧R).
+    @objc func toggleMacroRecording(_ sender: Any?) {
+        let recorder = MacroRecorder.shared
+        if recorder.isRecording { recorder.stopRecording() } else { recorder.startRecording(in: textView) }
+    }
+
+    /// Edit ▸ Macros ▸ Play Macro (⌃⇧P).
+    @objc func playMacro(_ sender: Any?) {
+        MacroRecorder.shared.play(in: textView)
+    }
+
+    /// Edit ▸ Macros ▸ a saved macro.
+    @objc func playSavedMacro(_ sender: Any?) {
+        guard let name = (sender as? NSMenuItem)?.representedObject as? String,
+              let macro = MacroRecorder.shared.saved.first(where: { $0.name == name }) else { NSSound.beep(); return }
+        MacroRecorder.shared.play(macro, in: textView)
+    }
+
+    /// Edit ▸ Macros ▸ Run Macro Multiple Times…: a number of times, or to the end of the file.
+    @objc func runMacroMultipleTimes(_ sender: Any?) {
+        guard let window = view.window else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Run Macro Multiple Times")
+        alert.informativeText = String(localized: "How many times? Leave it empty to run until the end of the file.")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
+        field.placeholderString = String(localized: "To the end")
+        alert.accessoryView = field
+        alert.addButton(withTitle: String(localized: "Run"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard response == .alertFirstButtonReturn, let self else { return }
+                let count = Int(field.stringValue.trimmingCharacters(in: .whitespaces))
+                MacroRecorder.shared.play(in: self.textView, times: count ?? 1, toEnd: count == nil)
+            }
+        }
+    }
+
+    /// Edit ▸ Macros ▸ Save Macro…
+    @objc func saveMacro(_ sender: Any?) {
+        guard let window = view.window, !MacroRecorder.shared.current.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Save Macro")
+        alert.informativeText = String(localized: "Saved macros are in Edit ▸ Macros and the command palette.")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = String(localized: "Name")
+        alert.accessoryView = field
+        alert.addButton(withTitle: String(localized: "Save"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { response in
+            MainActor.assumeIsolated {
+                let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+                if response == .alertFirstButtonReturn, !name.isEmpty { MacroRecorder.shared.saveCurrent(as: name) }
+            }
+        }
+    }
+
+    /// Edit ▸ Multiple Cursors ▸ Insert Number Sequence…: 1, 2, 3… at every cursor.
+    @objc func insertNumberSequence(_ sender: Any?) {
+        guard let window = view.window else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Insert Number Sequence")
+        alert.informativeText = String(localized: "One number at each cursor, top to bottom. Tip: ⌥-drag down a column, or ⌥⌘↓, to make the cursors.")
+        let start = NSTextField(string: "1"), step = NSTextField(string: "1"), width = NSTextField(string: "")
+        width.placeholderString = String(localized: "none")
+        let hex = NSButton(checkboxWithTitle: String(localized: "Hexadecimal"), target: nil, action: nil)
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: String(localized: "Start:")), start],
+            [NSTextField(labelWithString: String(localized: "Step:")), step],
+            [NSTextField(labelWithString: String(localized: "Pad to digits:")), width],
+            [NSView(), hex],
+        ])
+        grid.column(at: 1).width = 100
+        grid.frame = NSRect(x: 0, y: 0, width: 220, height: 110)
+        alert.accessoryView = grid
+        alert.addButton(withTitle: String(localized: "Insert"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.window.initialFirstResponder = start
+        alert.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard response == .alertFirstButtonReturn, let self else { return }
+                self.insertNumbers(start: Int(start.stringValue) ?? 1, step: Int(step.stringValue) ?? 1,
+                                   width: Int(width.stringValue) ?? 0, hex: hex.state == .on)
+            }
+        }
+    }
+
+    /// Replaces each cursor's selection with the next number (one undo step).
+    func insertNumbers(start: Int, step: Int, width: Int = 0, hex: Bool = false) {
+        let ranges = textView.allCursorRanges
+        let numbers = NumberSequence.make(count: ranges.count, start: start, step: step, width: width, hex: hex)
+        textView.replaceCursorRanges(ranges, with: numbers, actionName: String(localized: "Insert Number Sequence"))
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let document = textDocument else { return false }
         if largeViewer != nil {
@@ -650,6 +749,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             }
         }
         switch item.action {
+        case #selector(toggleMacroRecording(_:)):
+            item.title = MacroRecorder.shared.isRecording ? String(localized: "Stop Recording") : String(localized: "Start Recording")
+        case #selector(playMacro(_:)), #selector(runMacroMultipleTimes(_:)), #selector(saveMacro(_:)):
+            return !MacroRecorder.shared.current.isEmpty
         case #selector(setLineEnding(_:)):
             item.state = LineEnding.allCases[item.tag] == document.lineEnding ? .on : .off
         case #selector(convertToEncoding(_:)):

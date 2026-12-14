@@ -353,6 +353,7 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
 
     /// ⌘G / ⇧⌘G (also with the bar closed: the last search).
     func move(forward: Bool) {
+        MacroRecorder.shared.recordFind(self, forward: forward)
         if pendingSearch != nil || matches.isEmpty || isSearching {
             searchNow(select: false) { [weak self] in self?.moveNow(forward: forward) }
         } else {
