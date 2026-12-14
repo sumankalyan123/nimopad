@@ -96,7 +96,7 @@ final class AuditFixesTests: XCTestCase {
         XCTAssertFalse(workspace.tabs.contains { $0 === saved }, "a saved tab of a trashed file closes")
         XCTAssertTrue(workspace.tabs.contains { $0 === edited }, "unsaved text is never thrown away")
         XCTAssertNil(edited.fileURL, "it no longer points at the trashed file (Save would bring it back)")
-        XCTAssertEqual(edited.displayName, "b.txt", "it keeps its name")
+        XCTAssertEqual(edited.displayName, "b.txt (deleted)", "named like a file deleted by another app")
         XCTAssertTrue(edited.isDocumentEdited)
         XCTAssertTrue(edited.editor?.textView.string.hasPrefix("more ") == true)
     }

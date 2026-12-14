@@ -27,12 +27,15 @@ public struct SessionTab: Codable, Sendable, Equatable, Identifiable {
     /// Set when the file couldn't be reopened (e.g. on a drive that isn't connected): the tab
     /// is kept in the list so it comes back once the file is available again.
     public var unavailableSince: Date?
+    /// The file has bytes that aren't valid in `encoding` and the user hasn't converted it yet
+    /// (Save stays blocked). nil in sessions from before 0.1.5: decided by reading the file.
+    public var hasInvalidBytes: Bool?
 
     public init(id: UUID = UUID(), title: String, fileBookmark: Data? = nil, filePath: String? = nil,
                 hasSnapshot: Bool, encoding: TextEncoding = .utf8, hasBOM: Bool = false,
                 lineEnding: LineEnding = .lf, selectionLocation: Int = 0, selectionLength: Int = 0,
                 isPinned: Bool? = nil, languageID: String? = nil, diskModificationDate: Date? = nil,
-                unavailableSince: Date? = nil) {
+                unavailableSince: Date? = nil, hasInvalidBytes: Bool? = nil) {
         self.id = id
         self.title = title
         self.fileBookmark = fileBookmark
@@ -47,6 +50,7 @@ public struct SessionTab: Codable, Sendable, Equatable, Identifiable {
         self.languageID = languageID
         self.diskModificationDate = diskModificationDate
         self.unavailableSince = unavailableSince
+        self.hasInvalidBytes = hasInvalidBytes
     }
 
     public var isUntitled: Bool { fileBookmark == nil }
@@ -161,6 +165,11 @@ public final class SessionStore: Sendable {
 
     public func deleteSnapshot(for id: UUID) {
         try? FileManager.default.removeItem(at: snapshotURL(id))
+    }
+
+    /// When the tab's unsaved text was last written.
+    public func snapshotModificationDate(for id: UUID) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: snapshotURL(id).path))?[.modificationDate] as? Date
     }
 
     public func snapshotExists(_ id: UUID) -> Bool {

@@ -5,6 +5,30 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.1.5 — 2026-12-14
+
+Hardening.
+
+- **Compare** keeps an honest limit: files with the same lines in a different order (such as a file and its sorted copy) can no longer freeze Nimopad. Closing the Compare window stops a comparison that's still running.
+- **Replace All** across many files writes each file safely. If a write fails (for example, the disk is full), the file is left exactly as it was. File permissions are kept.
+- A file **deleted by another app** keeps its text in the tab, marked "(deleted)". Saving asks where to put it instead of quietly bringing the file back.
+- **Large files** that change on disk are read again.
+- After updating from 0.1.1 or earlier, files changed while Nimopad was closed are noticed too.
+- Files with **one enormous line** (minified JSON or JavaScript) open instantly in the read-only viewer instead of freezing the editor. Open as Text is still there if you need to edit.
+- **Format JSON** accepts any valid JSON, including very large numbers.
+- Links in the Markdown preview open only web and email addresses.
+- The editor no longer shows macOS inline word predictions or Writing Tools.
+- **Large files** are read without memory-mapping them, so a log that is emptied or rotated while it's open can no longer crash Nimopad. ⌘C in a large file no longer crashes it either. A large file that is deleted closes its tab. Text tools and line-ending changes no longer touch read-only large-file tabs.
+- Unsaved **encoding, byte order mark and line-ending changes** to a saved file now survive quitting and reopening Nimopad.
+- **Open as Text** keeps the large-file tab if the file can't be read, and keeps the tab's place.
+- **Close Other Tabs**, **Close Tabs to the Right** and **Save All** ask about one file at a time. Cancel stops there.
+- **Compare** stays quick on very long single lines (minified files). **Format JSON** refuses JSON nested more than 256 levels deep, which could crash or produce hundreds of megabytes.
+- Pasted text takes the document's line endings. Typing with a cursor at the start of a selection no longer inserts the character twice.
+- **Find in Files**: Return in the Replace field no longer starts Replace All while a search is running. Links to files are searched and stay links when replaced. Undo Replace keeps the originals on disk, not in memory.
+- Find in a large file shows matches far along a very long line.
+- Open Folder, Find in Files and the Command Palette work when Settings or Compare is the front window.
+- Smaller fixes: untitled tabs keep their encoding across launches, folders can be dropped on the Dock icon, a tiny file with a zero byte is no longer read as UTF-16, Base64 Decode accepts line-wrapped input, HTML Unescape handles numeric entities, large-file text near a 256 KB boundary is no longer misread as another encoding, and "Save" no longer has a "…".
+
 ## 0.1.4 — 2026-12-13
 
 Faster, with sensible limits.

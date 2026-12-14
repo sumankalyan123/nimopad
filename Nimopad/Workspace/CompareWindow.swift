@@ -289,8 +289,8 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
     // MARK: Diff
 
     static let maxLines = 300_000
-    /// Up to this many lines (both sides) the comparison runs right away; bigger ones run in
-    /// the background so the app never freezes.
+    /// Up to this many lines (both sides) a quick comparison is tried right away (it stops
+    /// after about 0.1 s); bigger or harder ones run in the background, and can be cancelled.
     static let backgroundAboveLines = 20_000
     /// The comparison running in the background (a newer one replaces it).
     private var comparison: Task<Void, Never>?
@@ -327,32 +327,39 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         comparison = nil
 
         let tooDifferent = "These texts are too different to compare line by line."
-        if lineCount <= Self.backgroundAboveLines {
-            if let result = LineDiff.compare(a, b, options: options, workLimit: LineDiff.defaultWorkLimit) {
-                show(result)
-            } else {
-                show(DiffResult.empty, message: tooDifferent)
-            }
+        if lineCount <= Self.backgroundAboveLines,
+           let result = LineDiff.compare(a, b, options: options, workLimit: LineDiff.interactiveWorkLimit) {
+            show(result)
             comparedFingerprint = fingerprint
             return
         }
         // Don't leave the previous comparison on screen while this one runs.
         show(DiffResult.empty, message: "Comparing \(lineCount.formatted()) lines…")
         comparingFingerprint = fingerprint
-        comparison = Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
-                LineDiff.compare(a, b, options: options, workLimit: LineDiff.defaultWorkLimit)
-            }.value
-            guard let self, !Task.isCancelled else { return }
-            self.comparison = nil
-            self.comparedFingerprint = fingerprint
-            if let result {
-                self.show(result)
-                if !result.hunks.isEmpty { self.goToHunk(0) }
-            } else {
-                self.show(DiffResult.empty, message: tooDifferent)
+        // Detached so it runs off the main thread; cancelling this task stops the diff itself.
+        comparison = Task.detached(priority: .userInitiated) { [weak self] in
+            let result = LineDiff.compare(a, b, options: options, workLimit: LineDiff.defaultWorkLimit,
+                                          isCancelled: { Task.isCancelled })
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.comparison = nil
+                self.comparedFingerprint = fingerprint
+                if let result {
+                    self.show(result)
+                    if !result.hunks.isEmpty { self.goToHunk(0) }
+                } else {
+                    self.show(DiffResult.empty, message: tooDifferent)
+                }
             }
         }
+    }
+
+    /// Closing the window stops a comparison that's still running.
+    func windowWillClose(_ notification: Notification) {
+        comparison?.cancel()
+        comparison = nil
+        comparingFingerprint = nil
     }
 
     /// Waits for a background comparison (tests).

@@ -7,6 +7,10 @@ import NimoCore
 final class EditorTextView: NSTextView {
     /// Line ending and indentation of the document (set by the window controller).
     var lineEnding: () -> LineEnding = { .lf }
+    /// The file came with mixed line endings and keeps them (no conversion on paste or save).
+    var keepsMixedLineEndings: () -> Bool = { false }
+    /// More cursors than this (Select All Occurrences) would make every keystroke crawl.
+    static let maxCursors = 10_000
     var indentation: () -> Indentation = { Indentation(usesTabs: false, width: 4) }
 
     var highlightsCurrentLine = true { didSet { needsDisplay = true } }
@@ -184,7 +188,9 @@ final class EditorTextView: NSTextView {
         var main = selectedRange()
         if main.length == 0, let word = MultiCursor.wordRange(at: main.location, in: text) { main = word }
         guard main.length > 0 else { NSSound.beep(); return }
-        let all = MultiCursor.allOccurrences(of: text.substring(with: main), in: text)
+        // Tens of thousands of cursors would make every keystroke crawl.
+        let all = MultiCursor.allOccurrences(of: text.substring(with: main), in: text, limit: Self.maxCursors + 1)
+        guard all.count <= Self.maxCursors else { NSSound.beep(); return }
         setCursors(all, primary: main)
     }
 
@@ -338,8 +344,25 @@ final class EditorTextView: NSTextView {
         // One line per cursor when the counts match (e.g. copied from as many cursors).
         var lines = LineEnding.lf.normalize(clip).components(separatedBy: "\n")   // Windows text too
         if lines.count == ranges.count + 1, lines.last == "" { lines.removeLast() }
-        let pieces = lines.count == ranges.count ? lines : Array(repeating: clip, count: ranges.count)
+        let whole = keepsMixedLineEndings() ? clip : lineEnding().normalize(clip)
+        let pieces = lines.count == ranges.count ? lines : Array(repeating: whole, count: ranges.count)
         replaceCursorRanges(ranges, with: pieces, actionName: "Paste")
+    }
+
+    /// Paste and text drops: line breaks become the document's own (CRLF text pasted into an
+    /// LF file, or the reverse), so the text never holds a mix until Save cleans it up.
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == .string, !keepsMixedLineEndings(), let text = pboard.string(forType: .string) else {
+            return super.readSelection(from: pboard, type: type)
+        }
+        let normalized = lineEnding().normalize(text)
+        guard normalized != text else { return super.readSelection(from: pboard, type: type) }
+        let range = rangeForUserTextChange
+        guard range.location != NSNotFound, shouldChangeText(in: range, replacementString: normalized) else { return false }
+        textStorage?.replaceCharacters(in: range, with: normalized)
+        didChangeText()
+        setSelectedRange(NSRange(location: range.location + (normalized as NSString).length, length: 0))
+        return true
     }
 
     /// The full-width rectangle of the line the cursor is on (all wrapped parts), or nil

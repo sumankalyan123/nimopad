@@ -48,6 +48,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         container.onAppearanceChange = { [weak self] in self?.applyTheme() }
         if let file = textDocument?.largeFile {
             let viewer = LargeFileViewer(file: file)
+            viewer.longLine = textDocument?.openedForLongLine
             viewer.onChange = { [weak self] in self?.updateStatus() }
             viewer.onOpenAsText = { [weak self] in self?.openLargeFileAsText() }
             viewer.translatesAutoresizingMaskIntoConstraints = false
@@ -105,6 +106,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     private func configureTextView(document: TextDocument) {
         textView.delegate = self
         textView.lineEnding = { [weak document] in document?.lineEnding ?? .lf }
+        textView.keepsMixedLineEndings = { [weak document] in document?.keepsMixedLineEndings ?? false }
         textView.indentation = { [weak document] in document?.indentation ?? EditorSettings.defaultIndentation }
         textView.documentUndoManager = { [weak document] in document?.undoManager }
         textView.onCursorsChange = { [weak self] in self?.updateStatus() }
@@ -121,6 +123,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.isContinuousSpellCheckingEnabled = false
+        // A code editor: no grey word predictions, completion pop-ups or Writing Tools rewrites.
+        textView.isAutomaticTextCompletionEnabled = false
+        textView.inlinePredictionType = .no
+        if #available(macOS 15.1, *) { textView.writingToolsBehavior = .none }
         textView.isAutomaticLinkDetectionEnabled = false
         textView.smartInsertDeleteEnabled = false
         textView.isVerticallyResizable = true
@@ -195,6 +201,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     /// View ▸ Markdown Preview (⇧⌘M)
     @objc func toggleMarkdownPreview(_ sender: Any?) {
+        guard largeViewer == nil else { NSSound.beep(); return }   // read-only viewer: no preview
         setPreviewVisible(!isShowingPreview)
     }
 
@@ -292,7 +299,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     // MARK: Format menu actions
 
     @objc func setLineEnding(_ sender: NSMenuItem) {
-        guard let document = textDocument else { return }
+        guard let document = textDocument, largeViewer == nil, LineEnding.allCases.indices.contains(sender.tag) else {
+            NSSound.beep(); return
+        }
         let target = LineEnding.allCases[sender.tag]
         let converted = target.normalize(textView.string)
         // One undo step for the text and the setting: ⌘Z puts both back (and the status bar).
@@ -367,7 +376,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         guard let document = textDocument else { return }
         if sender.tag < 0 {
             document.setLanguage(nil)
-        } else {
+        } else if Language.all.indices.contains(sender.tag) {
             document.setLanguage(Language.all[sender.tag])
         }
     }
@@ -395,6 +404,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     /// Runs a text tool on the selection — or the whole document when nothing is
     /// selected — as one undoable step. Errors (e.g. invalid JSON) are shown, text unchanged.
     func apply(_ tool: TextTool) {
+        // A large-file tab is read-only: its hidden text view is empty, and changing it would
+        // leave an "edited" tab whose session snapshot comes back on every launch.
+        guard largeViewer == nil else { NSSound.beep(); return }
         let text = textView.string as NSString
         let selection = textView.selectedRange()
         let range = selection.length > 0 ? selection : NSRange(location: 0, length: text.length)
@@ -517,7 +529,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     }
 
     /// Above this, "Open as Text" asks first.
-    static let openAsTextWarningSize = 100 * 1024 * 1024
+    static let openAsTextWarningSize = 100_000_000   // as Finder counts MB
     /// Above this it refuses: the text takes several times its file size in memory.
     static var openAsTextLimit: Int {
         let memoryShare = Int(ProcessInfo.processInfo.physicalMemory / 32)
@@ -535,9 +547,11 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     /// (asking first when it's big, refusing when it wouldn't fit in memory).
     func openLargeFileAsText() {
         guard let document = textDocument, let url = document.fileURL else { return }
-        let size = document.largeFile?.data.count ?? 0
-        let megabytes = (Double(size) / 1_048_576).formatted(.number.precision(.fractionLength(0)))
-        switch Self.openAsTextDecision(forSize: size) {
+        let size = document.largeFile?.byteCount ?? 0
+        let megabytes = (Double(size) / 1_000_000).formatted(.number.precision(.fractionLength(0)))
+        var decision = Self.openAsTextDecision(forSize: size)
+        if decision == .open, document.openedForLongLine != nil { decision = .confirm }   // slow to lay out
+        switch decision {
         case .open:
             reopenAsText(document, url: url)
         case .refuse:
@@ -548,7 +562,11 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         case .confirm:
             let alert = NSAlert()
             alert.messageText = "Open “\(url.lastPathComponent)” as text?"
-            alert.informativeText = "It's \(megabytes) MB. Loading it fully can take a while and use a lot of memory."
+            if let longLine = document.openedForLongLine {
+                alert.informativeText = "One of its lines is \(longLine.formatted()) characters long. The editor can take several seconds to open it, and may be slow while you edit."
+            } else {
+                alert.informativeText = "It's \(megabytes) MB. Loading it fully can take a while and use a lot of memory."
+            }
             alert.addButton(withTitle: "Open as Text")
             alert.addButton(withTitle: "Cancel")
             let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
@@ -559,11 +577,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     }
 
     private func reopenAsText(_ document: TextDocument, url: URL) {
-        let workspace = WorkspaceWindowController.shared
-        TextDocument.openNormallyDespiteSize.insert(url.standardizedFileURL)
-        let wasPinned = document.isPinned
-        document.close()
-        if let reopened = workspace.openFile(url, preview: false), wasPinned { workspace.togglePin(reopened) }
+        document.reopenTabNow(asText: true, reportErrors: true)
     }
 
     // MARK: Helpers

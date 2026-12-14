@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import NimoCore
 
 /// Edit ▸ Find ▸ Find in Files… (⇧⌘F): a panel under the editor that searches every file
@@ -26,8 +27,35 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     /// Above this many files, Replace All changes files that aren't open directly on disk
     /// (opening hundreds of tabs at once would freeze Nimopad).
     static let maxFilesAsTabs = 50
-    /// Originals of the files the last Replace All wrote directly, for Undo Replace.
-    private(set) var lastDirectWrites: [(url: URL, original: Data, written: Data)] = []
+    /// The files the last Replace All wrote directly, for Undo Replace: each original is kept
+    /// in a temporary folder (not in memory: thousands of files could take gigabytes), and
+    /// a digest of what was written tells whether the file changed again since.
+    private(set) var lastDirectWrites: [DirectWrite] = [] {
+        didSet { if lastDirectWrites.isEmpty { discardUndoFolder() } }
+    }
+    struct DirectWrite {
+        let url: URL
+        let original: URL
+        let written: SHA256.Digest
+    }
+    private var undoFolder: URL?
+
+    private func discardUndoFolder() {
+        if let undoFolder { try? FileManager.default.removeItem(at: undoFolder) }
+        undoFolder = nil
+    }
+
+    /// Keeps a copy of `data` for Undo Replace.
+    private func keepOriginal(_ data: Data) -> URL? {
+        if undoFolder == nil {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("nimopad-undo-\(UUID().uuidString)")
+            guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
+            undoFolder = folder
+        }
+        guard let folder = undoFolder else { return nil }
+        let copy = folder.appendingPathComponent("\(lastDirectWrites.count)")
+        return (try? data.write(to: copy)) != nil ? copy : nil
+    }
 
     /// Results so far, one group per file.
     private(set) var groups: [ResultGroup] = []
@@ -486,6 +514,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     // MARK: Replace
 
     @objc func replaceAll(_ sender: Any?) {
+        // Not while a search runs (Return in the Replace field): only part of the results are in.
+        guard !isSearching else { NSSound.beep(); return }
         guard let window, !groups.isEmpty, lastSearch != nil else { return }
         let alert = NSAlert()
         let count = matchCount
@@ -509,7 +539,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         guard let workspace, let search = lastSearch else { return 0 }
         let template = replaceField.stringValue
         let writeDirectly = groups.count > Self.maxFilesAsTabs
-        var total = 0, written = 0, skipped = 0
+        var total = 0, written = 0, skipped = 0, readOnly = 0
         lastDirectWrites = []
         for group in groups {
             let document: TextDocument?
@@ -528,7 +558,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             } else {
                 document = workspace.openFile(group.url, preview: false, reportErrors: false)
             }
-            guard let document, !document.isLargeFile, let editor = document.editor else { continue }
+            guard let document, let editor = document.editor else { continue }
+            if document.isLargeFile { readOnly += 1; continue }   // opened in the read-only viewer
             let result = search.replacingMatches(in: editor.textView.string, with: template)
             guard result.count > 0 else { continue }
             editor.replaceAllText(with: result.text, actionName: "Replace All")
@@ -542,6 +573,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             undoReplaceButton.isHidden = lastDirectWrites.isEmpty
         } else {
             statusLabel.stringValue = "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"). Check the tabs, then File ▸ Save All (⌥⌘S)."
+                + (readOnly > 0 ? " \(readOnly) large file\(readOnly == 1 ? "" : "s") left unchanged (read-only)." : "")
         }
         replaceAllButton.isEnabled = false
         return total
@@ -556,17 +588,42 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         let result = search.replacingMatches(in: decoded.text, with: template)
         guard result.count > 0,
               let data = try? TextCodec.encode(result.text, as: decoded.encoding, includeBOM: decoded.hasBOM),
-              (try? data.write(to: url)) != nil else { return nil }       // in place: keeps permissions
-        lastDirectWrites.append((url, original, data))
+              let backup = keepOriginal(original) else { return nil }
+        guard (try? Self.safelyReplaceContents(of: url, with: data)) != nil else {
+            try? FileManager.default.removeItem(at: backup)
+            return nil
+        }
+        lastDirectWrites.append(DirectWrite(url: url, original: backup, written: SHA256.hash(data: data)))
         return result.count
+    }
+
+    /// Writes `data` to a temporary file next to `url` (with the file's permissions), then
+    /// swaps it in. If anything fails — disk full, a locked file — the original is untouched.
+    /// A link is followed: the file it points to changes, and the link stays a link.
+    static func safelyReplaceContents(of link: URL, with data: Data) throws {
+        let fileManager = FileManager.default
+        let url = link.resolvingSymlinksInPath()
+        let temporary = url.deletingLastPathComponent()
+            .appendingPathComponent(".nimopad-\(UUID().uuidString).tmp")
+        do {
+            try data.write(to: temporary, options: .withoutOverwriting)
+            if let permissions = try? fileManager.attributesOfItem(atPath: url.path)[.posixPermissions] {
+                try? fileManager.setAttributes([.posixPermissions: permissions], ofItemAtPath: temporary.path)
+            }
+            _ = try fileManager.replaceItemAt(url, withItemAt: temporary)
+        } catch {
+            try? fileManager.removeItem(at: temporary)
+            throw error
+        }
     }
 
     /// Puts back the files the last Replace All changed on disk (not ones changed again since).
     @objc func undoReplace(_ sender: Any?) {
         var restored = 0, kept = 0
         for write in lastDirectWrites {
-            guard (try? Data(contentsOf: write.url)) == write.written else { kept += 1; continue }
-            if (try? write.original.write(to: write.url)) != nil { restored += 1 }
+            guard let current = try? Data(contentsOf: write.url), SHA256.hash(data: current) == write.written,
+                  let original = try? Data(contentsOf: write.original) else { kept += 1; continue }
+            if (try? Self.safelyReplaceContents(of: write.url, with: original)) != nil { restored += 1 }
         }
         lastDirectWrites = []
         undoReplaceButton.isHidden = true

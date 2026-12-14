@@ -17,6 +17,11 @@ public enum MultiCursor {
                 }
                 // A caret inside or at the edge of a selection belongs to it.
                 if range.length == 0 && range.location <= NSMaxRange(last) && last.length > 0 { continue }
+                // Also when the caret sits at the selection's start (sorted before it).
+                if last.length == 0 && range.length > 0 && last.location == range.location {
+                    result[result.count - 1] = range
+                    continue
+                }
             }
             result.append(range)
         }
@@ -99,7 +104,9 @@ public enum MultiCursor {
     }
 
     /// Every occurrence of `needle` (for "Select All Occurrences").
-    public static func allOccurrences(of needle: String, in text: NSString, caseSensitive: Bool = true) -> [NSRange] {
+    /// Stops after `limit` occurrences.
+    public static func allOccurrences(of needle: String, in text: NSString, caseSensitive: Bool = true,
+                                      limit: Int = .max) -> [NSRange] {
         guard !needle.isEmpty else { return [] }
         let options: NSString.CompareOptions = caseSensitive ? [.literal] : [.literal, .caseInsensitive]
         var found: [NSRange] = []
@@ -108,6 +115,7 @@ public enum MultiCursor {
             let range = text.range(of: needle, options: options, range: NSRange(location: from, length: text.length - from))
             guard range.location != NSNotFound else { break }
             found.append(range)
+            if found.count >= limit { break }
             from = NSMaxRange(range)
         }
         return found

@@ -62,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WorkspaceWindowController.shared.isTerminating = true
             return .terminateNow
         }
+        (NSDocumentController.shared as? NimoDocumentController)?.sessionAlreadyFailed = true
         NSDocumentController.shared.reviewUnsavedDocuments(
             withAlertTitle: "Quit", cancellable: true, delegate: self,
             didReviewAllSelector: #selector(documentController(_:didReviewAll:contextInfo:)), contextInfo: nil)
@@ -102,6 +103,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func close(_ window: NSWindow?, sender: Any?) {
         guard let window, window.styleMask.contains(.closable) else { NSSound.beep(); return }
         window.performClose(sender)
+    }
+
+    // Workspace commands that make sense from any window (also with Settings or Compare in
+    // front, or no window at all): they land here then and go to the workspace window.
+    @objc func openFolderPanel(_ sender: Any?) { frontWorkspace().openFolderPanel(sender) }
+    @objc func showFindInFiles(_ sender: Any?) { frontWorkspace().showFindInFiles(sender) }
+    @objc func showCommandPalette(_ sender: Any?) { frontWorkspace().showCommandPalette(sender) }
+    @objc func saveAllDocuments(_ sender: Any?) { WorkspaceWindowController.shared.saveAllDocuments(sender) }
+
+    private func frontWorkspace() -> WorkspaceWindowController {
+        let workspace = WorkspaceWindowController.shared
+        workspace.showWindow(nil)
+        workspace.window?.makeKeyAndOrderFront(nil)
+        return workspace
     }
 
     @objc func showWhatsNew(_ sender: Any?) { WhatsNewWindowController.shared.showAll() }
@@ -351,6 +366,9 @@ extension AppDelegate: NSMenuItemValidation {
             // Only reached when the workspace isn't the key window.
             item.title = "Close Window"
             return NSApp.keyWindow?.styleMask.contains(.closable) == true
+        }
+        if item.action == #selector(saveAllDocuments(_:)) {
+            return WorkspaceWindowController.sharedIfCreated?.hasUnsavedFiles ?? false
         }
         return true
     }

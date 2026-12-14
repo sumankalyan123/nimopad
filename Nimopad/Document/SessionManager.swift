@@ -120,7 +120,8 @@ final class SessionManager {
                 selectionLength: selection.length,
                 isPinned: document.isPinned ? true : nil,
                 languageID: document.languageIsManual ? document.language.id : nil,
-                diskModificationDate: document.fileURL == nil ? nil : document.fileModificationDate))
+                diskModificationDate: document.fileURL == nil ? nil : document.fileModificationDate,
+                hasInvalidBytes: document.fileURL == nil ? nil : document.hadInvalidBytes))
 
             let key = ObjectIdentifier(document)
             if edited && (dirty.contains(key) || hadSnapshot[document.sessionID] != true || rewriteAllSnapshots) {
@@ -325,9 +326,23 @@ final class SessionManager {
                 document.sessionID = tab.id
                 if let snapshot {
                     document.restoreUnsavedText(snapshot)
+                    // Unsaved format changes too (Convert to Encoding, Byte Order Mark, Line
+                    // Endings): the file on disk still has the old ones.
+                    if !document.isLargeFile {
+                        document.lineEnding = tab.lineEnding
+                        document.restoreEncoding(tab.encoding, hasBOM: tab.hasBOM)
+                        if let invalid = tab.hasInvalidBytes { document.restoreInvalidBytes(invalid) }
+                    }
                     // The edits were made on this version of the file. If the file changed
                     // since (git pull, another editor…), DiskChanges asks before anything is lost.
-                    if let base = tab.diskModificationDate { document.fileModificationDate = base }
+                    if let base = tab.diskModificationDate {
+                        document.fileModificationDate = base
+                    } else if let written = store.snapshotModificationDate(for: tab.id),
+                              let disk = document.fileModificationDate, disk > written {
+                        // A session from before 0.1.3 has no date: the file changed after the
+                        // unsaved text was last written, so treat it as changed meanwhile.
+                        document.fileModificationDate = written
+                    }
                 }
                 document.restoreSelection(location: tab.selectionLocation, length: tab.selectionLength)
                 return document
@@ -341,6 +356,7 @@ final class SessionManager {
         document.sessionID = tab.id
         document.restoredTitle = tab.isUntitled ? tab.title : "\(tab.title) (file missing)"
         document.lineEnding = tab.lineEnding
+        document.restoreEncoding(tab.encoding, hasBOM: tab.hasBOM)   // as chosen for it (Format ▸ Convert…)
         if let snapshot { document.restoreUnsavedText(snapshot) }
         NSDocumentController.shared.addDocument(document)
         document.makeWindowControllers()
@@ -361,6 +377,10 @@ final class SessionManager {
 
 /// Quitting never asks to save: forever tabs keep unsaved text for the next launch.
 final class NimoDocumentController: NSDocumentController {
+    /// Set by the app delegate when it has just tried to write the session and failed: the
+    /// next review asks about each document without trying again.
+    var sessionAlreadyFailed = false
+
     /// Normally false (forever tabs keep unsaved text). True while the session can't be
     /// written, so quitting asks to save like any Mac app.
     override var hasEditedDocuments: Bool {
@@ -373,7 +393,9 @@ final class NimoDocumentController: NSDocumentController {
     /// AppKit "all reviewed, go ahead".
     override func reviewUnsavedDocuments(withAlertTitle title: String?, cancellable: Bool, delegate: Any?,
                                          didReviewAllSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
-        guard SessionManager.shared.prepareForTermination() else {
+        let alreadyFailed = sessionAlreadyFailed
+        sessionAlreadyFailed = false
+        guard !alreadyFailed, SessionManager.shared.prepareForTermination() else {
             // The unsaved text couldn't be kept: ask about each document instead.
             super.reviewUnsavedDocuments(withAlertTitle: title, cancellable: cancellable, delegate: delegate,
                                          didReviewAllSelector: didReviewAllSelector, contextInfo: contextInfo)

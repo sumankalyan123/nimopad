@@ -75,31 +75,27 @@ public enum TextTools {
     public static func formatJSON(_ text: String, pretty: Bool, sortKeys: Bool = false) throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TextToolError("There is no JSON to format.") }
-        do {
-            // Foundation's parser checks validity and says where a mistake is.
-            _ = try JSONSerialization.jsonObject(with: Data(trimmed.utf8), options: [.fragmentsAllowed])
-        } catch {
-            throw TextToolError("This isn't valid JSON" + jsonErrorLocation(error, in: trimmed) + ".")
-        }
+        // Our own reader decides what's valid (strict JSON; numbers of any size, like 1e400,
+        // which Foundation's parser refuses) and where a mistake is.
         let value: JSONText.Value
         do {
             value = try JSONText.parse(trimmed)
         } catch let error as JSONText.ParseError {
-            let line = trimmed.utf8.prefix(error.offset).filter { $0 == 0x0A }.count + 1
+            let line = lineNumber(atByte: error.offset, in: trimmed)
+            if error.tooDeep {
+                throw TextToolError("This JSON is nested more than \(JSONText.maxDepth) levels deep (line \(line)).")
+            }
             throw TextToolError("This isn't valid JSON (line \(line)).")
         }
-        let result = JSONText.write(value, pretty: pretty, sortKeys: sortKeys)
-        return result + (text.unicodeScalars.last == "\n" ? "\n" : "")
-    }
-
-    private static func jsonErrorLocation(_ error: Error, in text: String) -> String {
-        let info = (error as NSError).userInfo
-        if let index = info["NSJSONSerializationErrorIndex"] as? Int {
-            let prefix = text.utf8.prefix(index)
-            let line = prefix.filter { $0 == 0x0A }.count + 1
-            return " (line \(line))"
+        // Normal JSON grows a few times when indented; refuse a blow-up past 64× (and 16 MB).
+        let limit = max(trimmed.utf8.count * 64, 16 * 1024 * 1024)
+        let result: String
+        do {
+            result = try JSONText.write(value, pretty: pretty, sortKeys: sortKeys, limit: limit)
+        } catch {
+            throw TextToolError("This JSON is nested too deeply to indent: the result would be enormous.")
         }
-        return ""
+        return result + (text.unicodeScalars.last == "\n" ? "\n" : "")
     }
 
     // MARK: Lines
@@ -165,8 +161,19 @@ public enum TextTools {
 
     // MARK: Encoding
 
+    /// 1-based line of a UTF-8 byte offset (LF, CRLF and CR line breaks).
+    static func lineNumber(atByte offset: Int, in text: String) -> Int {
+        var line = 1, previous: UInt8 = 0
+        for byte in text.utf8.prefix(offset) {
+            if byte == 0x0D || (byte == 0x0A && previous != 0x0D) { line += 1 }
+            previous = byte
+        }
+        return line
+    }
+
     public static func base64Decode(_ text: String) throws -> String {
-        var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Wrapped Base64 (PEM, email: every 64 or 76 characters) has line breaks inside.
+        var cleaned = String(text.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) })
             .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")   // base64url too
         while cleaned.count % 4 != 0 { cleaned += "=" }
         guard let data = Data(base64Encoded: cleaned) else { throw TextToolError("This isn't valid Base64.") }
@@ -180,10 +187,36 @@ public enum TextTools {
             .replacingOccurrences(of: "'", with: "&#39;")
     }
 
+    /// Named entities for the common characters, and numeric ones (`&#123;`, `&#x1F600;`).
+    /// One pass, so `&amp;lt;` becomes `&lt;` (not `<`).
     public static func htmlUnescape(_ text: String) -> String {
-        text.replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
-            .replacingOccurrences(of: "&nbsp;", with: "\u{00A0}").replacingOccurrences(of: "&amp;", with: "&")
+        let named: [Substring: String] = ["lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{00A0}", "amp": "&"]
+        var result = ""
+        var rest = text[...]
+        while let amp = rest.firstIndex(of: "&") {
+            result += rest[..<amp]
+            let afterAmp = rest.index(after: amp)
+            guard let semicolon = rest[afterAmp...].prefix(12).firstIndex(of: ";") else {
+                result += "&"; rest = rest[afterAmp...]; continue
+            }
+            let name = rest[afterAmp..<semicolon]
+            var replacement: String?
+            if let value = named[name] {
+                replacement = value
+            } else if name.hasPrefix("#") {
+                let digits = name.dropFirst()
+                let code = digits.first == "x" || digits.first == "X" ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits)
+                if let code, code != 0, let scalar = Unicode.Scalar(code) { replacement = String(Character(scalar)) }
+            }
+            if let replacement {
+                result += replacement
+                rest = rest[rest.index(after: semicolon)...]
+            } else {
+                result += "&"
+                rest = rest[afterAmp...]
+            }
+        }
+        return result + rest
     }
 
     // MARK: Time

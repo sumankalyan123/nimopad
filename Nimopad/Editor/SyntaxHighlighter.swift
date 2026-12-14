@@ -71,7 +71,7 @@ final class SyntaxHighlighter {
         layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: whole)
         guard language.family != .plain else { return }
 
-        var state = cache.state(atLine: firstLine, lexer: lexer, text: text, lines: lines)
+        var state = cache.state(atLine: firstLine, lexer: lexer, text: text, lines: lines, maxLineLength: Self.maxLineLength)
         for line in firstLine...lastLine {
             let range = SyntaxStateCache.contentRange(ofLine: line, text: text, lines: lines)
             if range.length > Self.maxLineLength { state = .normal; continue }

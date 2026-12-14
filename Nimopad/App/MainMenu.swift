@@ -78,7 +78,7 @@ enum MainMenu {
         menu.addItem(item("Close Tab", #selector(WorkspaceWindowController.closeTab(_:)), "w"))
         menu.addItem(item("Close Other Tabs", #selector(WorkspaceWindowController.closeOtherTabs(_:)), "w", [.command, .option]))
         menu.addItem(.separator())
-        menu.addItem(item("Save…", #selector(NSDocument.save(_:)), "s"))
+        menu.addItem(item("Save", #selector(NSDocument.save(_:)), "s"))
         menu.addItem(item("Save As…", #selector(NSDocument.saveAs(_:)), "S"))
         menu.addItem(item("Save All", #selector(WorkspaceWindowController.saveAllDocuments(_:)), "s", [.command, .option]))
         menu.addItem(item("Revert to Saved", #selector(NSDocument.revertToSaved(_:))))

@@ -32,6 +32,21 @@ public enum TextCodec {
 
     // MARK: Decoding
 
+    /// `data` without a UTF-8 character cut off at its end (for samples taken from the start
+    /// of a big file: a half character there isn't a sign that the file isn't UTF-8).
+    public static func droppingIncompleteUTF8Tail(_ data: Data) -> Data {
+        // Walk back over continuation bytes (10xxxxxx) to the lead byte of the last character.
+        var index = data.endIndex
+        var continuation = 0
+        while index > data.startIndex, continuation < 3, data[index - 1] & 0xC0 == 0x80 {
+            index -= 1; continuation += 1
+        }
+        guard index > data.startIndex else { return data }
+        let lead = data[index - 1]
+        let needed = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0
+        return needed > continuation && lead >= 0xC0 ? Data(data[data.startIndex..<(index - 1)]) : data
+    }
+
     /// Detects the encoding of `data` and decodes it.
     ///
     /// Order: byte-order mark → UTF-16 without BOM → strict UTF-8 → mostly-UTF-8 with a few
@@ -110,7 +125,7 @@ public enum TextCodec {
 
     // MARK: Detection helpers
 
-    static func encodingFromBOM(_ data: Data) -> TextEncoding? {
+    public static func encodingFromBOM(_ data: Data) -> TextEncoding? {
         // UTF-32 LE must be checked before UTF-16 LE (same first two bytes).
         for encoding in [TextEncoding.utf32LE, .utf32BE, .utf8, .utf16LE, .utf16BE]
         where data.starts(with: encoding.byteOrderMark) {
@@ -123,13 +138,21 @@ public enum TextCodec {
     static func guessUTF16WithoutBOM(_ data: Data) -> TextEncoding? {
         let sample = data.prefix(4096)
         guard sample.count >= 4, sample.count.isMultiple(of: 2) || data.count > 4096 else { return nil }
-        var zerosEven = 0, zerosOdd = 0
-        for (offset, byte) in sample.enumerated() where byte == 0 {
-            if offset.isMultiple(of: 2) { zerosEven += 1 } else { zerosOdd += 1 }
+        // Text in UTF-16 is mostly units with one zero byte and one non-zero byte (Latin
+        // letters, digits, spaces): low byte first in little-endian, high byte first in big.
+        // Most units must look like that — a stray NUL in a tiny file ("a\0b\n") isn't UTF-16.
+        let bytes = Array(sample)
+        var littleEndian = 0, bigEndian = 0
+        var unit = 0
+        while unit + 1 < bytes.count {
+            let first = bytes[unit], second = bytes[unit + 1]
+            if first != 0 && second == 0 { littleEndian += 1 }
+            if first == 0 && second != 0 { bigEndian += 1 }
+            unit += 2
         }
-        let half = sample.count / 2
-        if zerosOdd * 10 >= half * 3 && zerosEven * 20 <= half { return .utf16LE }
-        if zerosEven * 10 >= half * 3 && zerosOdd * 20 <= half { return .utf16BE }
+        let units = bytes.count / 2
+        if littleEndian * 10 >= units * 6 && bigEndian * 20 <= units { return .utf16LE }
+        if bigEndian * 10 >= units * 6 && littleEndian * 20 <= units { return .utf16BE }
         return nil
     }
 

@@ -487,7 +487,9 @@ final class ToolStripView: NSView {
 
     /// On/off states and which buttons can be used right now.
     func refresh() {
-        let hasEditor = WorkspaceWindowController.sharedIfCreated?.activeDocument?.editor != nil
+        // Text tools and languages change the text: not for read-only large-file tabs.
+        let active = WorkspaceWindowController.sharedIfCreated?.activeDocument
+        let hasEditor = active?.editor != nil && active?.isLargeFile == false
         for button in buttons.values {
             switch button.tool.kind {
             case .action(let action):

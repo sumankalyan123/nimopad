@@ -12,6 +12,9 @@ enum DiskChanges {
     private static var pendingCheck: Task<Void, Never>?
     /// Tests answer instead of the dialog: return true to load the files from disk.
     static var answerForTests: (([TextDocument]) -> Bool)?
+    /// A missing file is checked again after this long before its tab is marked deleted
+    /// (some apps save by deleting and writing the file again).
+    static var missingFileGrace: Duration = .seconds(1)
 
     /// Checks soon (macOS can report one change several times).
     static func scheduleCheck() {
@@ -26,13 +29,21 @@ enum DiskChanges {
     static func check(_ documents: [TextDocument]? = nil) {
         guard !isAsking else { return }
         var edited: [TextDocument] = []
-        for document in documents ?? WorkspaceWindowController.shared.tabs where document.changedOnDiskDate != nil {
-            if document.isDocumentEdited {
-                edited.append(document)
-            } else {
-                try? document.reloadFromDisk()
+        var missing: [TextDocument] = []
+        for document in documents ?? WorkspaceWindowController.shared.tabs where document.fileURL != nil {
+            if document.isMissingOnDisk {
+                missing.append(document)
+            } else if document.isLargeFile {
+                if document.largeFileChangedOnDisk { document.reopenTab() }     // read-only: just read it again
+            } else if document.changedOnDiskDate != nil {
+                if document.isDocumentEdited {
+                    edited.append(document)
+                } else {
+                    try? document.reloadFromDisk()
+                }
             }
         }
+        if !missing.isEmpty { confirmMissing(missing) }
         guard !edited.isEmpty else { return }
         if let answer = answerForTests {
             resolve(edited, loadFromDisk: answer(edited))
@@ -41,7 +52,30 @@ enum DiskChanges {
         ask(edited)
     }
 
+    /// Still gone after a moment: the tab keeps its text as "name (deleted)". A large-file
+    /// tab has no text of its own to keep (it shows the file read-only): it closes.
+    private static func confirmMissing(_ documents: [TextDocument]) {
+        Task { @MainActor in
+            if missingFileGrace > .zero { try? await Task.sleep(for: missingFileGrace) }
+            for document in documents where document.isMissingOnDisk && WorkspaceWindowController.shared.tabs.contains(where: { $0 === document }) {
+                if document.isLargeFile { document.close() } else { document.markDeletedOnDisk() }
+            }
+        }
+    }
+
     private static func ask(_ documents: [TextDocument]) {
+        // Another sheet is up (at launch: the "couldn't reopen" report): ask once it's gone,
+        // rather than as a second, app-modal alert on top of it.
+        if let window = WorkspaceWindowController.shared.window, window.isVisible, window.attachedSheet != nil {
+            let waiter = SheetWaiter()
+            waiter.token = NotificationCenter.default.addObserver(forName: NSWindow.didEndSheetNotification,
+                                                                  object: window, queue: .main) { _ in
+                if let token = waiter.token { NotificationCenter.default.removeObserver(token) }
+                waiter.token = nil
+                MainActor.assumeIsolated { DispatchQueue.main.async { check(documents) } }
+            }
+            return
+        }
         let alert = NSAlert()
         alert.alertStyle = .warning
         let names = documents.map { "“\($0.displayName ?? "Untitled")”" }
@@ -64,6 +98,8 @@ enum DiskChanges {
             handle(alert.runModal())
         }
     }
+
+    private final class SheetWaiter: @unchecked Sendable { var token: NSObjectProtocol? }
 
     private static func resolve(_ documents: [TextDocument], loadFromDisk: Bool) {
         for document in documents {

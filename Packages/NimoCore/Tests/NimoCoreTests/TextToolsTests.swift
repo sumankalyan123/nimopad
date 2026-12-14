@@ -105,6 +105,16 @@ struct TextToolsTests {
         #expect(TextTool.all.count >= 25)
     }
 
+    @Test("Any valid JSON formats (huge numbers too); invalid JSON is refused")
+    func jsonValidity() throws {
+        #expect(try run("json.minify", #"{"e" : 1e400, "big": [-0.5E-999]}"#) == #"{"e":1e400,"big":[-0.5E-999]}"#)
+        #expect(try run("json.minify", #"["\u00e9\n\/", true, null, false, 0, -0]"#) == #"["\u00e9\n\/",true,null,false,0,-0]"#)
+        for bad in [#"[01]"#, #"[1.]"#, #"[.5]"#, #"[1e]"#, #"[+1]"#, #"["\x"]"#, #"["\u12"]"#, "[1,]", #"{"a":1,}"#,
+                    "[NaN]", "[tru]", #"{"a" 1}"#, "[1] 2", "[\"tab\tinside\"]"] {
+            #expect(throws: TextToolError.self, "should refuse \(bad)") { try run("json.format", bad) }
+        }
+    }
+
     @Test("Format JSON only re-indents: key order, numbers and duplicate keys are kept")
     func jsonKeepsContent() throws {
         let input = #"{"zeta":1,"alpha":2,"mid":{"y":1,"x":2},"price":19.90,"id":12345678901234567890,"dup":1,"dup":2,"e":1.5E+3,"s":"a\/b \u00e9","empty":{},"list":[]}"#

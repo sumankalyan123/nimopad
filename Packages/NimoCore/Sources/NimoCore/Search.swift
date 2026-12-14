@@ -103,8 +103,6 @@ public struct TextSearch: @unchecked Sendable {   // NSRegularExpression is immu
     /// Replaces every match. `template` is literal text unless the search is a regular
     /// expression, where `$1`… insert captured groups.
     public func replacingMatches(in text: String, with template: String) -> (text: String, count: Int) {
-        let count = ranges(in: text).count
-        guard count > 0 else { return (text, 0) }
         let replacement = options.regex ? template : NSRegularExpression.escapedTemplate(for: template)
         let output = NSMutableString(string: text)
         var replaced = 0
@@ -115,7 +113,7 @@ public struct TextSearch: @unchecked Sendable {   // NSRegularExpression is immu
             output.replaceCharacters(in: result.range, with: piece)
             replaced += 1
         }
-        return (output as String, replaced)
+        return replaced > 0 ? (output as String, replaced) : (text, 0)
     }
 
     /// The replacement for one match found by this search (for replacing inside an editor).
@@ -187,7 +185,7 @@ public enum FolderScanner {
     /// folder order, at most `limit`.
     public static func files(in root: URL, filter: FileNameFilter = FileNameFilter(""), limit: Int = 100_000,
                              isCancelled: () -> Bool = { false }) -> [URL] {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey]
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
         // A folder opened through a link (~/work → /Volumes/Data/work) is listed where it
         // points (URL-based listing refuses a link), and the files keep `root`'s path.
         let listed = root.resolvingSymlinksInPath()
@@ -203,7 +201,10 @@ public enum FolderScanner {
                 if skippedFolders.contains(url.lastPathComponent) { enumerator.skipDescendants() }
                 continue
             }
-            guard values?.isRegularFile == true, filter.matches(url.lastPathComponent) else { continue }
+            // A link to a file counts as that file (a link to a folder isn't followed: loops).
+            let isFile = values?.isRegularFile == true || (values?.isSymbolicLink == true &&
+                (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true)
+            guard isFile, filter.matches(url.lastPathComponent) else { continue }
             found.append(rebase ? root.appendingPathComponent(relativePath(of: url, in: listed)) : url)
         }
         return found

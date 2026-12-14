@@ -21,7 +21,18 @@ enum JSONText {
     struct ParseError: Error {
         /// Byte offset of the problem.
         var offset: Int
+        /// Nested deeper than `maxDepth` (valid JSON, but too deep to handle safely).
+        var tooDeep = false
     }
+
+    /// The pretty-printed text would be larger than the budget (deep nesting multiplies the
+    /// indentation: 20 KB of brackets can become hundreds of megabytes).
+    struct OutputTooLarge: Error {}
+
+    /// Deeper than this is refused: each level is a few stack frames, and real data rarely
+    /// goes past a few dozen. 256 fits even a 512 KB secondary thread in a debug build
+    /// (about 1 KB a level there; 500 levels overflowed it).
+    static let maxDepth = 256
 
     // MARK: Reading
 
@@ -45,7 +56,8 @@ enum JSONText {
         }
 
         mutating func value(depth: Int) throws -> Value {
-            guard depth < 10_000, index < bytes.count else { throw ParseError(offset: index) }
+            guard depth < JSONText.maxDepth else { throw ParseError(offset: index, tooDeep: true) }
+            guard index < bytes.count else { throw ParseError(offset: index) }
             switch bytes[index] {
             case UInt8(ascii: "{"): return try object(depth: depth)
             case UInt8(ascii: "["): return try array(depth: depth)
@@ -96,13 +108,28 @@ enum JSONText {
             }
         }
 
-        /// A string literal, quotes and escapes kept as written.
+        /// A string literal, quotes and escapes kept as written (escapes checked: \" \\ \/
+        /// \b \f \n \r \t and \uXXXX).
         mutating func string() throws -> String {
             let start = index
             index += 1                                   // opening quote
             while index < bytes.count {
                 let byte = bytes[index]
-                if byte == UInt8(ascii: "\\") { index += 2; continue }
+                if byte == UInt8(ascii: "\\") {
+                    guard index + 1 < bytes.count else { throw ParseError(offset: index) }
+                    let escaped = bytes[index + 1]
+                    if escaped == UInt8(ascii: "u") {
+                        guard index + 6 <= bytes.count,
+                              bytes[(index + 2)..<(index + 6)].allSatisfy({ Self.isHexDigit($0) }) else {
+                            throw ParseError(offset: index)
+                        }
+                        index += 6
+                    } else {
+                        guard "\"\\/bfnrt".utf8.contains(escaped) else { throw ParseError(offset: index) }
+                        index += 2
+                    }
+                    continue
+                }
                 if byte == UInt8(ascii: "\"") {
                     index += 1
                     return String(decoding: bytes[start..<index], as: UTF8.self)
@@ -113,11 +140,33 @@ enum JSONText {
             throw ParseError(offset: start)
         }
 
+        /// A number exactly as JSON allows it: -?(0|[1-9]digits)(.digits)?([eE][+-]?digits)?
+        /// Any size (1e400 is valid JSON); its text is kept as written.
         mutating func number() throws -> String {
             let start = index
-            while index < bytes.count, "-+.eE0123456789".utf8.contains(bytes[index]) { index += 1 }
-            guard index > start else { throw ParseError(offset: start) }
+            func digits() -> Int {
+                let from = index
+                while index < bytes.count, Self.isDigit(bytes[index]) { index += 1 }
+                return index - from
+            }
+            if bytes[index] == UInt8(ascii: "-") { index += 1 }
+            guard index < bytes.count, Self.isDigit(bytes[index]) else { throw ParseError(offset: index) }
+            if bytes[index] == UInt8(ascii: "0") { index += 1 } else { _ = digits() }
+            if index < bytes.count, bytes[index] == UInt8(ascii: ".") {
+                index += 1
+                guard digits() > 0 else { throw ParseError(offset: index) }
+            }
+            if index < bytes.count, bytes[index] == UInt8(ascii: "e") || bytes[index] == UInt8(ascii: "E") {
+                index += 1
+                if index < bytes.count, bytes[index] == UInt8(ascii: "+") || bytes[index] == UInt8(ascii: "-") { index += 1 }
+                guard digits() > 0 else { throw ParseError(offset: index) }
+            }
             return String(decoding: bytes[start..<index], as: UTF8.self)
+        }
+
+        static func isDigit(_ byte: UInt8) -> Bool { byte >= 0x30 && byte <= 0x39 }
+        static func isHexDigit(_ byte: UInt8) -> Bool {
+            isDigit(byte) || (byte >= 0x41 && byte <= 0x46) || (byte >= 0x61 && byte <= 0x66)
         }
 
         mutating func literal(_ word: String) throws -> String {
@@ -134,16 +183,19 @@ enum JSONText {
 
     /// Two-space indented ("key": value), or minified. `sortKeys` orders each object's
     /// members by key (stable, so duplicate keys keep their order).
-    static func write(_ value: Value, pretty: Bool, sortKeys: Bool) -> String {
+    /// Throws `OutputTooLarge` once the text passes `limit` UTF-8 bytes.
+    static func write(_ value: Value, pretty: Bool, sortKeys: Bool, limit: Int = .max) throws -> String {
         var out = ""
-        write(value, pretty: pretty, sortKeys: sortKeys, depth: 0, into: &out)
+        try write(value, pretty: pretty, sortKeys: sortKeys, depth: 0, limit: limit, into: &out)
         return out
     }
 
-    private static func write(_ value: Value, pretty: Bool, sortKeys: Bool, depth: Int, into out: inout String) {
-        func newline(_ level: Int) {
+    private static func write(_ value: Value, pretty: Bool, sortKeys: Bool, depth: Int, limit: Int,
+                              into out: inout String) throws {
+        func newline(_ level: Int) throws {
             guard pretty else { return }
             out += "\n" + String(repeating: "  ", count: level)
+            if out.utf8.count > limit { throw OutputTooLarge() }
         }
         switch value {
         case .scalar(let text):
@@ -153,10 +205,10 @@ enum JSONText {
             out += "["
             for (index, item) in items.enumerated() {
                 if index > 0 { out += "," }
-                newline(depth + 1)
-                write(item, pretty: pretty, sortKeys: sortKeys, depth: depth + 1, into: &out)
+                try newline(depth + 1)
+                try write(item, pretty: pretty, sortKeys: sortKeys, depth: depth + 1, limit: limit, into: &out)
             }
-            newline(depth)
+            try newline(depth)
             out += "]"
         case .object(let members):
             guard !members.isEmpty else { out += "{}"; return }
@@ -168,11 +220,11 @@ enum JSONText {
             out += "{"
             for (index, member) in ordered.enumerated() {
                 if index > 0 { out += "," }
-                newline(depth + 1)
+                try newline(depth + 1)
                 out += member.key + (pretty ? ": " : ":")
-                write(member.value, pretty: pretty, sortKeys: sortKeys, depth: depth + 1, into: &out)
+                try write(member.value, pretty: pretty, sortKeys: sortKeys, depth: depth + 1, limit: limit, into: &out)
             }
-            newline(depth)
+            try newline(depth)
             out += "}"
         }
     }

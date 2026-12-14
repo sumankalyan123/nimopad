@@ -586,11 +586,18 @@ public struct SyntaxStateCache: Sendable {
 
     public mutating func reset() { states = [.normal] }
 
-    /// State at the start of 0-based `line`, lexing earlier lines as needed.
-    public mutating func state(atLine line: Int, lexer: Lexer, text: NSString, lines: LineIndex) -> LexState {
+    /// State at the start of 0-based `line`, lexing earlier lines as needed. Lines longer
+    /// than `maxLineLength` aren't lexed (they aren't coloured either): the next line starts
+    /// fresh, as the highlighter does, so a multi-megabyte minified line costs nothing.
+    public mutating func state(atLine line: Int, lexer: Lexer, text: NSString, lines: LineIndex,
+                               maxLineLength: Int = .max) -> LexState {
         while states.count <= line {
             let current = states.count - 1
             let range = Self.contentRange(ofLine: current, text: text, lines: lines)
+            if range.length > maxLineLength {
+                states.append(.normal)
+                continue
+            }
             let (_, end) = lexer.tokenize(text, line: range, state: states[current])
             states.append(end)
         }
