@@ -132,7 +132,7 @@ final class WorkspaceContentViewController: NSViewController {
     /// Shows or hides the Find in Files panel (its height is remembered).
     func setFindPanelVisible(_ visible: Bool) {
         _ = view
-        findPanel.isHidden = !visible
+        if visible { findPanel.showFadingIn() } else { findPanel.isHidden = true }
         findPanelHandle.isHidden = !visible
         let saved = UserDefaults.standard.double(forKey: "findPanelHeight")
         if visible { findPanelHeight.constant = saved >= 120 ? saved : 260 }
@@ -170,6 +170,7 @@ final class WorkspaceContentViewController: NSViewController {
         }
         visibleEditor = editor
         welcome.isHidden = editor != nil
+        statusBar.showsContent = editor != nil
         updateTabRow()
         if editor == nil { refreshWelcome() }
         guard let editor, editor.view.superview !== editorHost else { return }

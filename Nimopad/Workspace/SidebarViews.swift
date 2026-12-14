@@ -714,10 +714,13 @@ final class SidebarHeaderCell: NSTableCellView {
 
     func configure(title text: String, expanded: Bool, count number: Int?, buttons: [SidebarButton]) {
         let palette = SidebarPalette.current(for: effectiveAppearance)
+        let truncating = NSMutableParagraphStyle()
+        truncating.lineBreakMode = .byTruncatingMiddle      // long folder names end in "…", not mid-letter
         title.attributedStringValue = NSAttributedString(string: text.uppercased(), attributes: [
             .font: NSFont.systemFont(ofSize: 10.5, weight: .bold),
             .foregroundColor: palette.secondary,
             .kern: 0.6,
+            .paragraphStyle: truncating,
         ])
         setExpanded(expanded)
         count.value = number

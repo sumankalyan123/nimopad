@@ -43,6 +43,11 @@ enum MarkdownRenderer {
                     // background (else a code block's tint bleeds onto the line above).
                     var separator = attributes(for: components, inline: nil, style: style)
                     separator[.backgroundColor] = nil
+                    if let paragraph = separator[.paragraphStyle] as? NSParagraphStyle, !paragraph.textBlocks.isEmpty,
+                       let plain = paragraph.mutableCopy() as? NSMutableParagraphStyle {
+                        plain.textBlocks = []           // the code panel starts with the code, not the line before
+                        separator[.paragraphStyle] = plain
+                    }
                     let isSameRow = row != nil && row?.identity == lastRow
                     output.append(NSAttributedString(string: isSameRow ? "\t" : "\n", attributes: separator))
                 }
@@ -88,6 +93,18 @@ enum MarkdownRenderer {
         return "•\t"
     }
 
+    /// The panel behind code blocks: the code background, with room around the code.
+    private static func codeBlock(_ style: Style) -> NSTextBlock {
+        let block = NSTextBlock()
+        block.backgroundColor = style.codeBackground
+        block.setContentWidth(100, type: .percentageValueType)
+        block.setWidth(12, type: .absoluteValueType, for: .padding, edge: .minX)
+        block.setWidth(12, type: .absoluteValueType, for: .padding, edge: .maxX)
+        block.setWidth(8, type: .absoluteValueType, for: .padding, edge: .minY)
+        block.setWidth(8, type: .absoluteValueType, for: .padding, edge: .maxY)
+        return block
+    }
+
     private static func attributes(for components: [PresentationIntent.IntentType], inline: InlinePresentationIntent?,
                                     style: Style) -> [NSAttributedString.Key: Any] {
         var size = style.baseSize
@@ -112,12 +129,11 @@ enum MarkdownRenderer {
             case .codeBlock:
                 monospaced = true
                 size = style.baseSize * 0.9
-                background = style.codeBackground
                 color = style.codeText
                 paragraph.lineHeightMultiple = 1.15
-                paragraph.headIndent = 12
-                paragraph.firstLineHeadIndent = 12
                 paragraph.paragraphSpacingBefore = style.baseSize * 0.4
+                // One full-width panel behind the whole block (not just behind the letters).
+                paragraph.textBlocks = [codeBlock(style)]
             case .tableHeaderRow:
                 weight = .semibold
             case .table:

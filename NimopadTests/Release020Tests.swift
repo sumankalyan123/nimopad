@@ -87,6 +87,19 @@ final class Release020Tests: XCTestCase {
         XCTAssertEqual(history.text(of: try XCTUnwrap(history.versions(key: key).last), key: key), "first\nsecond\nthird\n")
     }
 
+    func testHistoryWindowSummarySaysAgeAndWhetherItDiffers() {
+        let now = Date()
+        let fresh = HistoryVersion(id: "a", date: now.addingTimeInterval(-5), kind: .saved, length: 3, hash: "x")
+        XCTAssertEqual(HistoryWindowController.summary(of: fresh, text: "abc", current: "abc", now: now),
+                       "From a moment ago · Same as the tab now")
+        let older = HistoryVersion(id: "b", date: now.addingTimeInterval(-3600), kind: .saved, length: 3, hash: "y")
+        let line = HistoryWindowController.summary(of: older, text: "abc", current: "abd", now: now)
+        XCTAssertTrue(line.hasPrefix("From "), line)
+        XCTAssertFalse(line.contains("moment"), line)
+        XCTAssertTrue(line.hasSuffix("Different from the tab now"), line)
+        XCTAssertEqual(HistoryWindowController.summary(of: fresh, text: nil, current: "abc", now: now), "From a moment ago")
+    }
+
     func testHistoryWindowRestoresAVersionAsOneUndo() async throws {
         let file = url("a.txt")
         try "old text\n".write(to: file, atomically: true, encoding: .utf8)
@@ -568,7 +581,7 @@ final class Release020Tests: XCTestCase {
         XCTAssertEqual(table.tableView.numberOfRows, 2)
         XCTAssertEqual(table.tableView.tableColumns.map(\.title), ["name", "city", "age"])
         XCTAssertEqual(table.summaryLabel.stringValue, "2 rows × 3 columns")
-        let cell = table.tableView(table.tableView, viewFor: table.tableView.tableColumns[0], row: 1) as? NSTextField
+        let cell = (table.tableView(table.tableView, viewFor: table.tableView.tableColumns[0], row: 1) as? NSTableCellView)?.textField
         XCTAssertEqual(cell?.stringValue, "Lin; Q")
         table.headerCheckbox.performClick(nil)
         XCTAssertEqual(table.tableView.numberOfRows, 3, "the first row is data now")
@@ -589,11 +602,12 @@ final class Release020Tests: XCTestCase {
         let tree = editor.dataPreview
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in tree.render(document.textStorage.string) { done.resume() } }
         let outline = tree.outlineView
-        XCTAssertEqual(tree.summaryLabel.stringValue, "{2 keys}")
+        XCTAssertTrue(tree.summaryLabel.stringValue.hasPrefix("Object, 2 keys"), tree.summaryLabel.stringValue)
         outline.expandItem(nil, expandChildren: true)
         let paths = (0..<outline.numberOfRows).compactMap { (outline.item(atRow: $0) as? JSONNode)?.path }
-        XCTAssertEqual(paths, [".", ".users", ".users[0]", ".users[0].name", ".users[0].tags", ".users[0].tags[0]", ".count"])
-        outline.selectRowIndexes([3], byExtendingSelection: false)
+        XCTAssertEqual(paths, [".users", ".users[0]", ".users[0].name", ".users[0].tags", ".users[0].tags[0]", ".count"],
+                       "the tree starts with the top-level keys")
+        outline.selectRowIndexes([2], byExtendingSelection: false)
         tree.copyPath(nil)
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), ".users[0].name")
         tree.copyValue(nil)
@@ -660,18 +674,18 @@ final class Release020Tests: XCTestCase {
     // MARK: Shortcuts
 
     func testShortcutsActions() async throws {
-        var newNote = NewNoteIntent()
+        let newNote = NewNoteIntent()
         newNote.text = "from Shortcuts"
         _ = try await newNote.perform()
         let note = try XCTUnwrap(workspace.activeDocument)
         XCTAssertEqual(note.textStorage.string, "from Shortcuts")
 
-        var add = AddToNoteIntent()
+        let add = AddToNoteIntent()
         add.text = "more"
         _ = try await add.perform()
         XCTAssertEqual(note.textStorage.string, "from Shortcuts\nmore\n")
 
-        var read = FrontTabTextIntent()
+        let read = FrontTabTextIntent()
         read.selectionOnly = false
         let all = try await read.perform()
         XCTAssertEqual(all.value, "from Shortcuts\nmore\n")

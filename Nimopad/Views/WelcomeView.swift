@@ -87,11 +87,11 @@ struct WelcomeView: View {
                 SectionTitle("Tips")
                 // A grid: the keys column is as wide as the widest key, so each tip reads as one line.
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    Tip(keys: "⌃⌥N", text: "A new note from any app")
+                    Tip(keys: "⌥⌘Y", text: "Version history of a file")
+                    Tip(keys: "⇧⌘M", text: "Preview Markdown, CSV and JSON")
+                    Tip(keys: "⌃⇧R", text: "Record a macro (⌃⇧P plays it)")
                     Tip(keys: "⌘L", text: "Go to a line")
-                    Tip(keys: "⇧⌘M", text: "Markdown preview")
-                    Tip(keys: "⌥⌘P", text: "Pin the current tab")
-                    Tip(keys: "⌃Tab", text: "Next tab")
-                    Tip(keys: "⌥⌘I", text: "Show invisible characters")
                 }
                 Label("Unsaved tabs are kept safely — even after a crash.", systemImage: "lock.shield")
                     .font(.callout).foregroundStyle(.secondary).padding(.top, 4)

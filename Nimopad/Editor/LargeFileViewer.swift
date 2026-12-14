@@ -14,7 +14,10 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
     private let scroller = NSScroller()
     /// Sideways, for lines wider than the window (the trackpad works too).
     let horizontalScroller = NSScroller(frame: NSRect(x: 0, y: 0, width: 200, height: 15))
-    private let caseButton = NSButton()
+    private let caseButton = ToggleButton()
+    /// The banner's icon: a log, or a big file.
+    private let bannerIcon = NSImageView()
+    private var bannerSymbol = ""
     // Read by deinit, which may run on any thread; cancelling a task is safe from anywhere.
     nonisolated(unsafe) private var indexTask: Task<Void, Never>?
     nonisolated(unsafe) private var findTask: Task<Void, Never>?
@@ -29,9 +32,9 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
     // Log tools: a second bar under the banner.
     let filterField = NSSearchField()
     let filterModePopUp = NSPopUpButton(frame: .zero, pullsDown: false)
-    let filterRegexButton = NSButton(title: ".*", target: nil, action: nil)
+    let filterRegexButton = ToggleButton(title: ".*", target: nil, action: nil)
     let filterStatus = NSTextField(labelWithString: "")
-    let followButton = NSButton()
+    let followButton = ToggleButton()
     let jumpButton = NSButton(title: String(localized: "Jump to Time…"), target: nil, action: nil)
     nonisolated(unsafe) private var filterTask: Task<Void, Never>?
     private var followTimer: Timer?
@@ -63,7 +66,7 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
     private func build() {
         let banner = NSView()
         banner.translatesAutoresizingMaskIntoConstraints = false
-        let icon = NSImageView(image: NSImage(systemSymbolName: "bolt.horizontal.circle", accessibilityDescription: nil) ?? NSImage())
+        let icon = bannerIcon
         icon.contentTintColor = .secondaryLabelColor
         infoLabel.font = .systemFont(ofSize: 12)
         infoLabel.textColor = .secondaryLabelColor
@@ -253,7 +256,7 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         jumpButton.target = self
         jumpButton.action = #selector(jumpToTime(_:))
         jumpButton.toolTip = String(localized: "Go to the first line at or after a time")
-        followButton.title = String(localized: "Follow")
+        followButton.titles = (String(localized: "Following"), String(localized: "Follow"))
         followButton.image = NSImage(systemSymbolName: "arrow.down.to.line", accessibilityDescription: nil)
         followButton.imagePosition = .imageLeading
         followButton.setButtonType(.pushOnPushOff)
@@ -494,6 +497,11 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
             infoLabel.stringValue = String(localized: "Read-only · one line is \(longLine.formatted()) characters long")
             infoLabel.toolTip = String(localized: "Opened in the fast viewer: the editor takes seconds to lay out a line this long. Lines are shown up to 4,000 characters; Find searches all of it. Open as Text to edit (slow).")
             return
+        }
+        let symbol = textView.showsLevels ? "doc.text.magnifyingglass" : "bolt.horizontal.circle"
+        if bannerSymbol != symbol {
+            bannerSymbol = symbol
+            bannerIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
         if file.isIndexed {
             let kind = textView.showsLevels ? String(localized: "Log, read-only") : String(localized: "Large file, read-only")

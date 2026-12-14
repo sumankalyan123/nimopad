@@ -39,8 +39,15 @@ final class LineNumberGutter: NSRulerView {
         let digits = max(3, String(lineIndex().lineCount).count)
         let digitWidth = ("8" as NSString).size(withAttributes: [.font: numberFont]).width
         let thickness = (CGFloat(digits) * digitWidth + 26).rounded()
-        if abs(thickness - ruleThickness) > 0.5 { ruleThickness = thickness }
+        if abs(thickness - ruleThickness) > 0.5 {
+            let old = ruleThickness
+            ruleThickness = thickness
+            onThicknessChange?(old)
+        }
     }
+
+    /// The column got wider or narrower (more digits): the editor moves its text to match.
+    var onThicknessChange: ((_ old: CGFloat) -> Void)?
 
     override func draw(_ dirtyRect: NSRect) {
         let area = dirtyRect.intersection(bounds)

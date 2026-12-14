@@ -535,7 +535,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         let row = outlineView.row(forItem: item)
         if let document = item as? TextDocument {
             let isActive = document === workspace?.activeDocument
-            let icon = document.isPinned
+            let icon = document.isPrivate
+                ? NSImage(systemSymbolName: "lock.fill", accessibilityDescription: "Private")?
+                    .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+                : document.isPinned
                 ? NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinned")?
                     .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [Theme.current(for: outlineView.effectiveAppearance).accent])))
                 : FileIcon.image(for: document.fileURL ?? URL(fileURLWithPath: "/x.\(document.language.extensions.sorted().first ?? "txt")"))

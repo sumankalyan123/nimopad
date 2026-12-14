@@ -5,6 +5,20 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.2.1 — 2026-12-14
+
+A design pass: the 0.2 features look and feel finished.
+
+- **Text no longer hides under the line numbers.** In some tabs (JSON, after changing the font size) the start of each line sat under the line numbers, and wrapped lines ran past the right edge. Both are fixed.
+- **Options show when they're on.** Match Case, Whole Words, Regular Expression and Follow turn the accent colour when on; Follow reads "Following".
+- **Panels fade in** (the find bar, Find in Files, previews and notices) instead of popping up. Reduce Motion turns this off.
+- **Settings has four tabs:** General, Files, Features and Updates.
+- **Previews:** the CSV table has cleaner rows and right-aligned number columns. The JSON tree starts at the top-level keys. Markdown code blocks get a full-width panel.
+- **Replace Preview** says what will be replaced with what, and its rows line up.
+- **Private tabs** show a lock in the sidebar and "Private" in the status bar. The password notice is one tidy line.
+- **Version History** says how old a version is and whether it matches the tab now.
+- The start screen's tips cover the new features. The command palette has a rounded selection. Long folder names end in "…".
+
 ## 0.2.0 — 2026-12-14
 
 Version history, a log viewer, quick notes from anywhere, macros, and more.

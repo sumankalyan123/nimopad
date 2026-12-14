@@ -124,6 +124,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         scrollView.verticalRulerView = gutter
         scrollView.hasVerticalRuler = true
         gutter.clientView = textView
+        gutter.onThicknessChange = { [weak self] old in
+            guard let self else { return }
+            self.fitTextBesideGutter(oldInset: self.scrollView.rulersVisible ? old : 0)
+        }
         view = container
 
         let center = NotificationCenter.default
@@ -193,9 +197,11 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         layoutManager.showsInvisibles = EditorSettings.showInvisibles
         textView.highlightsCurrentLine = EditorSettings.highlightCurrentLine
         textView.autoClosesBrackets = EditorSettings.autoCloseBrackets
+        let oldInset = gutterInset
         scrollView.rulersVisible = EditorSettings.showLineNumbers
         gutter.setFontSize(font.pointSize)
         applyWrap(EditorSettings.wrapLines)
+        fitTextBesideGutter(oldInset: oldInset)
         applyTheme()
     }
 
@@ -222,6 +228,26 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         }
     }
 
+    /// Room the line numbers take at the left of the scroll area.
+    private var gutterInset: CGFloat { scrollView.rulersVisible ? gutter.ruleThickness : 0 }
+
+    /// The line numbers changed width (or were shown or hidden): keep the text beside them,
+    /// not under them, and as wide as the room left.
+    private func fitTextBesideGutter(oldInset: CGFloat) {
+        let clip = scrollView.contentView
+        let inset = gutterInset
+        // AppKit shifts the text right by the column's width; it doesn't redo that when the
+        // width changes. (A position the user scrolled to sideways is left alone.)
+        if abs(clip.bounds.origin.x + oldInset) < 0.5 || (EditorSettings.wrapLines && clip.bounds.origin.x != -inset) {
+            clip.scroll(to: NSPoint(x: -inset, y: clip.bounds.origin.y))
+            scrollView.reflectScrolledClipView(clip)
+        }
+        if EditorSettings.wrapLines {
+            let width = scrollView.contentSize.width - inset
+            if width > 0, abs(textView.frame.width - width) > 0.5 { textView.setFrameSize(NSSize(width: width, height: textView.frame.height)) }
+        }
+    }
+
     private func applyWrap(_ wrap: Bool) {
         guard let container = textView.textContainer else { return }
         let huge = CGFloat.greatestFiniteMagnitude
@@ -230,7 +256,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             textView.isHorizontallyResizable = false
             textView.autoresizingMask = [.width]
             container.widthTracksTextView = true
-            let width = scrollView.contentSize.width
+            // The line numbers float over the left of the scroll area: the text gets the rest
+            // (as wide as the whole area, wrapped lines would run past the right edge).
+            let width = scrollView.contentSize.width - gutterInset
             if width > 0 { textView.setFrameSize(NSSize(width: width, height: textView.frame.height)) }
         } else {
             scrollView.hasHorizontalScroller = true
@@ -239,6 +267,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             container.widthTracksTextView = false
             container.size = NSSize(width: huge, height: huge)
         }
+        // Changing scrollers can leave the text area under the line numbers until the next
+        // resize: place them again now.
+        scrollView.tile()
     }
 
     // MARK: Updates
@@ -261,10 +292,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func setPreviewVisible(_ visible: Bool) {
         let kind = visible ? (previewKind ?? .markdown) : nil      // asked for directly: Markdown
         isShowingPreview = kind != nil
-        preview.isHidden = kind != .markdown
+        if kind == .markdown { preview.showFadingIn() } else { preview.isHidden = true }
         if kind == .table || kind == .tree {
             dataPreview.setMode(kind == .table ? .table : .tree)
-            dataPreview.isHidden = false
+            dataPreview.showFadingIn()
         } else {
             dataPreviewStorage?.isHidden = true
         }
@@ -334,7 +365,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     private func showSecretsNotice() {
         guard secretsNotice == nil else { return }
         let notice = NoticeBar(symbol: "key.fill",
-                               message: String(localized: "This tab seems to contain a password or key. Make it private, and Nimopad won't write its text to disk or keep its versions."))
+                               title: String(localized: "This tab seems to contain a password or key."),
+                               detail: String(localized: "Private tabs are never saved to disk or kept in version history."))
         notice.addButton(String(localized: "Make Private")) { [weak self] in
             self?.textDocument?.isPrivate = true
             self?.hideSecretsNotice()
@@ -344,8 +376,12 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             self?.hideSecretsNotice()
         }
         notice.setContentHuggingPriority(.required, for: .vertical)
+        notice.isHidden = true
         column.insertArrangedSubview(notice, at: 0)
+        notice.leadingAnchor.constraint(equalTo: column.leadingAnchor).isActive = true
+        notice.trailingAnchor.constraint(equalTo: column.trailingAnchor).isActive = true
         secretsNotice = notice
+        notice.showFadingIn()
     }
 
     func hideSecretsNotice() {
@@ -387,6 +423,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func updateStatus() {
         guard let document = textDocument, let statusBar else { return }
         if let viewer = largeViewer {
+            statusBar.privateLabel.isHidden = true
             let line = viewer.textView.currentLine + 1
             statusBar.positionLabel.stringValue = String(localized: "Ln \(line.formatted())")
             statusBar.selectionLabel.stringValue = String(localized: "Read-only")
@@ -398,6 +435,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             statusBar.setTitle(document.language.name, for: statusBar.languageButton)
             return
         }
+        statusBar.privateLabel.isHidden = !document.isPrivate
         let index = document.lineIndex
         let selection = textView.selectedRange()
         let line = index.lineNumber(at: selection.location)
@@ -555,7 +593,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         case .showFindInterface, .showReplaceInterface:
             let bar = findBar
             let opening = bar.isHidden
-            bar.isHidden = false
+            bar.showFadingIn()
             if action == .showReplaceInterface { bar.showsReplace = true } else if opening { bar.showsReplace = false }
             // The selection (a word or a short phrase) becomes the search, else the last one.
             if !selection.isEmpty, selection.count < 200, !selection.contains(where: \.isNewline) {
@@ -760,7 +798,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             [NSView(), hex],
         ])
         grid.column(at: 1).width = 100
-        grid.frame = NSRect(x: 0, y: 0, width: 220, height: 110)
+        grid.rowSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
+        grid.frame = NSRect(origin: .zero, size: grid.fittingSize)
         alert.accessoryView = grid
         alert.addButton(withTitle: String(localized: "Insert"))
         alert.addButton(withTitle: String(localized: "Cancel"))
