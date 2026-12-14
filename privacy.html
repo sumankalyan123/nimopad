@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy — Nimopad</title>
+<meta name="description" content="Nimopad collects nothing. Your text never leaves your Mac.">
+<link rel="icon" href="icon.png">
+<style>
+  :root { --bg:#16181D; --panel:#1D2026; --line:#2A2E36; --text:#D7DBE2; --dim:#8A919D; --accent:#2DD4B0; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#FFFFFF; --panel:#F6F7F9; --line:#E3E6EB; --text:#16181D; --dim:#5B6270; --accent:#0B7D69; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font: 16px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 64px 24px 48px; }
+  header { display:flex; gap:24px; align-items:center; }
+  header img { width:112px; height:112px; filter: drop-shadow(0 10px 22px rgba(0,0,0,.28)); }
+  h1 { font-size: 40px; letter-spacing:-.02em; margin:0; }
+  .tagline { color:var(--dim); margin:4px 0 0; font-size:18px; }
+  .download { margin:40px 0 8px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; }
+  .button { display:inline-flex; align-items:center; gap:10px; background:var(--accent); color:#0B1512;
+            font-weight:600; padding:13px 22px; border-radius:11px; text-decoration:none; font-size:17px; }
+  .button:hover { filter: brightness(1.08); }
+  .meta { color:var(--dim); font-size:14px; }
+  section { margin-top:44px; }
+  h2 { font-size:15px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:0 0 12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px 22px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:12px; }
+  .grid div b { display:block; }
+  .grid div span { color:var(--dim); font-size:14px; }
+  ol, ul { margin:6px 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .notes h3 { font-size:15px; margin:14px 0 4px; }
+  code, kbd { font: 13px ui-monospace, "SF Mono", Menlo, monospace; background:var(--line); padding:1px 5px; border-radius:5px; }
+  .note { color:var(--dim); font-size:14px; margin-top:10px; }
+  footer { margin-top:56px; color:var(--dim); font-size:13px; border-top:1px solid var(--line); padding-top:18px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="./">← Nimopad</a></p>
+  <h1>Privacy</h1>
+  <p class="tagline">Nimopad collects nothing. Your text never leaves your Mac.</p>
+
+  <section>
+    <h2>What Nimopad does</h2>
+    <div class="card">
+      <ul>
+        <li>It opens, shows and saves only the files and folders you choose. They stay on your Mac.</li>
+        <li>It keeps your open tabs, and the unsaved text in them, in its own folder on your Mac, so nothing is lost when you quit.</li>
+        <li>It has no accounts, no analytics, no advertising and no tracking. It sends no information about you, your files or how you use it.</li>
+        <li>Problems are written to your Mac's own system log (Console), with file names hidden. That log stays on your Mac unless you choose to share it.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>Checking for updates</h2>
+    <div class="card">
+      <p>The version from this website can check for updates, if you allow it. To do that it downloads the update list from this website (on GitHub Pages) and, when you install an update, the new version from GitHub. Like any website, GitHub sees your IP address when your Mac fetches these files. Nimopad sends nothing else, and the update list is signed, so Nimopad installs only versions made by its developer.</p>
+      <p>You can turn update checks off in Nimopad ▸ Settings.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Questions</h2>
+    <div class="card">
+      <p>Ask on <a href="https://github.com/sumankalyan123/nimopad/issues">GitHub</a>.</p>
+    </div>
+  </section>
+
+  <footer>
+    Updated 14 December 2026 · <a href="./">Nimopad</a>
+  </footer>
+</main>
+</body>
+</html>
