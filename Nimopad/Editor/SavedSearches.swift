@@ -49,7 +49,7 @@ enum SavedSearches {
     static func menu(current: @escaping @MainActor () -> SavedSearch?, apply: @escaping @MainActor (SavedSearch) -> Void,
                      window: @escaping @MainActor () -> NSWindow?) -> NSMenu {
         let menu = NSMenu()
-        let header = NSMenuItem()      // a pull-down button shows its first item as its face
+        let header = NSMenuItem(title: "", action: nil, keyEquivalent: "")   // a pull-down button shows its first item as its face
         header.image = NSImage(systemSymbolName: "bookmark", accessibilityDescription: String(localized: "Saved searches"))
         menu.addItem(header)
         menu.addItem(ClosureMenuItem(title: String(localized: "Save Search…")) {

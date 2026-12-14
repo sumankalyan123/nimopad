@@ -84,7 +84,7 @@ final class QuickCapture: NSObject {
         workspace.showWindow(nil)
         guard let document = try? NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as? TextDocument else { return nil }
         if !text.isEmpty {
-            document.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: text)
+            document.setText(text)
             document.updateChangeCount(.changeDone)
         }
         lastNoteID = document.sessionID

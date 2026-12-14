@@ -44,6 +44,7 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
         top.translatesAutoresizingMaskIntoConstraints = false
         addSubview(top)
 
+        tableView.style = .plain
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.columnAutoresizingStyle = .noColumnAutoresizing
         tableView.gridStyleMask = [.solidVerticalGridLineMask]
@@ -96,6 +97,17 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
             top.heightAnchor.constraint(equalToConstant: 22),
         ])
         setMode(.table)
+    }
+
+    /// The editor's background, and the tab-bar colour behind the summary line.
+    override func draw(_ dirtyRect: NSRect) {
+        let theme = Theme.current(for: effectiveAppearance)
+        theme.background.setFill()
+        dirtyRect.intersection(bounds).fill()
+        theme.tabBarBackground.setFill()
+        NSRect(x: 0, y: bounds.height - 30, width: bounds.width, height: 30).intersection(dirtyRect).fill()
+        theme.separator.setFill()
+        NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
     }
 
     func setMode(_ mode: Mode) {
@@ -158,7 +170,8 @@ final class DataPreviewView: NSView, NSTableViewDataSource, NSTableViewDelegate,
             column.title = index < header.count && !header[index].isEmpty ? header[index] : String(localized: "Column \(index + 1)")
             // As wide as the widest of the first rows (within reason).
             let widest = sample.map { $0.count > index ? $0[index].count : 0 }.max() ?? 0
-            column.width = min(max(CGFloat(max(widest, column.title.count)) * font.maximumAdvancement.width * 0.62 + 16, 40), 360)
+            let advance = ("0" as NSString).size(withAttributes: [.font: font]).width   // monospaced: every character this wide
+            column.width = min(max(CGFloat(max(widest, column.title.count)) * advance + 24, 44), 360)
             tableView.addTableColumn(column)
         }
         tableView.reloadData()

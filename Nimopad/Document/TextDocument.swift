@@ -523,6 +523,14 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         return true
     }
 
+    /// Puts `text` into the tab (a new note, a version opened as a tab), in the editor's
+    /// font and colours — plain text put straight into the storage would be black on Ink.
+    func setText(_ text: String) {
+        let attributes = editor?.textView.typingAttributes ?? [:]
+        textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length),
+                                      with: NSAttributedString(string: text, attributes: attributes))
+    }
+
     // MARK: Line index upkeep
 
     nonisolated func textStorage(_ storage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,

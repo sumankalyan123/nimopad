@@ -253,7 +253,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         NSDocumentController.shared.addDocument(copy)
         copy.makeWindowControllers()
         copy.showWindows()
-        copy.textStorage.replaceCharacters(in: NSRange(location: 0, length: copy.textStorage.length), with: text)
+        copy.setText(text)
         copy.updateChangeCount(.changeDone)      // an unsaved tab, kept like any other
         WorkspaceWindowController.shared.activate(copy)
     }
