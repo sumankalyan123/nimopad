@@ -94,7 +94,7 @@ final class WhatsNewWindowController: NSWindowController {
     private init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 460),
                               styleMask: [.titled, .closable], backing: .buffered, defer: true)
-        window.title = "What's New in Nimopad"
+        window.title = String(localized: "What's New in Nimopad")
         window.isReleasedWhenClosed = false
         super.init(window: window)
     }
@@ -104,14 +104,14 @@ final class WhatsNewWindowController: NSWindowController {
 
     /// Every version's notes (Help ▸ What's New in Nimopad).
     func showAll() {
-        show(entries: Changelog.entries(in: Self.changelog), title: "What's New in Nimopad")
+        show(entries: Changelog.entries(in: Self.changelog), title: String(localized: "What's New in Nimopad"))
     }
 
     /// Just what changed since `old` (after an update).
     func showChanges(since old: String) {
         let entries = Changelog.entries(in: Self.changelog, after: old, upTo: AppInfo.version)
         guard !entries.isEmpty else { return }
-        show(entries: entries, title: "Nimopad was updated")
+        show(entries: entries, title: String(localized: "Nimopad was updated"))
     }
 
     private func show(entries: [Changelog.Entry], title: String) {

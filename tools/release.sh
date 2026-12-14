@@ -59,6 +59,24 @@ mkdir -p "$WORK" "$OUT"
 say "Nimopad $VERSION (build $BUILD), macOS $MIN_MACOS or later"
 command -v xcodegen >/dev/null && xcodegen generate --quiet
 
+# Every test must pass before anything is built. (NIMO_SKIP_TESTS=1 skips them: only for
+# trying the script itself, never for a release you publish.)
+if (( ! TEST_BUILD )) && [[ "${NIMO_SKIP_TESTS:-0}" != 1 ]]; then
+  say "Running the tests (NimoCore, then the app)…"
+  swift test --package-path Packages/NimoCore > "$WORK/tests-core.log" 2>&1 \
+    || { grep -E "✘|error:" "$WORK/tests-core.log" | tail -20; fail "Core tests failed (log: $WORK/tests-core.log)"; }
+  xcodebuild test -project Nimopad.xcodeproj -scheme Nimopad -derivedDataPath "$WORK/TestDerivedData" \
+    > "$WORK/tests-app.log" 2>&1 \
+    || { grep -E " error:|failed \(" "$WORK/tests-app.log" | tail -20; fail "App tests failed (log: $WORK/tests-app.log)"; }
+  say "Tests passed: $(grep -o 'Test run with [0-9]* tests' "$WORK/tests-core.log" | tail -1 | grep -o '[0-9]*') core, $(grep -o 'Executed [0-9]* tests' "$WORK/tests-app.log" | tail -1 | grep -o '[0-9]*') app"
+elif (( ! TEST_BUILD )); then
+  print -P "%F{yellow}!%f NIMO_SKIP_TESTS=1: tests skipped. Don't publish this build."
+fi
+
+# A fresh build folder every time: macOS clears old files out of temporary folders, and a
+# half-cleared one broke a release ("There is no Info.plist found" for Sparkle).
+rm -rf "$DD"
+
 # Without a Developer ID everything is signed "ad hoc" (no team). The hardened runtime then
 # refuses to load Sparkle.framework ("different Team IDs") and Nimopad quits at launch, so
 # it's only turned on with a Developer ID (Apple requires it for notarization).

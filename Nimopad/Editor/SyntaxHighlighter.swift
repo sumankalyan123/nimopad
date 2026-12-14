@@ -13,6 +13,10 @@ final class SyntaxHighlighter {
     private var pending = false
     /// Lines longer than this (minified files) are left uncoloured to keep typing fast.
     static let maxLineLength = 20_000
+    /// Lines lexed per pass when catching up far down a file (a few milliseconds' work).
+    static let catchUpSlice = 5_000
+    /// True while still catching up (for tests).
+    var isCatchingUp: Bool { pending }
 
     var language: Language {
         didSet {
@@ -71,6 +75,15 @@ final class SyntaxHighlighter {
         layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: whole)
         guard language.family != .plain else { return }
 
+        // Far below what's been lexed (a jump to the end of a big file): catch up a slice at a
+        // time between screen updates, and colour the screen once the state there is known.
+        if firstLine - cache.knownLines > Self.catchUpSlice {
+            if !cache.advance(toward: firstLine, maxLines: Self.catchUpSlice, lexer: lexer, text: text, lines: lines,
+                              maxLineLength: Self.maxLineLength) {
+                setNeedsHighlight()
+                return
+            }
+        }
         var state = cache.state(atLine: firstLine, lexer: lexer, text: text, lines: lines, maxLineLength: Self.maxLineLength)
         for line in firstLine...lastLine {
             let range = SyntaxStateCache.contentRange(ofLine: line, text: text, lines: lines)

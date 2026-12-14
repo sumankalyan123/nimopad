@@ -9,6 +9,19 @@ final class EditorTextView: NSTextView {
     var lineEnding: () -> LineEnding = { .lf }
     /// The file came with mixed line endings and keeps them (no conversion on paste or save).
     var keepsMixedLineEndings: () -> Bool = { false }
+    /// Find menu commands go to the editor's own find bar.
+    var onFindAction: ((NSTextFinder.Action) -> Void)?
+
+    override func performTextFinderAction(_ sender: Any?) {
+        guard let onFindAction else { super.performTextFinderAction(sender); return }
+        let tag = (sender as? NSMenuItem)?.tag ?? (sender as? NSControl)?.tag ?? NSTextFinder.Action.showFindInterface.rawValue
+        onFindAction(NSTextFinder.Action(rawValue: tag) ?? .showFindInterface)
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(performTextFinderAction(_:)), onFindAction != nil { return true }
+        return super.validateUserInterfaceItem(item)
+    }
     /// More cursors than this (Select All Occurrences) would make every keystroke crawl.
     static let maxCursors = 10_000
     var indentation: () -> Indentation = { Indentation(usesTabs: false, width: 4) }
@@ -60,9 +73,21 @@ final class EditorTextView: NSTextView {
         // Extra carets (solid, so they're easy to see).
         guard !extraCursors.isEmpty else { return }
         insertionPointColor.setFill()
-        for range in extraCursors where range.length == 0 {
+        // Only carets in the redrawn area ask for layout (there can be 10,000 of them).
+        let visible = visibleCharacters(in: dirtyRect)
+        for range in extraCursors where range.length == 0 && range.location >= visible.lowerBound && range.location <= visible.upperBound {
             if let caret = caretRect(at: range.location), caret.intersects(dirtyRect) { caret.fill() }
         }
+    }
+
+    /// Characters laid out in `rect` (with the one after, where a caret can stand).
+    private func visibleCharacters(in rect: NSRect) -> ClosedRange<Int> {
+        let length = (string as NSString).length
+        guard let layoutManager, let textContainer else { return 0...length }
+        let box = rect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+        let glyphs = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: box, in: textContainer)
+        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        return characters.location...min(length, NSMaxRange(characters) + 1)
     }
 
     /// Where a caret at `location` is drawn.

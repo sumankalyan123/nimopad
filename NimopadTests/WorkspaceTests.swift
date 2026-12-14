@@ -266,12 +266,11 @@ final class WelcomeAndToolbarTests: XCTestCase {
     }
 
     func testDefaultToolbarHasTheAgreedButtons() {
+        // 0.1.9: the everyday buttons; the rest are in Customize Toolbar.
         XCTAssertEqual(ToolStripConfig.itemIDs,
-                       ["sidebar", "newTab", "open", "openFolder", "save",
-                        "find", "findInFiles", "goToLine",
-                        "wordWrap", "invisibles", "lineNumbers", "preview", "shiftLeft", "shiftRight", "language",
-                        "smaller", "bigger", "compare", "pinTab", "tool.json.format", "tool.lines.sort", "tool.case.upper", "tool.case.lower",
-                        "palette"])
+                       ["sidebar", "newTab", "open", "openFolder", "save", "undo", "redo",
+                        "find", "findInFiles", "goToLine", "wordWrap", "invisibles", "preview", "language",
+                        "smaller", "bigger", "compare", "palette"])
         XCTAssertEqual(Set(strip.buttons.keys), Set(ToolStripConfig.itemIDs))
         for (id, button) in strip.buttons {
             XCTAssertNotNil(button.image, "\(id) has no icon (bad SF Symbol name?)")
@@ -295,7 +294,7 @@ final class WelcomeAndToolbarTests: XCTestCase {
     func testOldSavedListStillGetsNewDefaultButtons() {
         defer { ToolStripConfig.reset() }
         // An earlier version saved the whole list after the user added Copy and Go to Line.
-        ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs + ["compare", "goToLine"])
+        ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs + ["compare", "findInFiles"])
         XCTAssertEqual(ToolStripConfig.itemIDs, ToolStripConfig.defaultIDs, "new default buttons appear")
         // A button removed back then stays removed.
         ToolStripConfig.setLegacyListForTesting(ToolStripConfig.legacyDefaultIDs.filter { $0 != "find" } + ["saveAs"])
@@ -323,7 +322,14 @@ final class WelcomeAndToolbarTests: XCTestCase {
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.count, StripTool.all.count + 2)
     }
 
+    /// 0.1.9 shows a dozen buttons by default: the overflow tests turn every button on.
+    private func showAllButtons() {
+        for tool in StripTool.all where !ToolStripConfig.itemIDs.contains(tool.id) { ToolStripConfig.toggle(tool.id) }
+    }
+
     func testNarrowWindowMovesWholeGroupsIntoTheOverflowMenu() {
+        showAllButtons()
+        defer { ToolStripConfig.reset() }
         let wide = strip.split(forWidth: 2000)
         XCTAssertTrue(wide.overflow.isEmpty, "everything fits in a wide window")
         XCTAssertEqual(Set(wide.shown), Set(ToolStripConfig.itemIDs))
@@ -345,6 +351,8 @@ final class WelcomeAndToolbarTests: XCTestCase {
     }
 
     func testStripStaysOneRowAndOffersTheRestInAMenu() throws {
+        showAllButtons()
+        defer { ToolStripConfig.reset() }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
         let strip = ToolStripView()
         strip.translatesAutoresizingMaskIntoConstraints = false
@@ -371,6 +379,8 @@ final class WelcomeAndToolbarTests: XCTestCase {
     }
 
     func testOverflowMenuItemsWork() throws {
+        showAllButtons()
+        defer { ToolStripConfig.reset() }
         let strip = ToolStripView(frame: NSRect(x: 0, y: 0, width: 300, height: 38))
         strip.layoutSubtreeIfNeeded()
         XCTAssertTrue(strip.overflowIDs.contains("bigger"))
@@ -385,6 +395,8 @@ final class WelcomeAndToolbarTests: XCTestCase {
     }
 
     func testWindowCanBeMadeNarrowAndTheToolbarAdapts() throws {
+        showAllButtons()
+        defer { ToolStripConfig.reset() }
         let window = try XCTUnwrap(workspace.window)
         let original = window.frame
         defer { window.setFrame(original, display: false) }
@@ -444,6 +456,8 @@ final class WelcomeAndToolbarTests: XCTestCase {
     }
 
     func testTextSizeButtonsChangeTheFontSize() throws {
+        showAllButtons()
+        defer { ToolStripConfig.reset() }
         let original = EditorSettings.fontSize
         defer { EditorSettings.fontSize = original }
         EditorSettings.fontSize = 14

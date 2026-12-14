@@ -26,128 +26,130 @@ enum MainMenu {
     // MARK: Menus
 
     private static func appMenu() -> NSMenu {
-        let menu = NSMenu(title: "Nimopad")
-        menu.addItem(item("About Nimopad", #selector(AppDelegate.showAbout(_:))))
+        let menu = NSMenu(title: String(localized: "Nimopad"))
+        menu.addItem(item(String(localized: "About Nimopad"), #selector(AppDelegate.showAbout(_:))))
         menu.addItem(updatesItem())
         menu.addItem(.separator())
-        menu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
+        menu.addItem(item(String(localized: "Settings…"), #selector(AppDelegate.showSettings(_:)), ","))
         menu.addItem(.separator())
-        let services = NSMenu(title: "Services")
-        let servicesItem = item("Services", nil)
+        let services = NSMenu(title: String(localized: "Services"))
+        let servicesItem = item(String(localized: "Services"), nil)
         servicesItem.submenu = services
         NSApp.servicesMenu = services
         menu.addItem(servicesItem)
         menu.addItem(.separator())
-        menu.addItem(item("Hide Nimopad", #selector(NSApplication.hide(_:)), "h"))
-        menu.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
-        menu.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:))))
+        menu.addItem(item(String(localized: "Hide Nimopad"), #selector(NSApplication.hide(_:)), "h"))
+        menu.addItem(item(String(localized: "Hide Others"), #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
+        menu.addItem(item(String(localized: "Show All"), #selector(NSApplication.unhideAllApplications(_:))))
         menu.addItem(.separator())
-        menu.addItem(item("Quit Nimopad", #selector(NSApplication.terminate(_:)), "q"))
+        menu.addItem(item(String(localized: "Quit Nimopad"), #selector(NSApplication.terminate(_:)), "q"))
         return menu
     }
 
     /// Help: updates, release notes, system requirements, website.
     private static func helpMenu() -> NSMenu {
-        let menu = NSMenu(title: "Help")
+        let menu = NSMenu(title: String(localized: "Help"))
         menu.addItem(updatesItem())
-        menu.addItem(item("What's New in Nimopad", #selector(AppDelegate.showWhatsNew(_:))))
-        menu.addItem(item("System Requirements", #selector(AppDelegate.showSystemRequirements(_:))))
+        menu.addItem(item(String(localized: "What's New in Nimopad"), #selector(AppDelegate.showWhatsNew(_:))))
+        menu.addItem(item(String(localized: "System Requirements"), #selector(AppDelegate.showSystemRequirements(_:))))
         menu.addItem(.separator())
-        menu.addItem(item("Nimopad Website", #selector(AppDelegate.openWebsite(_:))))
+        menu.addItem(item(String(localized: "Nimopad Website"), #selector(AppDelegate.openWebsite(_:))))
+        menu.addItem(item(String(localized: "Acknowledgements"), #selector(AppDelegate.showAcknowledgements(_:))))
         return menu
     }
 
     private static func updatesItem() -> NSMenuItem {
-        let entry = item("Check for Updates…", #selector(Updates.checkForUpdates(_:)))
+        let entry = item(String(localized: "Check for Updates…"), #selector(Updates.checkForUpdates(_:)))
         entry.target = Updates.shared
         return entry
     }
 
     private static func fileMenu() -> NSMenu {
-        let menu = NSMenu(title: "File")
-        menu.addItem(item("New Tab", #selector(NSDocumentController.newDocument(_:)), "n"))
-        menu.addItem(item("Open…", #selector(NSDocumentController.openDocument(_:)), "o"))
-        menu.addItem(item("Open Folder…", #selector(WorkspaceWindowController.openFolderPanel(_:)), "O"))
+        let menu = NSMenu(title: String(localized: "File"))
+        menu.addItem(item(String(localized: "New Tab"), #selector(NSDocumentController.newDocument(_:)), "n"))
+        menu.addItem(item(String(localized: "Open…"), #selector(NSDocumentController.openDocument(_:)), "o"))
+        menu.addItem(item(String(localized: "Open Folder…"), #selector(WorkspaceWindowController.openFolderPanel(_:)), "O"))
         // NSDocumentController fills this submenu because it contains "Clear Menu".
-        let recent = NSMenu(title: "Open Recent")
-        recent.addItem(item("Clear Menu", #selector(NSDocumentController.clearRecentDocuments(_:))))
-        let recentItem = item("Open Recent", nil)
+        let recent = NSMenu(title: String(localized: "Open Recent"))
+        recent.addItem(item(String(localized: "Clear Menu"), #selector(NSDocumentController.clearRecentDocuments(_:))))
+        let recentItem = item(String(localized: "Open Recent"), nil)
         recentItem.submenu = recent
         menu.addItem(recentItem)
         menu.addItem(.separator())
-        menu.addItem(item("Close Tab", #selector(WorkspaceWindowController.closeTab(_:)), "w"))
-        menu.addItem(item("Close Other Tabs", #selector(WorkspaceWindowController.closeOtherTabs(_:)), "w", [.command, .option]))
+        menu.addItem(item(String(localized: "Close Tab"), #selector(WorkspaceWindowController.closeTab(_:)), "w"))
+        menu.addItem(item(String(localized: "Close Other Tabs"), #selector(WorkspaceWindowController.closeOtherTabs(_:)), "w", [.command, .option]))
+        menu.addItem(item(String(localized: "Reopen Closed Tab"), #selector(WorkspaceWindowController.reopenClosedTab(_:)), "T"))
         menu.addItem(.separator())
-        menu.addItem(item("Save", #selector(NSDocument.save(_:)), "s"))
-        menu.addItem(item("Save As…", #selector(NSDocument.saveAs(_:)), "S"))
-        menu.addItem(item("Save All", #selector(WorkspaceWindowController.saveAllDocuments(_:)), "s", [.command, .option]))
-        menu.addItem(item("Revert to Saved", #selector(NSDocument.revertToSaved(_:))))
+        menu.addItem(item(String(localized: "Save"), #selector(NSDocument.save(_:)), "s"))
+        menu.addItem(item(String(localized: "Save As…"), #selector(NSDocument.saveAs(_:)), "S"))
+        menu.addItem(item(String(localized: "Save All"), #selector(WorkspaceWindowController.saveAllDocuments(_:)), "s", [.command, .option]))
+        menu.addItem(item(String(localized: "Revert to Saved"), #selector(NSDocument.revertToSaved(_:))))
         menu.addItem(.separator())
-        menu.addItem(item("Print…", #selector(NSDocument.printDocument(_:)), "p"))
+        menu.addItem(item(String(localized: "Print…"), #selector(NSDocument.printDocument(_:)), "p"))
         return menu
     }
 
     private static func editMenu() -> NSMenu {
-        let menu = NSMenu(title: "Edit")
-        menu.addItem(item("Undo", Selector(("undo:")), "z"))
-        menu.addItem(item("Redo", Selector(("redo:")), "Z"))
+        let menu = NSMenu(title: String(localized: "Edit"))
+        menu.addItem(item(String(localized: "Undo"), Selector(("undo:")), "z"))
+        menu.addItem(item(String(localized: "Redo"), Selector(("redo:")), "Z"))
         menu.addItem(.separator())
-        menu.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
-        menu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
-        menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
-        menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+        menu.addItem(item(String(localized: "Cut"), #selector(NSText.cut(_:)), "x"))
+        menu.addItem(item(String(localized: "Copy"), #selector(NSText.copy(_:)), "c"))
+        menu.addItem(item(String(localized: "Paste"), #selector(NSText.paste(_:)), "v"))
+        menu.addItem(item(String(localized: "Select All"), #selector(NSText.selectAll(_:)), "a"))
         menu.addItem(.separator())
 
-        let find = NSMenu(title: "Find")
-        find.addItem(finder("Find…", .showFindInterface, "f"))
-        find.addItem(finder("Find and Replace…", .showReplaceInterface, "f", [.command, .option]))
-        find.addItem(finder("Find Next", .nextMatch, "g"))
-        find.addItem(finder("Find Previous", .previousMatch, "G"))
-        find.addItem(finder("Use Selection for Find", .setSearchString, "e"))
+        let find = NSMenu(title: String(localized: "Find"))
+        find.addItem(finder(String(localized: "Find…"), .showFindInterface, "f"))
+        find.addItem(finder(String(localized: "Find and Replace…"), .showReplaceInterface, "f", [.command, .option]))
+        find.addItem(finder(String(localized: "Find Next"), .nextMatch, "g"))
+        find.addItem(finder(String(localized: "Find Previous"), .previousMatch, "G"))
+        find.addItem(finder(String(localized: "Use Selection for Find"), .setSearchString, "e"))
         find.addItem(.separator())
-        find.addItem(item("Find in Files…", #selector(WorkspaceWindowController.showFindInFiles(_:)), "F"))
-        let findItem = item("Find", nil)
+        find.addItem(item(String(localized: "Find in Files…"), #selector(WorkspaceWindowController.showFindInFiles(_:)), "F"))
+        let findItem = item(String(localized: "Find"), nil)
         findItem.submenu = find
         menu.addItem(findItem)
 
-        let cursors = NSMenu(title: "Multiple Cursors")
-        cursors.addItem(item("Add Next Occurrence", #selector(EditorTextView.selectNextOccurrence(_:)), "d"))
-        cursors.addItem(item("Select All Occurrences", #selector(EditorTextView.selectAllOccurrences(_:)), "L"))
-        cursors.addItem(item("Add Cursor Above", #selector(EditorTextView.addCursorAbove(_:)),
+        let cursors = NSMenu(title: String(localized: "Multiple Cursors"))
+        cursors.addItem(item(String(localized: "Add Next Occurrence"), #selector(EditorTextView.selectNextOccurrence(_:)), "d"))
+        cursors.addItem(item(String(localized: "Select All Occurrences"), #selector(EditorTextView.selectAllOccurrences(_:)), "L"))
+        cursors.addItem(item(String(localized: "Add Cursor Above"), #selector(EditorTextView.addCursorAbove(_:)),
                              String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)), [.command, .option]))
-        cursors.addItem(item("Add Cursor Below", #selector(EditorTextView.addCursorBelow(_:)),
+        cursors.addItem(item(String(localized: "Add Cursor Below"), #selector(EditorTextView.addCursorBelow(_:)),
                              String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)), [.command, .option]))
         cursors.addItem(.separator())
-        let hint = item("⌥-click adds a cursor · ⌥-drag selects a column · Esc ends", nil)
+        let hint = item(String(localized: "⌥-click adds a cursor · ⌥-drag selects a column · Esc ends"), nil)
         hint.isEnabled = false
         cursors.addItem(hint)
-        let cursorsItem = item("Multiple Cursors", nil)
+        let cursorsItem = item(String(localized: "Multiple Cursors"), nil)
         cursorsItem.submenu = cursors
         menu.addItem(cursorsItem)
         return menu
     }
 
     private static func formatMenu() -> NSMenu {
-        let menu = NSMenu(title: "Format")
+        let menu = NSMenu(title: String(localized: "Format"))
         menu.addItem(FormatMenus.submenu("Language", FormatMenus.languageItems()))
         menu.addItem(FormatMenus.submenu("Line Endings", FormatMenus.lineEndingItems()))
         FormatMenus.encodingMenuItems().forEach(menu.addItem)
         menu.addItem(.separator())
         menu.addItem(FormatMenus.submenu("Indentation", FormatMenus.indentationItems()))
-        menu.addItem(item("Shift Right", #selector(EditorTextView.shiftRight(_:)), "]"))
-        menu.addItem(item("Shift Left", #selector(EditorTextView.shiftLeft(_:)), "["))
+        menu.addItem(item(String(localized: "Shift Right"), #selector(EditorTextView.shiftRight(_:)), "]"))
+        menu.addItem(item(String(localized: "Shift Left"), #selector(EditorTextView.shiftLeft(_:)), "["))
         menu.addItem(.separator())
-        menu.addItem(item("Go to Line…", #selector(EditorViewController.goToLine(_:)), "l"))
+        menu.addItem(item(String(localized: "Go to Line…"), #selector(EditorViewController.goToLine(_:)), "l"))
         return menu
     }
 
     private static func toolsMenu() -> NSMenu {
-        let menu = NSMenu(title: "Tools")
-        menu.addItem(item("Command Palette…", #selector(WorkspaceWindowController.showCommandPalette(_:)), "p", [.command, .shift]))
+        let menu = NSMenu(title: String(localized: "Tools"))
+        menu.addItem(item(String(localized: "Command Palette…"), #selector(WorkspaceWindowController.showCommandPalette(_:)), "p", [.command, .shift]))
         menu.addItem(.separator())
-        menu.addItem(item("Compare…", #selector(WorkspaceWindowController.compareTabs(_:)), "c", [.command, .option]))
-        menu.addItem(item("Compare with Clipboard", #selector(WorkspaceWindowController.compareWithClipboard(_:))))
-        menu.addItem(item("Compare with Saved Version", #selector(WorkspaceWindowController.compareWithSavedVersion(_:))))
+        menu.addItem(item(String(localized: "Compare…"), #selector(WorkspaceWindowController.compareTabs(_:)), "c", [.command, .option]))
+        menu.addItem(item(String(localized: "Compare with Clipboard"), #selector(WorkspaceWindowController.compareWithClipboard(_:))))
+        menu.addItem(item(String(localized: "Compare with Saved Version"), #selector(WorkspaceWindowController.compareWithSavedVersion(_:))))
         menu.addItem(.separator())
         var groups: [String] = []
         for tool in TextTool.all where !groups.contains(tool.group) { groups.append(tool.group) }
@@ -163,52 +165,55 @@ enum MainMenu {
     }
 
     private static func viewMenu() -> NSMenu {
-        let menu = NSMenu(title: "View")
-        menu.addItem(item("Hide Sidebar", #selector(WorkspaceWindowController.toggleWorkspaceSidebar(_:)), "s", [.command, .control]))
-        menu.addItem(item("Reveal in Sidebar", #selector(WorkspaceWindowController.revealActiveInSidebar(_:)), "j", [.command, .shift]))
-        menu.addItem(item("Filter Files…", #selector(WorkspaceWindowController.focusSidebarFilter(_:)), "o", [.command, .option]))
+        let menu = NSMenu(title: String(localized: "View"))
+        menu.addItem(item(String(localized: "Hide Sidebar"), #selector(WorkspaceWindowController.toggleWorkspaceSidebar(_:)), "s", [.command, .control]))
+        menu.addItem(item(String(localized: "Reveal in Sidebar"), #selector(WorkspaceWindowController.revealActiveInSidebar(_:)), "j", [.command, .shift]))
+        menu.addItem(item(String(localized: "Filter Files…"), #selector(WorkspaceWindowController.focusSidebarFilter(_:)), "o", [.command, .option]))
         menu.addItem(.separator())
-        menu.addItem(item("Pin Tab", #selector(WorkspaceWindowController.togglePinTab(_:)), "p", [.command, .option]))
-        menu.addItem(item("Show Next Tab", #selector(WorkspaceWindowController.selectNextTab(_:)), "\t", [.control]))
-        menu.addItem(item("Show Previous Tab", #selector(WorkspaceWindowController.selectPreviousTab(_:)), "\t", [.control, .shift]))
-        let tabs = NSMenu(title: "Go to Tab")
+        menu.addItem(item(String(localized: "Pin Tab"), #selector(WorkspaceWindowController.togglePinTab(_:)), "p", [.command, .option]))
+        menu.addItem(item(String(localized: "Show Next Tab"), #selector(WorkspaceWindowController.selectNextTab(_:)), "\t", [.control]))
+        menu.addItem(item(String(localized: "Show Previous Tab"), #selector(WorkspaceWindowController.selectPreviousTab(_:)), "\t", [.control, .shift]))
+        let tabs = NSMenu(title: String(localized: "Go to Tab"))
         for number in 1...9 {
             let entry = item(number == 9 ? "Last Tab" : "Tab \(number)", #selector(WorkspaceWindowController.selectTabByNumber(_:)), "\(number)")
             entry.tag = number
             tabs.addItem(entry)
         }
-        let tabsItem = item("Go to Tab", nil)
+        let tabsItem = item(String(localized: "Go to Tab"), nil)
         tabsItem.submenu = tabs
         menu.addItem(tabsItem)
         menu.addItem(.separator())
-        menu.addItem(item("Markdown Preview", #selector(EditorViewController.toggleMarkdownPreview(_:)), "m", [.command, .shift]))
+        menu.addItem(item(String(localized: "Markdown Preview"), #selector(EditorViewController.toggleMarkdownPreview(_:)), "m", [.command, .shift]))
         menu.addItem(.separator())
-        menu.addItem(item("Word Wrap", #selector(EditorViewController.toggleWordWrap(_:)), "z", [.command, .option]))   // ⌥⌘Z: plain ⌥Z types Ω
-        menu.addItem(item("Show Invisibles", #selector(EditorViewController.toggleInvisibles(_:)), "i", [.command, .option]))
-        menu.addItem(item("Line Numbers", #selector(EditorViewController.toggleLineNumbers(_:))))
-        menu.addItem(item("Highlight Current Line", #selector(EditorViewController.toggleCurrentLineHighlight(_:))))
+        menu.addItem(item(String(localized: "Word Wrap"), #selector(EditorViewController.toggleWordWrap(_:)), "z", [.command, .option]))   // ⌥⌘Z: plain ⌥Z types Ω
+        menu.addItem(item(String(localized: "Show Invisibles"), #selector(EditorViewController.toggleInvisibles(_:)), "i", [.command, .option]))
+        menu.addItem(item(String(localized: "Line Numbers"), #selector(EditorViewController.toggleLineNumbers(_:))))
+        menu.addItem(item(String(localized: "Highlight Current Line"), #selector(EditorViewController.toggleCurrentLineHighlight(_:))))
         menu.addItem(.separator())
-        menu.addItem(item("Bigger", #selector(EditorViewController.makeTextBigger(_:)), "+"))
-        menu.addItem(item("Smaller", #selector(EditorViewController.makeTextSmaller(_:)), "-"))
-        menu.addItem(item("Actual Size", #selector(EditorViewController.makeTextDefaultSize(_:)), "0"))
+        menu.addItem(item(String(localized: "Bigger"), #selector(EditorViewController.makeTextBigger(_:)), "+"))
+        menu.addItem(item(String(localized: "Smaller"), #selector(EditorViewController.makeTextSmaller(_:)), "-"))
+        menu.addItem(item(String(localized: "Actual Size"), #selector(EditorViewController.makeTextDefaultSize(_:)), "0"))
         menu.addItem(.separator())
-        menu.addItem(item("Hide Toolbar", #selector(WorkspaceWindowController.toggleToolStrip(_:)), "t", [.command, .option]))
-        let buttons = NSMenu(title: "Toolbar Buttons")
+        menu.addItem(item(String(localized: "Hide Toolbar"), #selector(WorkspaceWindowController.toggleToolStrip(_:)), "t", [.command, .option]))
+        menu.addItem(item(String(localized: "Customize Toolbar…"), #selector(WorkspaceWindowController.customizeToolStrip(_:))))
+        let buttons = NSMenu(title: String(localized: "Toolbar Buttons"))
         buttons.delegate = ToolStripMenu.shared
-        let buttonsItem = item("Toolbar Buttons", nil)
+        let buttonsItem = item(String(localized: "Toolbar Buttons"), nil)
         buttonsItem.submenu = buttons
         menu.addItem(buttonsItem)
         menu.addItem(.separator())
-        menu.addItem(item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]))
+        menu.addItem(item(String(localized: "Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]))
         return menu
     }
 
     private static func windowMenu() -> NSMenu {
-        let menu = NSMenu(title: "Window")
-        menu.addItem(item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
-        menu.addItem(item("Zoom", #selector(NSWindow.performZoom(_:))))
+        let menu = NSMenu(title: String(localized: "Window"))
+        menu.addItem(item(String(localized: "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m"))
+        menu.addItem(item(String(localized: "Zoom"), #selector(NSWindow.performZoom(_:))))
         menu.addItem(.separator())
-        menu.addItem(item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))))
+        // The red close button hides the workspace window; this (or the Dock icon) brings it back.
+        menu.addItem(item(String(localized: "Nimopad"), #selector(AppDelegate.showWorkspace(_:)), "0"))
+        menu.addItem(item(String(localized: "Bring All to Front"), #selector(NSApplication.arrangeInFront(_:))))
         return menu
     }
 

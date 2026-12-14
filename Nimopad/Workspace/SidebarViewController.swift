@@ -18,7 +18,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     private let bottomBar = SidebarBottomBar()
     /// Filter box: typing narrows Open Tabs and shows matching files from every folder.
     var filterField: NSTextField { filterBox.field }
-    private let openTabsSection = SidebarSection(title: "Open Tabs")
+    private let openTabsSection = SidebarSection(title: String(localized: "Open Tabs"))
     private let noFolderPlaceholder = SidebarPlaceholder(.noFolder)
     private let noMatchesPlaceholder = SidebarPlaceholder(.noMatches)
     private let searchingPlaceholder = SidebarPlaceholder(.searching)
@@ -85,7 +85,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.doubleAction = #selector(rowDoubleClicked)
         outlineView.menu = NSMenu()
         outlineView.menu?.delegate = self
-        outlineView.setAccessibilityLabel("Open tabs and folders")
+        outlineView.setAccessibilityLabel(String(localized: "Open tabs and folders"))
         outlineView.registerForDraggedTypes([.fileURL])
         outlineView.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
         outlineView.setDraggingSourceOperationMask([.copy], forLocal: false)
@@ -94,7 +94,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.onDelete = { [weak self] in self?.trashSelection() }
 
         filterField.delegate = self
-        filterField.toolTip = "Type part of a file name (⌥⌘O). ↓ moves into the list, Return opens the first match."
+        filterField.toolTip = String(localized: "Type part of a file name (⌥⌘O). ↓ moves into the list, Return opens the first match.")
         filterBox.clearButton.onPress = { [weak self] in
             self?.clearFilter()
             self?.focusFilter()
@@ -200,7 +200,31 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     /// Picks up files added or removed outside Nimopad when you come back to the window.
     @objc private func windowBecameKey(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === view.window else { return }
-        refreshFolders()
+        refreshFoldersInBackground()
+    }
+
+    /// Coming back to Nimopad: read the open folders again without blocking the window (a
+    /// folder on a network drive, or a big expanded tree, can take a while).
+    private var backgroundRefresh: Task<Void, Never>?
+
+    func refreshFoldersInBackground(completion: (@MainActor () -> Void)? = nil) {
+        guard isViewLoaded, !isFiltering, backgroundRefresh == nil else { completion?(); return }
+        let roots = workspace?.folders.map(\.root) ?? []
+        let urls = roots.flatMap(\.loadedFolderURLs)
+        guard !urls.isEmpty else { completion?(); return }
+        backgroundRefresh = Task { [weak self] in
+            let listings = await Task.detached(priority: .userInitiated) { FileNode.listings(for: urls) }.value
+            guard let self else { return }
+            self.backgroundRefresh = nil
+            if !self.isFiltering {
+                var changed = false
+                for root in roots where self.workspace?.folders.contains(where: { $0.root === root }) == true {
+                    if root.refresh(using: listings) { changed = true }
+                }
+                if changed { self.reloadKeepingState() }
+            }
+            completion?()
+        }
     }
 
     // MARK: Reloading
@@ -217,6 +241,16 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         updateChrome()
         syncSelectionWithActiveTab()
         outlineView.refreshHover()
+    }
+
+    /// Switching tabs: only the rows of the tab you left and the one you came to change.
+    func activeTabChanged(from previous: TextDocument?) {
+        _ = view
+        guard outlineView.row(forItem: openTabsSection) >= 0 else { syncSelectionWithActiveTab(); return }
+        for document in [previous, workspace?.activeDocument].compactMap({ $0 }) where outlineView.row(forItem: document) >= 0 {
+            outlineView.reloadItem(document)
+        }
+        syncSelectionWithActiveTab()
     }
 
     func reloadFolders(expanding folder: FileNode?) {
@@ -484,16 +518,20 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if let placeholder = item as? SidebarPlaceholder {
             switch placeholder.kind {
             case .noFolder:
-                return SidebarMessageCell(text: "No folder open", detail: "Drop a folder here, or",
+                return SidebarMessageCell(text: String(localized: "No folder open"), detail: String(localized: "Drop a folder here, or"),
                                           showsButton: true) { [weak self] in self?.workspace?.openFolderPanel(nil) }
             case .noMatches:
-                return SidebarMessageCell(text: "No files match “\(filterQuery)”", detail: nil, showsButton: false, onButton: nil)
+                return SidebarMessageCell(text: String(localized: "No files match “\(filterQuery)”"), detail: nil, showsButton: false, onButton: nil)
             case .searching:
-                return SidebarMessageCell(text: "Looking through your folders…", detail: nil, showsButton: false, onButton: nil)
+                return SidebarMessageCell(text: String(localized: "Looking through your folders…"), detail: nil, showsButton: false, onButton: nil)
             }
         }
 
-        let cell = SidebarCell()
+        let cell = outlineView.makeView(withIdentifier: SidebarCell.reuseIdentifier, owner: nil) as? SidebarCell ?? {
+            let new = SidebarCell()
+            new.identifier = SidebarCell.reuseIdentifier
+            return new
+        }()
         let row = outlineView.row(forItem: item)
         if let document = item as? TextDocument {
             let isActive = document === workspace?.activeDocument
@@ -537,7 +575,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         let expanded = outlineView.isItemExpanded(item)
         if item as AnyObject === openTabsSection {
             cell.configure(title: openTabsSection.title, expanded: expanded, count: visibleTabs.count, buttons: [])
-            cell.toolTip = "The tabs you have open"
+            cell.toolTip = String(localized: "The tabs you have open")
         } else if let root = item as? FileNode {
             cell.configure(title: root.name, expanded: expanded, count: isFiltering ? filterResults[ObjectIdentifier(root)]?.count : nil,
                            buttons: isFiltering ? [] : headerButtons(for: root))
@@ -553,13 +591,13 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     private func headerButtons(for root: FileNode) -> [SidebarButton] {
-        let newFile = SidebarButton(symbol: "doc.badge.plus", help: "New File")
+        let newFile = SidebarButton(symbol: "doc.badge.plus", help: String(localized: "New File"))
         newFile.onPress = { [weak self] in self?.newFile(in: root) }
-        let newFolder = SidebarButton(symbol: "folder.badge.plus", help: "New Folder")
+        let newFolder = SidebarButton(symbol: "folder.badge.plus", help: String(localized: "New Folder"))
         newFolder.onPress = { [weak self] in self?.newFolder(in: root) }
-        let refresh = SidebarButton(symbol: "arrow.clockwise", help: "Refresh")
+        let refresh = SidebarButton(symbol: "arrow.clockwise", help: String(localized: "Refresh"))
         refresh.onPress = { [weak self] in self?.refreshFolders() }
-        let collapse = SidebarButton(symbol: "rectangle.compress.vertical", help: "Collapse Folders")
+        let collapse = SidebarButton(symbol: "rectangle.compress.vertical", help: String(localized: "Collapse Folders"))
         collapse.onPress = { [weak self] in self?.collapseAll(in: root) }
         return [newFile, newFolder, refresh, collapse]
     }
@@ -735,7 +773,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             }
         } else if item == nil || item is SidebarSection || item is SidebarPlaceholder {
             add("Open Folder…", "folder.badge.plus") { workspace.openFolderPanel(nil) }
-            let toggle = ClosureMenuItem(title: "Show Open Tabs") { EditorSettings.sidebarShowsOpenTabs.toggle() }
+            let toggle = ClosureMenuItem(title: String(localized: "Show Open Tabs")) { EditorSettings.sidebarShowsOpenTabs.toggle() }
             toggle.state = EditorSettings.sidebarShowsOpenTabs ? .on : .off
             menu.addItem(toggle)
         }
@@ -823,7 +861,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     func createFile(in folder: FileNode, named name: String = "untitled.txt") throws -> FileNode {
         let url = folder.url.appendingPathComponent(uniqueName(name, in: folder))
         guard FileManager.default.createFile(atPath: url.path, contents: Data()) else {
-            throw FileActionError(message: "Nimopad couldn't create a file in “\(folder.name)”.")
+            throw FileActionError(message: String(localized: "Nimopad couldn't create a file in “\(folder.name)”."))
         }
         return try nodeAfterChange(in: folder, named: url.lastPathComponent)
     }
@@ -837,7 +875,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     @discardableResult
     func duplicateItem(_ node: FileNode) throws -> FileNode {
-        guard let parent = node.parent else { throw FileActionError(message: "A whole open folder can't be duplicated here.") }
+        guard let parent = node.parent else { throw FileActionError(message: String(localized: "A whole open folder can't be duplicated here.")) }
         let (base, ext) = Self.split(node.name)
         let proposed = node.isDirectory || ext.isEmpty ? "\(node.name) copy" : "\(base) copy.\(ext)"
         let url = parent.url.appendingPathComponent(uniqueName(proposed, in: parent))
@@ -847,7 +885,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     @discardableResult
     func rename(_ node: FileNode, to newName: String) throws -> FileNode {
-        guard let parent = node.parent else { throw FileActionError(message: "Rename the folder in Finder, then open it again.") }
+        guard let parent = node.parent else { throw FileActionError(message: String(localized: "Rename the folder in Finder, then open it again.")) }
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         if let problem = FileNaming.problem(with: name) { throw FileActionError(message: problem) }
         guard name != node.name else { return node }
@@ -855,7 +893,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         let new = parent.url.appendingPathComponent(name)
         let caseOnly = name.lowercased() == node.name.lowercased()
         if !caseOnly && FileManager.default.fileExists(atPath: new.path) {
-            throw FileActionError(message: "“\(name)” already exists in “\(parent.name)”.")
+            throw FileActionError(message: String(localized: "“\(name)” already exists in “\(parent.name)”."))
         }
         let affected = tabs(at: old)        // found while the file is still there
         if caseOnly {
@@ -900,7 +938,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             let destination = folder.url.appendingPathComponent(url.lastPathComponent)
             guard destination.standardizedFileURL != url.standardizedFileURL else { continue }
             if FileManager.default.fileExists(atPath: destination.path) {
-                throw FileActionError(message: "“\(url.lastPathComponent)” already exists in “\(folder.name)”.")
+                throw FileActionError(message: String(localized: "“\(url.lastPathComponent)” already exists in “\(folder.name)”."))
             }
             let affected = tabs(at: url)
             try FileManager.default.moveItem(at: url, to: destination)
@@ -939,7 +977,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.expandItem(folder)
         if folder.parent == nil { collapsedRoots.remove(ObjectIdentifier(folder)) }
         guard let node = folder.child(named: name) else {
-            throw FileActionError(message: "“\(name)” was made but can't be shown.")
+            throw FileActionError(message: String(localized: "“\(name)” was made but can't be shown."))
         }
         return node
     }

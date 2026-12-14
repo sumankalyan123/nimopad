@@ -8,10 +8,10 @@ final class StatusBarView: NSView {
     let positionLabel = StatusBarView.label()
     let selectionLabel = StatusBarView.label()
     let linesLabel = StatusBarView.label()
-    let indentButton = StatusBarView.pullDown(help: "Indentation")
-    let encodingButton = StatusBarView.pullDown(help: "Text encoding")
-    let lineEndingButton = StatusBarView.pullDown(help: "Line endings")
-    let languageButton = StatusBarView.pullDown(help: "Language for syntax colouring")
+    let indentButton = StatusBarView.pullDown(help: String(localized: "Indentation"))
+    let encodingButton = StatusBarView.pullDown(help: String(localized: "Text encoding"))
+    let lineEndingButton = StatusBarView.pullDown(help: String(localized: "Line endings"))
+    let languageButton = StatusBarView.pullDown(help: String(localized: "Language for syntax colouring"))
 
     init() {
         super.init(frame: .zero)
@@ -32,8 +32,9 @@ final class StatusBarView: NSView {
             right.leadingAnchor.constraint(greaterThanOrEqualTo: left.trailingAnchor, constant: 16),
         ])
         clipsToBounds = true   // never paint outside the bar (see LineNumberGutter)
+        setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Status bar")
+        setAccessibilityLabel(String(localized: "Status bar"))
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }

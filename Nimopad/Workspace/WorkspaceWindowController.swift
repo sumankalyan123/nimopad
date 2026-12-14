@@ -28,6 +28,37 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// While the app quits, closing documents must not create a fresh empty tab.
     var isTerminating = false
 
+    // Batches: opening, restoring or closing many tabs updates the tab bar and sidebar once
+    // at the end, and only the tab that ends up in front is shown (and laid out).
+    private var batchDepth = 0
+    private var needsTabReload = false
+    private var pendingActivation: TextDocument?
+    var isBatching: Bool { batchDepth > 0 }
+
+    func beginTabUpdates() { batchDepth += 1 }
+
+    func endTabUpdates() {
+        batchDepth = max(0, batchDepth - 1)
+        guard batchDepth == 0 else { return }
+        if let document = pendingActivation, tabs.contains(where: { $0 === document }) {
+            pendingActivation = nil
+            activate(document)   // also reloads
+        } else {
+            pendingActivation = nil
+            if activeDocument == nil, let first = tabs.first { activate(first) }
+            else if needsTabReload { reloadTabs() }
+        }
+        needsTabReload = false
+        updateWindowTitle()
+    }
+
+    /// Runs `body` as one batch.
+    func performTabUpdates(_ body: () -> Void) {
+        beginTabUpdates()
+        defer { endTabUpdates() }
+        body()
+    }
+
     private init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -39,7 +70,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.titleVisibility = .hidden
         window.tabbingMode = .disallowed      // Nimopad draws its own tabs
         window.isRestorable = false           // forever tabs restore the workspace instead
-        window.title = "Nimopad"
+        window.title = String(localized: "Nimopad")
         super.init(window: window)
         window.delegate = self
 
@@ -112,6 +143,37 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         reloadTabs()
     }
 
+    // MARK: Reopen Closed Tab (⇧⌘T)
+
+    /// Files whose tabs were closed, most recent last.
+    struct ClosedTab {
+        let url: URL
+        let index: Int
+        let isPinned: Bool
+    }
+    private(set) var recentlyClosed: [ClosedTab] = []
+    func forgetClosedTabs() { recentlyClosed = [] }
+    private var replacingTab = false
+
+    /// File ▸ Reopen Closed Tab: the last closed file comes back where its tab was. (A file
+    /// that's gone since is skipped.)
+    @objc func reopenClosedTab(_ sender: Any?) {
+        while let closed = recentlyClosed.popLast() {
+            guard FileManager.default.fileExists(atPath: closed.url.path) else { continue }
+            if let open = openDocument(for: closed.url) { show(open); return }
+            guard let document = openFile(closed.url, preview: false, reportErrors: true) else { return }
+            if closed.isPinned, !document.isPinned { togglePin(document) }
+            if let current = tabs.firstIndex(where: { $0 === document }), !document.isPinned {
+                tabs.remove(at: current)
+                let firstUnpinned = tabs.firstIndex { !$0.isPinned } ?? tabs.count
+                tabs.insert(document, at: min(max(closed.index, firstUnpinned), tabs.count))
+                reloadTabs()
+            }
+            return
+        }
+        NSSound.beep()
+    }
+
     /// Puts `new` in `old`'s place (same position and pin), then closes `old`.
     func replaceTab(_ old: TextDocument, with new: TextDocument) {
         new.isPinned = old.isPinned
@@ -121,7 +183,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             tabs.remove(at: newIndex)
             tabs.insert(new, at: min(oldIndex, tabs.count))
         }
+        replacingTab = true
         old.close()
+        replacingTab = false
         show(new)
     }
 
@@ -141,6 +205,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     func activate(_ document: TextDocument) {
         guard tabs.contains(where: { $0 === document }), let editor = document.editor else { return }
+        if isBatching { pendingActivation = document; return }
+        let previous = activeDocument
         if activeDocument !== document {
             activeDocument?.editor?.statusBar = nil
             content.show(editor: editor)
@@ -150,15 +216,32 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         window?.makeFirstResponder(editor.focusView)
         updateWindowTitle()
-        reloadTabs()
+        if needsTabReload || isTerminating || previous === document {
+            reloadTabs()
+        } else {
+            // The tabs themselves are the same: restyle the two that changed.
+            content.tabBar.updateActive(document, preview: previewDocument)
+            sidebar.activeTabChanged(from: previous)
+            content.toolStrip.refresh()
+            window?.isDocumentEdited = document.isDocumentEdited
+        }
         SessionManager.shared.stateDidChange()
     }
 
     /// Removes a closed document's tab (called from TextDocument.close).
     func remove(_ document: TextDocument) {
         guard let index = tabs.firstIndex(where: { $0 === document }) else { return }
+        if !isTerminating, !replacingTab, let url = document.fileURL {
+            recentlyClosed.append(ClosedTab(url: url, index: index, isPinned: document.isPinned))
+            if recentlyClosed.count > 30 { recentlyClosed.removeFirst() }
+        }
         tabs.remove(at: index)
+        // The tab bar and sidebar still show the closed tab: the next activation must rebuild
+        // them, not just restyle two rows (the sidebar would ask for a row that's gone).
+        needsTabReload = true
         if previewDocument === document { previewDocument = nil }
+        if pendingActivation === document { pendingActivation = nil }
+        if isTerminating { return }   // quitting: nothing to redraw
         if activeDocument === document {
             document.editor?.statusBar = nil
             activeDocument = nil
@@ -169,7 +252,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             }
         }
         updateWindowTitle()
-        reloadTabs()
+        if needsTabReload { reloadTabs() }   // (activating another tab already did)
     }
 
     /// Asks to save if needed, then closes the tab. Pinned tabs are only closed when `force`.
@@ -183,12 +266,21 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     func closeOthers(than keep: TextDocument) {
-        closeInTurn(tabs.filter { $0 !== keep && !$0.isPinned })
+        activate(keep)
+        closeMany(tabs.filter { $0 !== keep && !$0.isPinned })
     }
 
     func closeToTheRight(of document: TextDocument) {
         guard let index = tabs.firstIndex(where: { $0 === document }) else { return }
-        closeInTurn(tabs[(index + 1)...].filter { !$0.isPinned })
+        closeMany(tabs[(index + 1)...].filter { !$0.isPinned })
+    }
+
+    /// Unedited tabs close at once (one batch); edited ones then ask, one at a time.
+    private func closeMany(_ documents: [TextDocument]) {
+        performTabUpdates {
+            for document in documents where !document.isDocumentEdited { document.close() }
+        }
+        closeInTurn(documents.filter(\.isDocumentEdited))
     }
 
     /// Closes tabs one after another: an edited one asks first, and the next waits for the
@@ -255,6 +347,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     func isPreview(_ document: TextDocument) -> Bool { previewDocument === document }
 
     func reloadTabs() {
+        if isBatching || isTerminating { needsTabReload = true; return }
+        needsTabReload = false
         content.tabBar.reload(tabs: tabs, active: activeDocument, preview: previewDocument)
         sidebar.reloadOpenTabs()
         content.toolStrip.refresh()
@@ -264,7 +358,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private func updateWindowTitle() {
         guard let window else { return }
         guard let document = activeDocument else {
-            window.title = "Nimopad"
+            window.title = String(localized: "Nimopad")
             window.subtitle = ""
             window.representedURL = nil
             return
@@ -285,6 +379,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     /// Opens a file as a text tab. A single click in the folder tree passes `preview: true`.
     /// Opens a file as a tab, or a folder in the sidebar.
+    /// Several files or folders at once (Finder, the Dock, Open…).
+    func open(_ urls: [URL]) {
+        performTabUpdates { for url in urls { open(url) } }
+    }
+
     @discardableResult
     func open(_ url: URL) -> TextDocument? {
         var isDirectory: ObjCBool = false
@@ -297,9 +396,27 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         return openFile(url)
     }
 
+    /// The open document for a file, if any. (AppKit's `document(for:)` compares the URL with
+    /// every open document through the file system: with hundreds of tabs, opening files
+    /// took seconds.)
+    func openDocument(for url: URL) -> TextDocument? {
+        let documents = NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }
+        let key = TextDocument.pathKey(for: url)
+        if let match = documents.first(where: { $0.pathKey == key }) { return match }
+        // The same file spelled differently (a case-insensitive disk): compare the files.
+        let lowered = key.lowercased()
+        let candidates = documents.filter { $0.pathKey?.lowercased() == lowered }
+        guard !candidates.isEmpty,
+              let id = (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier else { return nil }
+        return candidates.first { document in
+            guard let other = (try? document.fileURL?.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier else { return false }
+            return other.isEqual(id)
+        }
+    }
+
     @discardableResult
     func openFile(_ url: URL, preview: Bool = false, reportErrors: Bool = true) -> TextDocument? {
-        if let existing = NSDocumentController.shared.document(for: url) as? TextDocument {
+        if let existing = openDocument(for: url) {
             if !preview { makePermanent(existing) }
             show(existing)
             return existing
@@ -315,6 +432,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return text
         } catch {
             openNextAsPreview = false
+            Log.files.error("Couldn't open \(url.path, privacy: .private): \(error.localizedDescription, privacy: .public)")
             if reportErrors { presentError(error) }
             return nil
         }
@@ -485,6 +603,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         ToolStripConfig.isVisible.toggle()
     }
 
+    /// View ▸ Customize Toolbar…: the list of every toolbar button (the toolbar is shown first
+    /// if it was hidden).
+    @objc func customizeToolStrip(_ sender: Any?) {
+        if !ToolStripConfig.isVisible { ToolStripConfig.isVisible = true }
+        window?.contentView?.layoutSubtreeIfNeeded()
+        content.toolStrip.showCustomizeMenu(sender)
+    }
+
     @objc func toggleWorkspaceSidebar(_ sender: Any?) {
         sidebarItem.animator().isCollapsed.toggle()
     }
@@ -500,11 +626,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(closeTab(_:)):
-            item.title = "Close Tab"
+            item.title = String(localized: "Close Tab")
             return activeDocument != nil
         case #selector(togglePinTab(_:)):
             item.title = activeDocument?.isPinned == true ? "Unpin Tab" : "Pin Tab"
             return activeDocument != nil
+        case #selector(reopenClosedTab(_:)):
+            return !recentlyClosed.isEmpty
         case #selector(closeOtherTabs(_:)), #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)):
             return tabs.count > 1
         case #selector(saveAllDocuments(_:)):
@@ -541,9 +669,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         activeDocument?.undoManager
     }
 
-    /// Closing the window quits Nimopad; forever tabs keep everything for next time.
+    /// The red close button hides the window, as on any Mac app: Nimopad keeps running with
+    /// every tab, and the Dock icon (or ⌘N, or opening a file) brings the window back. ⌘Q quits.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        NSApp.terminate(sender)
+        sender.orderOut(nil)
+        SessionManager.shared.stateDidChange()
         return false
     }
 }

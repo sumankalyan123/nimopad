@@ -10,13 +10,15 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     private let layoutManager = EditorLayoutManager()
     private let scrollView = NSScrollView()
     private let gutter: LineNumberGutter
-    let preview = MarkdownPreviewView()
+    /// Made the first time it's needed (most tabs never show a preview).
+    private(set) lazy var preview = MarkdownPreviewView()
     private weak var textDocument: TextDocument?
     /// The Markdown preview is visible beside the text.
     private(set) var isShowingPreview = false
     /// The status bar to keep up to date (set by the workspace for the active editor only).
     weak var statusBar: StatusBarView? { didSet { if statusBar != nil { configureStatusMenus(); updateStatus() } } }
     var textDocumentForTesting: TextDocument? { textDocument }
+    var highlighterForTesting: SyntaxHighlighter { highlighter }
     /// Large-file mode: this viewer is shown instead of the text view.
     private(set) var largeViewer: LargeFileViewer?
     /// The view that should get the keyboard focus.
@@ -72,12 +74,19 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         panes.spacing = 0
         panes.translatesAutoresizingMaskIntoConstraints = false
         preview.isHidden = true
-        container.addSubview(panes)
+        // The find bar (made when first used) goes above the text, in this column.
+        column.addArrangedSubview(panes)
+        column.orientation = .vertical
+        column.alignment = .width
+        column.spacing = 0
+        column.translatesAutoresizingMaskIntoConstraints = false
+        panes.setContentHuggingPriority(.defaultLow - 1, for: .vertical)
+        container.addSubview(column)
         NSLayoutConstraint.activate([
-            panes.topAnchor.constraint(equalTo: container.topAnchor),
-            panes.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            panes.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            panes.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            column.topAnchor.constraint(equalTo: container.topAnchor),
+            column.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            column.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            column.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
@@ -113,8 +122,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         textView.isRichText = false
         textView.importsGraphics = false
         textView.allowsUndo = true
-        textView.usesFindBar = true
-        textView.isIncrementalSearchingEnabled = true
+        // Nimopad's own find bar (with regular expressions), not Apple's.
+        textView.usesFindBar = false
+        textView.isIncrementalSearchingEnabled = false
+        textView.onFindAction = { [weak self] action in self?.performFind(action) }
         textView.textContainerInset = NSSize(width: 14, height: 12)
         textView.drawsBackground = true
         // A text/code editor must never "fix" what you type.
@@ -137,7 +148,14 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
 
     // MARK: Settings & theme
 
-    @objc private func settingsDidChange() { applySettings() }
+    /// A hidden tab takes new settings when it's next shown: with hundreds of tabs, laying
+    /// them all out again for one font-size change would freeze the window.
+    @objc private func settingsDidChange() {
+        if isViewLoaded, view.window != nil { applySettings() } else { needsSettings = true }
+    }
+    private var needsSettings = false
+    /// Restored cursor to scroll to once the tab is shown (scrolling a hidden one lays it out).
+    var pendingScrollToSelection = false
 
     private func applySettings() {
         let font = EditorSettings.editorFont
@@ -241,12 +259,20 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func textViewDidChangeSelection(_ notification: Notification) {
         gutter.needsDisplay = true
         updateStatus()
-        SessionManager.shared.stateDidChange()   // remember the cursor
+        SessionManager.shared.selectionDidChange()   // remember the cursor (a few seconds later)
     }
 
     /// The editor just became the visible one.
     func didBecomeActive() {
         guard largeViewer == nil else { updateStatus(); return }
+        if needsSettings {
+            needsSettings = false
+            applySettings()
+        }
+        if pendingScrollToSelection {
+            pendingScrollToSelection = false
+            textView.scrollRangeToVisible(textView.selectedRange())
+        }
         applyTheme()
         if EditorSettings.wrapLines { applyWrap(true) }
         gutter.updateThickness()
@@ -265,8 +291,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         guard let document = textDocument, let statusBar else { return }
         if let viewer = largeViewer {
             let line = (viewer.textView.selection?.lowerBound ?? viewer.textView.topLine) + 1
-            statusBar.positionLabel.stringValue = "Ln \(line.formatted())"
-            statusBar.selectionLabel.stringValue = "Read-only"
+            statusBar.positionLabel.stringValue = String(localized: "Ln \(line.formatted())")
+            statusBar.selectionLabel.stringValue = String(localized: "Read-only")
             let count = viewer.file.lineCount
             statusBar.linesLabel.stringValue = (viewer.file.isIndexed ? "" : "≥ ") + (count == 1 ? "1 line" : "\(count.formatted()) lines")
             statusBar.setTitle(document.indentation.label, for: statusBar.indentButton)
@@ -279,9 +305,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         let selection = textView.selectedRange()
         let line = index.lineNumber(at: selection.location)
         let column = selection.location - index.startOffset(ofLine: line) + 1
-        statusBar.positionLabel.stringValue = "Ln \(line), Col \(column)"
+        statusBar.positionLabel.stringValue = String(localized: "Ln \(line), Col \(column)")
         if textView.hasMultipleCursors {
-            statusBar.selectionLabel.stringValue = "\(textView.allCursorRanges.count) cursors"
+            statusBar.selectionLabel.stringValue = String(localized: "\(textView.allCursorRanges.count) cursors")
         } else if selection.length > 0 {
             let lastLine = index.lineNumber(at: max(selection.location, NSMaxRange(selection) - 1))
             let lines = lastLine - line + 1
@@ -330,10 +356,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         }
         guard document.isDocumentEdited else { reopen(); return }
         let alert = NSAlert()
-        alert.messageText = "Discard your changes and reopen as \(encoding.label)?"
-        alert.informativeText = "Reopening reads the file again from disk."
-        alert.addButton(withTitle: "Reopen")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = String(localized: "Discard your changes and reopen as \(encoding.label)?")
+        alert.informativeText = String(localized: "Reopening reads the file again from disk.")
+        alert.addButton(withTitle: String(localized: "Reopen"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         alert.beginSheetModal(for: window) { response in
             if response == .alertFirstButtonReturn { MainActor.assumeIsolated { reopen() } }
         }
@@ -344,8 +370,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
               let raw = sender.representedObject as? String, let encoding = TextEncoding(rawValue: raw) else { return }
         if !document.convert(to: encoding) {
             let alert = NSAlert()
-            alert.messageText = "Some characters can't be stored as \(encoding.label)."
-            alert.informativeText = "The encoding was not changed. UTF-8 can store every character."
+            alert.messageText = String(localized: "Some characters can't be stored as \(encoding.label).")
+            alert.informativeText = String(localized: "The encoding was not changed. UTF-8 can store every character.")
             alert.beginSheetModal(for: window)
         }
     }
@@ -395,10 +421,87 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     /// Toolbar ▸ Find: opens the find bar even when the sidebar has the keyboard focus.
     @objc func showFindBar(_ sender: Any?) {
         if let largeViewer { largeViewer.focusFind(); return }
+        performFind(.showFindInterface)
+    }
+
+    // MARK: Find bar
+
+    private let column = NSStackView()
+    private var findBarStorage: FindBar?
+    /// The find bar, made the first time it's needed.
+    var findBar: FindBar {
+        if let findBarStorage { return findBarStorage }
+        let bar = FindBar()
+        bar.textView = textView
+        bar.replaceAllText = { [weak self] text, name in self?.replaceAllText(with: text, actionName: name) }
+        bar.onClose = { [weak self] in self?.closeFindBar() }
+        bar.isHidden = true
+        bar.setContentHuggingPriority(.required, for: .vertical)
+        _ = view
+        column.insertArrangedSubview(bar, at: 0)
+        findBarStorage = bar
+        return bar
+    }
+    var isFindBarVisible: Bool { findBarStorage.map { !$0.isHidden } ?? false }
+
+    /// Find menu commands (⌘F, ⌥⌘F, ⌘G, ⇧⌘G, ⌘E) arrive here, from the text view or the bar.
+    func performFind(_ action: NSTextFinder.Action) {
+        if let largeViewer {
+            let item = NSMenuItem()
+            item.tag = action.rawValue
+            largeViewer.performTextFinderAction(item)
+            return
+        }
+        let selection = (textView.string as NSString).substring(with: textView.selectedRange())
+        switch action {
+        case .showFindInterface, .showReplaceInterface:
+            let bar = findBar
+            let opening = bar.isHidden
+            bar.isHidden = false
+            if action == .showReplaceInterface { bar.showsReplace = true } else if opening { bar.showsReplace = false }
+            // The selection (a word or a short phrase) becomes the search, else the last one.
+            if !selection.isEmpty, selection.count < 200, !selection.contains(where: \.isNewline) {
+                bar.findField.stringValue = selection
+                FindBar.sharedQuery = selection
+            } else if bar.findField.stringValue.isEmpty {
+                bar.findField.stringValue = FindBar.sharedQuery
+            }
+            view.window?.makeFirstResponder(bar.findField)
+            bar.findField.currentEditor()?.selectAll(nil)
+            bar.searchNow(select: false)
+        case .nextMatch, .previousMatch:
+            let bar = findBar
+            if bar.findField.stringValue.isEmpty { bar.findField.stringValue = FindBar.sharedQuery }
+            guard !bar.findField.stringValue.isEmpty else { performFind(.showFindInterface); return }
+            bar.move(forward: action == .nextMatch)
+        case .setSearchString:
+            guard !selection.isEmpty else { NSSound.beep(); return }
+            FindBar.sharedQuery = selection
+            findBar.findField.stringValue = selection
+            if isFindBarVisible { findBar.searchNow(select: false) }
+        case .hideFindInterface:
+            closeFindBar()
+        case .replaceAll:
+            findBar.replaceAll(nil)
+        case .replace, .replaceAndFind:
+            findBar.replaceCurrent(nil)
+        default:
+            NSSound.beep()
+        }
+    }
+
+    /// From the bar's own fields (they're before the text view in the responder chain).
+    @objc override func performTextFinderAction(_ sender: Any?) {
+        let tag = (sender as? NSMenuItem)?.tag ?? (sender as? NSControl)?.tag ?? NSTextFinder.Action.showFindInterface.rawValue
+        performFind(NSTextFinder.Action(rawValue: tag) ?? .showFindInterface)
+    }
+
+    func closeFindBar() {
+        guard let bar = findBarStorage, !bar.isHidden else { return }
+        bar.stopSearching()
+        bar.clearHighlights()
+        bar.isHidden = true
         view.window?.makeFirstResponder(textView)
-        let item = NSMenuItem()
-        item.tag = NSTextFinder.Action.showFindInterface.rawValue
-        textView.performTextFinderAction(item)
     }
 
     /// Runs a text tool on the selection — or the whole document when nothing is
@@ -416,7 +519,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         } catch {
             guard let window = view.window else { return }
             let alert = NSAlert()
-            alert.messageText = "\(tool.name) didn't work"
+            alert.messageText = String(localized: "\(tool.name) didn't work")
             alert.informativeText = error.localizedDescription
             alert.beginSheetModal(for: window)
             return
@@ -438,14 +541,14 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     @objc func goToLine(_ sender: Any?) {
         guard let window = view.window, let document = textDocument else { return }
         let alert = NSAlert()
-        alert.messageText = "Go to Line"
+        alert.messageText = String(localized: "Go to Line")
         let lineCount = largeViewer?.file.lineCount ?? document.lineIndex.lineCount
-        alert.informativeText = "Enter a line number (1–\(lineCount.formatted())), or line:column."
+        alert.informativeText = String(localized: "Enter a line number (1–\(lineCount.formatted())), or line:column.")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.placeholderString = "e.g. 120 or 120:8"
+        field.placeholderString = String(localized: "e.g. 120 or 120:8")
         alert.accessoryView = field
-        alert.addButton(withTitle: "Go")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: String(localized: "Go"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { [weak self] response in
             MainActor.assumeIsolated {
@@ -556,19 +659,19 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             reopenAsText(document, url: url)
         case .refuse:
             let alert = NSAlert()
-            alert.messageText = "“\(url.lastPathComponent)” is too large to edit as text"
-            alert.informativeText = "At \(megabytes) MB it would need several times that in memory. It stays open read-only, where Find and Go to Line work on the whole file."
+            alert.messageText = String(localized: "“\(url.lastPathComponent)” is too large to edit as text")
+            alert.informativeText = String(localized: "At \(megabytes) MB it would need several times that in memory. It stays open read-only, where Find and Go to Line work on the whole file.")
             if let window = view.window { alert.beginSheetModal(for: window) } else { alert.runModal() }
         case .confirm:
             let alert = NSAlert()
-            alert.messageText = "Open “\(url.lastPathComponent)” as text?"
+            alert.messageText = String(localized: "Open “\(url.lastPathComponent)” as text?")
             if let longLine = document.openedForLongLine {
-                alert.informativeText = "One of its lines is \(longLine.formatted()) characters long. The editor can take several seconds to open it, and may be slow while you edit."
+                alert.informativeText = String(localized: "One of its lines is \(longLine.formatted()) characters long. The editor can take several seconds to open it, and may be slow while you edit.")
             } else {
-                alert.informativeText = "It's \(megabytes) MB. Loading it fully can take a while and use a lot of memory."
+                alert.informativeText = String(localized: "It's \(megabytes) MB. Loading it fully can take a while and use a lot of memory.")
             }
-            alert.addButton(withTitle: "Open as Text")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "Open as Text"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
             let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
                 if response == .alertFirstButtonReturn { self?.reopenAsText(document, url: url) }
             }
@@ -592,9 +695,12 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         let ownGroup = undo.map { $0.groupingLevel == 0 } ?? false
         if ownGroup { undo?.beginUndoGrouping() }
         defer { if ownGroup { undo?.endUndoGrouping() } }
+        // Its own undo step: NSTextView would otherwise merge it with the edit before (like typing).
+        textView.breakUndoCoalescing()
         guard textView.shouldChangeText(in: full, replacementString: text) else { return }
         textView.textStorage?.replaceCharacters(in: full, with: text)
         textView.didChangeText()
+        textView.breakUndoCoalescing()
         undo?.setActionName(actionName)
         textView.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
     }

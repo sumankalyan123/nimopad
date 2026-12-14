@@ -261,7 +261,8 @@ final class ReviewFixesAppTests: XCTestCase {
         panel.findField.stringValue = "alpha"
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in panel.startSearch { done.resume() } }
         panel.replaceField.stringValue = "beta"
-        XCTAssertEqual(panel.performReplaceAll(), count + 1)
+        let replacedCount = await panel.replaceAllAndWait()
+        XCTAssertEqual(replacedCount, count + 1)
 
         let link = try FileManager.default.attributesOfItem(atPath: url("link.txt").path)[.type] as? FileAttributeType
         XCTAssertEqual(link, .typeSymbolicLink, "still a link")

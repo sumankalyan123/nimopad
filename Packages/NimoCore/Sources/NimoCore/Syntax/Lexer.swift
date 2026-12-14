@@ -604,6 +604,19 @@ public struct SyntaxStateCache: Sendable {
         return states[line]
     }
 
+    /// How many lines' start states are known (lines 0 ..< knownLines).
+    public var knownLines: Int { states.count }
+
+    /// Lexes at most `maxLines` more lines toward `line`, for catching up a little at a time
+    /// (jumping to the end of a big file shouldn't lex a million lines while you wait).
+    /// Returns true once the state of `line` is known.
+    public mutating func advance(toward line: Int, maxLines: Int, lexer: Lexer, text: NSString, lines: LineIndex,
+                                 maxLineLength: Int = .max) -> Bool {
+        let target = min(line, states.count - 1 + maxLines)
+        _ = state(atLine: target, lexer: lexer, text: text, lines: lines, maxLineLength: maxLineLength)
+        return states.count > line
+    }
+
     /// The range of a 0-based line without its line break.
     public static func contentRange(ofLine line: Int, text: NSString, lines: LineIndex) -> NSRange {
         let start = lines.startOffset(ofLine: line + 1)

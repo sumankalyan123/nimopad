@@ -163,7 +163,7 @@ final class PowerFeaturesTests: XCTestCase {
             undo.groupsByEvent = false
         }
         panel.replaceField.stringValue = "bye"
-        let replaced = panel.performReplaceAll()
+        let replaced = await panel.replaceAllAndWait()
         XCTAssertEqual(replaced, 4)
         let a = try XCTUnwrap(workspace.tabs.first { $0.fileURL?.lastPathComponent == "a.txt" })
         let main = try XCTUnwrap(workspace.tabs.first { $0.fileURL?.lastPathComponent == "main.swift" })

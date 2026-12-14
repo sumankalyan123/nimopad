@@ -59,19 +59,44 @@ public struct TextSearch: @unchecked Sendable {   // NSRegularExpression is immu
 
     /// Ranges of every match (empty matches, e.g. from `^`, are skipped).
     public func ranges(in text: String, limit: Int = .max) -> [NSRange] {
+        ranges(in: text, limit: limit, shouldStop: { false }).ranges
+    }
+
+    /// Like `ranges(in:limit:)`, but asks `shouldStop` now and then, even in the middle of one
+    /// slow match: a pattern like `(a+)+$` can run for minutes. When it says yes, returns what
+    /// was found so far with `stopped` true.
+    public func ranges(in text: String, limit: Int = .max, shouldStop: () -> Bool) -> (ranges: [NSRange], stopped: Bool) {
         var found: [NSRange] = []
+        var stopped = false
         let whole = NSRange(location: 0, length: (text as NSString).length)
-        expression.enumerateMatches(in: text, options: [], range: whole) { result, _, stop in
+        expression.enumerateMatches(in: text, options: [.reportProgress], range: whole) { result, _, stop in
+            if shouldStop() { stopped = true; stop.pointee = true; return }
             guard let range = result?.range, range.length > 0 else { return }
             found.append(range)
             if found.count >= limit { stop.pointee = true }
         }
-        return found
+        return (found, stopped)
+    }
+
+    /// A `shouldStop` for searches that must not run longer than `limit`, or past cancellation
+    /// of the task they run in.
+    public static func deadline(after limit: Duration) -> @Sendable () -> Bool {
+        let end = ContinuousClock.now + limit
+        return { Task.isCancelled || ContinuousClock.now > end }
     }
 
     /// Matches with line numbers and a preview of their line.
     public func matches(in text: String, limit: Int = 10_000) -> [TextMatch] {
-        let found = ranges(in: text, limit: limit)
+        matches(in: text, limit: limit, shouldStop: { false }).matches
+    }
+
+    /// Like `matches(in:limit:)`, but stops (keeping what it found) when `shouldStop` says so.
+    public func matches(in text: String, limit: Int = 10_000, shouldStop: () -> Bool) -> (matches: [TextMatch], stopped: Bool) {
+        let (found, stopped) = ranges(in: text, limit: limit, shouldStop: shouldStop)
+        return (lines(for: found, in: text), stopped)
+    }
+
+    private func lines(for found: [NSRange], in text: String) -> [TextMatch] {
         guard !found.isEmpty else { return [] }
         let string = text as NSString
         var results: [TextMatch] = []
@@ -103,23 +128,38 @@ public struct TextSearch: @unchecked Sendable {   // NSRegularExpression is immu
     /// Replaces every match. `template` is literal text unless the search is a regular
     /// expression, where `$1`… insert captured groups.
     public func replacingMatches(in text: String, with template: String) -> (text: String, count: Int) {
+        let result = replacingMatches(in: text, with: template, shouldStop: { false })
+        return (result.text, result.count)
+    }
+
+    /// Like `replacingMatches(in:with:)`, but gives up (changing nothing) when `shouldStop` says so.
+    public func replacingMatches(in text: String, with template: String,
+                                 shouldStop: () -> Bool) -> (text: String, count: Int, stopped: Bool) {
         let replacement = options.regex ? template : NSRegularExpression.escapedTemplate(for: template)
         let output = NSMutableString(string: text)
         var replaced = 0
+        var results: [NSTextCheckingResult] = []
+        var stopped = false
+        expression.enumerateMatches(in: text, options: [.reportProgress], range: NSRange(location: 0, length: output.length)) { result, _, stop in
+            if shouldStop() { stopped = true; stop.pointee = true; return }
+            if let result { results.append(result) }
+        }
+        if stopped { return (text, 0, true) }
         // Replace back to front so earlier ranges stay valid; skip empty matches like `ranges`.
-        let results = expression.matches(in: text, range: NSRange(location: 0, length: output.length))
         for result in results.reversed() where result.range.length > 0 {
             let piece = expression.replacementString(for: result, in: text, offset: 0, template: replacement)
             output.replaceCharacters(in: result.range, with: piece)
             replaced += 1
         }
-        return replaced > 0 ? (output as String, replaced) : (text, 0)
+        return replaced > 0 ? (output as String, replaced, false) : (text, 0, false)
     }
 
     /// The replacement for one match found by this search (for replacing inside an editor).
     public func replacement(for range: NSRange, in text: String, template: String) -> String {
         guard options.regex else { return template }
-        guard let result = expression.firstMatch(in: text, range: range), result.range == range else { return template }
+        // Transparent bounds: lookbehind and lookahead see the text around the match.
+        guard let result = expression.firstMatch(in: text, options: [.withTransparentBounds, .withoutAnchoringBounds], range: range),
+              result.range == range else { return template }
         return expression.replacementString(for: result, in: text, offset: 0, template: template)
     }
 
@@ -235,6 +275,8 @@ public struct FileSearchSummary: Sendable, Equatable {
     public var matchCount = 0
     /// Binary, unreadable or very large files that were skipped.
     public var filesSkipped = 0
+    /// Files where the search took longer than `FileSearcher.timeLimitPerFile` (a slow pattern).
+    public var filesTimedOut = 0
     public var wasCancelled = false
     public init() {}
 }
@@ -244,6 +286,10 @@ public enum FileSearcher {
     /// Files bigger than this are skipped (use large-file mode to search those).
     public static let maxFileSize = 32 * 1024 * 1024
     public static let maxMatchesPerFile = 1_000
+    /// A pattern like `(a+)+$` can take minutes on one file; the search moves on after this.
+    public static let timeLimitPerFile: Duration = .seconds(3)
+    /// Replacing in one file gives up (changing nothing) after this.
+    public static let replaceTimeLimit: Duration = .seconds(30)
 
     /// Searches `files` in order. `overrides` gives text to use instead of the file on disk
     /// (open tabs with unsaved changes). Calls `onResult` for each file with matches.
@@ -257,8 +303,14 @@ public enum FileSearcher {
                 summary.filesSkipped += 1
                 continue
             }
+            let deadline = TextSearch.deadline(after: timeLimitPerFile)
+            let (matches, stopped) = search.matches(in: text, limit: maxMatchesPerFile + 1) { isCancelled() || deadline() }
+            if stopped {
+                if isCancelled() { summary.wasCancelled = true; break }
+                summary.filesTimedOut += 1
+                continue
+            }
             summary.filesSearched += 1
-            let matches = search.matches(in: text, limit: maxMatchesPerFile + 1)
             guard !matches.isEmpty else { continue }
             let truncated = matches.count > maxMatchesPerFile
             let kept = truncated ? Array(matches.prefix(maxMatchesPerFile)) : matches
@@ -279,7 +331,7 @@ public enum FileSearcher {
 
     /// Replaces in a file's text (for files that aren't open). Returns nil when nothing changed.
     public static func replace(in text: String, with search: TextSearch, template: String) -> (text: String, count: Int)? {
-        let result = search.replacingMatches(in: text, with: template)
-        return result.count > 0 ? result : nil
+        let result = search.replacingMatches(in: text, with: template, shouldStop: TextSearch.deadline(after: replaceTimeLimit))
+        return result.count > 0 ? (result.text, result.count) : nil
     }
 }

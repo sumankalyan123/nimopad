@@ -56,6 +56,18 @@ public struct SessionTab: Codable, Sendable, Equatable, Identifiable {
     public var isUntitled: Bool { fileBookmark == nil }
 }
 
+extension SessionState {
+    /// The same state without cursor positions: what matters for the backup copy.
+    public var ignoringSelections: SessionState {
+        var copy = self
+        for index in copy.tabs.indices {
+            copy.tabs[index].selectionLocation = 0
+            copy.tabs[index].selectionLength = 0
+        }
+        return copy
+    }
+}
+
 /// All tabs, in order.
 public struct SessionState: Codable, Sendable, Equatable {
     public var version = 1
@@ -104,13 +116,15 @@ public final class SessionStore: Sendable {
 
     // MARK: State
 
-    public func saveState(_ state: SessionState) throws {
+    /// Writes the tab list, and the backup copy too unless `backup` is false (when only
+    /// cursor positions changed, the backup can stay a little behind).
+    public func saveState(_ state: SessionState, backup: Bool = true) throws {
         try ensureDirectory()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(state)
         try data.write(to: stateURL, options: .atomic)
-        try data.write(to: backupURL, options: .atomic)
+        if backup { try data.write(to: backupURL, options: .atomic) }
     }
 
     public func loadState() -> LoadResult {

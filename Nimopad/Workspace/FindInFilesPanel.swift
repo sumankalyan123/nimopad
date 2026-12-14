@@ -13,17 +13,17 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     let findField = NSSearchField()
     let replaceField = NSTextField()
     let filesField = NSTextField()
-    let caseButton = FindInFilesPanel.toggle("textformat", help: "Match Case")
-    let wordButton = FindInFilesPanel.toggle("w.square", help: "Whole Words")
-    let regexButton = FindInFilesPanel.toggle("asterisk", help: "Regular Expression")
+    let caseButton = FindInFilesPanel.toggle("textformat", help: String(localized: "Match Case"))
+    let wordButton = FindInFilesPanel.toggle("w.square", help: String(localized: "Whole Words"))
+    let regexButton = FindInFilesPanel.toggle("asterisk", help: String(localized: "Regular Expression"))
     let scopePopUp = NSPopUpButton(frame: .zero, pullsDown: false)
     let statusLabel = NSTextField(labelWithString: "")
     private let spinner = NSProgressIndicator()
     let outlineView = FindResultsOutlineView()
-    private let findButton = NSButton(title: "Find", target: nil, action: nil)
-    private let replaceAllButton = NSButton(title: "Replace All", target: nil, action: nil)
+    private let findButton = NSButton(title: String(localized: "Find"), target: nil, action: nil)
+    private let replaceAllButton = NSButton(title: String(localized: "Replace All"), target: nil, action: nil)
     /// Shown after a Replace All that wrote files directly: puts the originals back.
-    let undoReplaceButton = NSButton(title: "Undo Replace", target: nil, action: nil)
+    let undoReplaceButton = NSButton(title: String(localized: "Undo Replace"), target: nil, action: nil)
     /// Above this many files, Replace All changes files that aren't open directly on disk
     /// (opening hundreds of tabs at once would freeze Nimopad).
     static let maxFilesAsTabs = 50
@@ -33,7 +33,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     private(set) var lastDirectWrites: [DirectWrite] = [] {
         didSet { if lastDirectWrites.isEmpty { discardUndoFolder() } }
     }
-    struct DirectWrite {
+    struct DirectWrite: Sendable {
         let url: URL
         let original: URL
         let written: SHA256.Digest
@@ -45,16 +45,23 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         undoFolder = nil
     }
 
-    /// Keeps a copy of `data` for Undo Replace.
-    private func keepOriginal(_ data: Data) -> URL? {
-        if undoFolder == nil {
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("nimopad-undo-\(UUID().uuidString)")
-            guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
-            undoFolder = folder
+    /// A new folder for the originals of the files Replace All is about to change.
+    private func makeUndoFolder() -> URL? {
+        discardUndoFolder()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("\(Self.undoFolderPrefix)\(UUID().uuidString)")
+        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
+        undoFolder = folder
+        return folder
+    }
+
+    nonisolated static let undoFolderPrefix = "nimopad-undo-"
+
+    /// Undo Replace copies left by a previous run (Nimopad quit or crashed): removed at launch and quit.
+    nonisolated static func removeLeftoverUndoFolders() {
+        let temporary = FileManager.default.temporaryDirectory
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path)) ?? [] where name.hasPrefix(undoFolderPrefix) {
+            try? FileManager.default.removeItem(at: temporary.appendingPathComponent(name))
         }
-        guard let folder = undoFolder else { return nil }
-        let copy = folder.appendingPathComponent("\(lastDirectWrites.count)")
-        return (try? data.write(to: copy)) != nil ? copy : nil
     }
 
     /// Results so far, one group per file.
@@ -106,20 +113,20 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     // MARK: Layout
 
     private func build() {
-        findField.placeholderString = "Find in files"
+        findField.placeholderString = String(localized: "Find in files")
         findField.sendsSearchStringImmediately = false
         findField.sendsWholeSearchString = true
         findField.delegate = self
         findField.target = self
         findField.action = #selector(find(_:))
-        findField.setAccessibilityLabel("Find in files")
-        replaceField.placeholderString = "Replace with"
+        findField.setAccessibilityLabel(String(localized: "Find in files"))
+        replaceField.placeholderString = String(localized: "Replace with")
         replaceField.delegate = self
-        replaceField.setAccessibilityLabel("Replace with")
-        filesField.placeholderString = "*.swift, *.md"
-        filesField.toolTip = "Only these files (empty = all). Separate with commas; !*.min.js leaves files out."
+        replaceField.setAccessibilityLabel(String(localized: "Replace with"))
+        filesField.placeholderString = String(localized: "*.swift, *.md")
+        filesField.toolTip = String(localized: "Only these files (empty = all). Separate with commas; !*.min.js leaves files out.")
         filesField.delegate = self
-        filesField.setAccessibilityLabel("File types")
+        filesField.setAccessibilityLabel(String(localized: "File types"))
         for field in [replaceField, filesField] {
             field.bezelStyle = .roundedBezel
             field.font = .systemFont(ofSize: 12)
@@ -131,7 +138,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         scopePopUp.font = .systemFont(ofSize: 12)
         scopePopUp.target = self
         scopePopUp.action = #selector(scopeChanged(_:))
-        scopePopUp.setAccessibilityLabel("Search in")
+        scopePopUp.setAccessibilityLabel(String(localized: "Search in"))
 
         findButton.target = self
         findButton.action = #selector(find(_:))
@@ -149,7 +156,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
                                    target: self, action: #selector(close(_:)))
         closeButton.isBordered = false
         closeButton.contentTintColor = .secondaryLabelColor
-        closeButton.toolTip = "Close (Esc)"
+        closeButton.toolTip = String(localized: "Close (Esc)")
 
         statusLabel.font = .systemFont(ofSize: 11)
         statusLabel.textColor = .secondaryLabelColor
@@ -159,8 +166,8 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
 
-        let inLabel = NSTextField(labelWithString: "In")
-        let filesLabel = NSTextField(labelWithString: "Files")
+        let inLabel = NSTextField(labelWithString: String(localized: "In"))
+        let filesLabel = NSTextField(labelWithString: String(localized: "Files"))
         for label in [inLabel, filesLabel] {
             label.font = .systemFont(ofSize: 11)
             label.textColor = .secondaryLabelColor
@@ -192,7 +199,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         outlineView.target = self
         outlineView.action = #selector(resultClicked(_:))
         outlineView.doubleAction = #selector(resultClicked(_:))
-        outlineView.setAccessibilityLabel("Search results")
+        outlineView.setAccessibilityLabel(String(localized: "Search results"))
         let scroll = NSScrollView()
         scroll.documentView = outlineView
         scroll.hasVerticalScroller = true
@@ -222,8 +229,9 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         ])
         // Looser than the rows' pull to the right edge, so the find field takes the spare width.
         findField.setContentHuggingPriority(.init(190), for: .horizontal)
+        setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Find in Files")
+        setAccessibilityLabel(String(localized: "Find in Files"))
         updateStatus()
     }
 
@@ -263,12 +271,12 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             scopePopUp.lastItem?.representedObject = key
             if let image { scopePopUp.lastItem?.image = NSImage(systemSymbolName: image, accessibilityDescription: nil) }
         }
-        if !folders.isEmpty { add(folders.count == 1 ? "Open Folder" : "All Open Folders", "all", image: "folder") }
+        if !folders.isEmpty { add(folders.count == 1 ? String(localized: "Open Folder") : String(localized: "All Open Folders"), "all", image: "folder") }
         if folders.count > 1 { for url in folders { add(url.lastPathComponent, "folder:" + url.path, image: "folder") } }
-        add("Open Tabs", "tabs", image: "doc.on.doc")
-        for url in chosenFolders where !folders.contains(url) { add(url.lastPathComponent, "folder:" + url.path, image: "folder") }
+        add(String(localized: "Open Tabs"), "tabs", image: "doc.on.doc")
+        for url in chosenFolders where !folders.contains(where: { $0.standardizedFileURL == url.standardizedFileURL }) { add(url.lastPathComponent, "folder:" + url.path, image: "folder") }
         scopePopUp.menu?.addItem(.separator())
-        add("Choose Folder…", "choose")
+        add(String(localized: "Choose Folder…"), "choose")
         if let previous, let index = scopePopUp.itemArray.firstIndex(where: { $0.representedObject as? String == previous }), previous != "choose" {
             scopePopUp.selectItem(at: index)
         } else {
@@ -298,7 +306,9 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     /// Search just `url` (e.g. a subfolder picked in the sidebar).
     func searchIn(folder url: URL) {
         let open = workspace?.folders.map(\.url.standardizedFileURL) ?? []
-        if !open.contains(url.standardizedFileURL) && !chosenFolders.contains(url) { chosenFolders.append(url) }
+        if !open.contains(url.standardizedFileURL) && !chosenFolders.contains(where: { $0.standardizedFileURL == url.standardizedFileURL }) {
+            chosenFolders.append(url)
+        }
         reloadScopes()
         select(scope: .folder(url))
     }
@@ -314,8 +324,9 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if response == .OK, let url = panel.url {
-                    if !self.chosenFolders.contains(url) {
-                        _ = url.startAccessingSecurityScopedResource()   // once per folder, kept while Nimopad runs
+                    // (A folder picked in an Open panel stays readable while Nimopad runs: no
+                    // security-scoped access to start, and none left open.)
+                    if !self.chosenFolders.contains(where: { $0.standardizedFileURL == url.standardizedFileURL }) {
                         self.chosenFolders.append(url)
                     }
                     self.reloadScopes()
@@ -340,6 +351,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     /// Starts a search with the panel's settings (cancels one that's running).
     /// `completion` runs on the main thread when it finishes (used by tests).
     func startSearch(completion: (@MainActor () -> Void)? = nil) {
+        guard !isReplacing else { NSSound.beep(); completion?(); return }   // Stop it first
         searchTask?.cancel()
         groups = []
         outlineView.reloadData()
@@ -349,7 +361,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         do {
             search = try TextSearch(query: query, options: options)
         } catch SearchError.invalidPattern(let message) {
-            statusLabel.stringValue = "Invalid regular expression: \(message)"
+            statusLabel.stringValue = String(localized: "Invalid regular expression: \(message)")
             completion?()
             return
         } catch {
@@ -381,16 +393,17 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
 
         isSearching = true
         spinner.startAnimation(nil)
-        statusLabel.stringValue = "Searching…"
+        statusLabel.stringValue = String(localized: "Searching…")
         replaceAllButton.isEnabled = false
 
         // Untitled tabs are searched right here (they're in memory and usually small).
         if searchUntitled {
             for (document, text) in untitled {
-                let matches = search.matches(in: text, limit: FileSearcher.maxMatchesPerFile)
+                let (matches, _) = search.matches(in: text, limit: FileSearcher.maxMatchesPerFile,
+                                                  shouldStop: TextSearch.deadline(after: .seconds(1)))   // a slow pattern
                 guard !matches.isEmpty else { continue }
                 let url = URL(string: "\(Self.untitledScheme)://\(document.sessionID.uuidString)")!
-                append([ResultGroup(url: url, title: document.displayName ?? "Untitled", detail: "unsaved tab",
+                append([ResultGroup(url: url, title: document.displayName ?? "Untitled", detail: String(localized: "unsaved tab"),
                                     matches: matches, isTruncated: false)])
             }
         }
@@ -421,6 +434,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
                 }.value
                 summary.filesSearched += found.1.filesSearched
                 summary.filesSkipped += found.1.filesSkipped
+                summary.filesTimedOut += found.1.filesTimedOut
                 guard let self, !Task.isCancelled else { return }
                 self.append(found.0.map { result in
                     let root = rootsForDisplay.first { result.url.path.hasPrefix($0.path + "/") }
@@ -430,13 +444,14 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
                                        detail: folder.isEmpty ? (root?.lastPathComponent ?? "") : folder,
                                        matches: result.matches, isTruncated: result.isTruncated)
                 })
-                self.statusLabel.stringValue = "Searching… \(index.formatted()) of \(files.count.formatted()) files"
+                self.statusLabel.stringValue = String(localized: "Searching… \(index.formatted()) of \(files.count.formatted()) files")
             }
             guard let self else { return }
             if Task.isCancelled && self.searchTask?.isCancelled == false { return }
             self.isSearching = false
             self.spinner.stopAnimation(nil)
-            self.updateStatus(searched: summary.filesSearched + (searchUntitled ? untitled.count : 0), skipped: summary.filesSkipped)
+            self.updateStatus(searched: summary.filesSearched + (searchUntitled ? untitled.count : 0), skipped: summary.filesSkipped,
+                              timedOut: summary.filesTimedOut)
             completion?()
         }
     }
@@ -451,17 +466,20 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
 
     var matchCount: Int { groups.reduce(0) { $0 + $1.matches.count } }
 
-    private func updateStatus(searched: Int? = nil, skipped: Int = 0) {
+    private func updateStatus(searched: Int? = nil, skipped: Int = 0, timedOut: Int = 0) {
         replaceAllButton.isEnabled = !groups.isEmpty && !isSearching
         guard let searched else { statusLabel.stringValue = ""; return }
         if groups.isEmpty {
-            statusLabel.stringValue = "No matches in \(searched.formatted()) file\(searched == 1 ? "" : "s")"
+            statusLabel.stringValue = String(localized: "No matches in \(searched.formatted()) file\(searched == 1 ? "" : "s")")
         } else {
             let count = matchCount
-            statusLabel.stringValue = "\(count.formatted()) match\(count == 1 ? "" : "es") in \(groups.count.formatted()) file\(groups.count == 1 ? "" : "s")"
-                + (groups.contains(where: \.isTruncated) ? " (some files have more)" : "")
+            statusLabel.stringValue = String(localized: "\(count.formatted()) match\(count == 1 ? "" : "es") in \(groups.count.formatted()) file\(groups.count == 1 ? "" : "s")")
+                + (groups.contains(where: \.isTruncated) ? " " + String(localized: "(some files have more)") : "")
         }
-        if skipped > 0 { statusLabel.stringValue += " · \(skipped.formatted()) binary or very large file\(skipped == 1 ? "" : "s") skipped" }
+        if skipped > 0 { statusLabel.stringValue += " · " + String(localized: "\(skipped.formatted()) binary or very large file\(skipped == 1 ? "" : "s") skipped") }
+        if timedOut > 0 {
+            statusLabel.stringValue += " · " + String(localized: "\(timedOut.formatted()) file\(timedOut == 1 ? "" : "s") took too long to search (try a simpler pattern)")
+        }
     }
 
     // MARK: Opening a result
@@ -515,92 +533,150 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
 
     @objc func replaceAll(_ sender: Any?) {
         // Not while a search runs (Return in the Replace field): only part of the results are in.
-        guard !isSearching else { NSSound.beep(); return }
+        guard !isSearching, !isReplacing else { NSSound.beep(); return }
         guard let window, !groups.isEmpty, lastSearch != nil else { return }
         let alert = NSAlert()
         let count = matchCount
-        alert.messageText = "Replace \(count.formatted()) match\(count == 1 ? "" : "es") in \(groups.count.formatted()) file\(groups.count == 1 ? "" : "s")?"
+        alert.messageText = String(localized: "Replace \(count.formatted()) match\(count == 1 ? "" : "es") in \(groups.count.formatted()) file\(groups.count == 1 ? "" : "s")?")
         alert.informativeText = groups.count > Self.maxFilesAsTabs
-            ? "That's too many files to open as tabs. Files that are open change in their tabs; the others are changed directly on disk. You can put them back with Undo Replace (until you search again)."
-            : "The changed files open as tabs, so you can check them, undo with ⌘Z, and save with File ▸ Save All (⌥⌘S)."
-        alert.addButton(withTitle: "Replace All")
-        alert.addButton(withTitle: "Cancel")
+            ? String(localized: "That's too many files to open as tabs. Files that are open change in their tabs; the others are changed directly on disk. You can put them back with Undo Replace (until you search again).")
+            : String(localized: "The changed files open as tabs, so you can check them, undo with ⌘Z, and save with File ▸ Save All (⌥⌘S).")
+        alert.addButton(withTitle: String(localized: "Replace All"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
             MainActor.assumeIsolated {
-                if response == .alertFirstButtonReturn { _ = self?.performReplaceAll() }
+                if response == .alertFirstButtonReturn { self?.performReplaceAll() }
             }
         }
     }
 
-    /// Replaces in every file of the results (opening them as tabs). Returns the number of
-    /// replacements made.
-    @discardableResult
-    func performReplaceAll() -> Int {
-        guard let workspace, let search = lastSearch else { return 0 }
+    /// The background Replace All over files that aren't open (more than 50 files).
+    private var replaceTask: Task<Void, Never>?
+    var isReplacing: Bool { replaceTask != nil }
+
+    /// Replaces in every file of the results. Up to 50 files open as tabs; past that, open
+    /// files change in their tabs and the rest are rewritten on disk in the background, with
+    /// progress and Stop. `completion` gets the number of replacements when all is done.
+    func performReplaceAll(completion: (@MainActor (Int) -> Void)? = nil) {
+        guard let workspace, let search = lastSearch, !isReplacing else { completion?(0); return }
         let template = replaceField.stringValue
         let writeDirectly = groups.count > Self.maxFilesAsTabs
-        var total = 0, written = 0, skipped = 0, readOnly = 0
+        var total = 0, readOnly = 0
+        var onDisk: [URL] = []
         lastDirectWrites = []
         for group in groups {
             let document: TextDocument?
             if group.url.scheme == Self.untitledScheme {
                 document = workspace.tabs.first { $0.sessionID.uuidString == group.url.host }
-            } else if let open = workspace.tabs.first(where: { $0.fileURL?.standardizedFileURL == group.url.standardizedFileURL }) {
+            } else if let open = workspace.openDocument(for: group.url) {
                 document = open
             } else if writeDirectly {
-                if let count = replaceOnDisk(group.url, search: search, template: template) {
-                    total += count
-                    written += 1
-                } else {
-                    skipped += 1
-                }
+                onDisk.append(group.url)
                 continue
             } else {
                 document = workspace.openFile(group.url, preview: false, reportErrors: false)
             }
             guard let document, let editor = document.editor else { continue }
             if document.isLargeFile { readOnly += 1; continue }   // opened in the read-only viewer
-            let result = search.replacingMatches(in: editor.textView.string, with: template)
+            // A slow pattern leaves the tab unchanged rather than freezing Nimopad.
+            let result = search.replacingMatches(in: editor.textView.string, with: template,
+                                                 shouldStop: TextSearch.deadline(after: .seconds(2)))
             guard result.count > 0 else { continue }
             editor.replaceAllText(with: result.text, actionName: "Replace All")
             total += result.count
         }
         groups = []
         outlineView.reloadData()
-        if writeDirectly {
-            statusLabel.stringValue = "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"); \(written.formatted()) file\(written == 1 ? "" : "s") changed on disk"
-                + (skipped > 0 ? ", \(skipped) skipped (unreadable or with damaged characters)." : ".")
-            undoReplaceButton.isHidden = lastDirectWrites.isEmpty
-        } else {
-            statusLabel.stringValue = "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"). Check the tabs, then File ▸ Save All (⌥⌘S)."
-                + (readOnly > 0 ? " \(readOnly) large file\(readOnly == 1 ? "" : "s") left unchanged (read-only)." : "")
-        }
         replaceAllButton.isEnabled = false
-        return total
+        guard writeDirectly else {
+            statusLabel.stringValue = String(localized: "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"). Check the tabs, then File ▸ Save All (⌥⌘S).")
+                + (readOnly > 0 ? " " + String(localized: "\(readOnly) large file\(readOnly == 1 ? "" : "s") left unchanged (read-only).") : "")
+            completion?(total)
+            return
+        }
+        guard let backups = makeUndoFolder() else {
+            statusLabel.stringValue = String(localized: "Replace All couldn't keep copies for Undo, so no files were changed on disk.")
+            completion?(total)
+            return
+        }
+        replaceInBackground(onDisk, search: search, template: template, backups: backups, alreadyReplaced: total, completion: completion)
     }
 
-    /// Replaces in a file that isn't open, writing it back in its own encoding. Returns the
-    /// number of replacements, or nil if the file was skipped.
-    private func replaceOnDisk(_ url: URL, search: TextSearch, template: String) -> Int? {
+    /// For tests: Replace All, waiting for the files on disk too.
+    func replaceAllAndWait() async -> Int {
+        await withCheckedContinuation { (done: CheckedContinuation<Int, Never>) in
+            performReplaceAll { done.resume(returning: $0) }
+        }
+    }
+
+    private func replaceInBackground(_ urls: [URL], search: TextSearch, template: String, backups: URL,
+                                     alreadyReplaced: Int, completion: (@MainActor (Int) -> Void)?) {
+        spinner.startAnimation(nil)
+        replaceAllButton.title = String(localized: "Stop")
+        replaceAllButton.action = #selector(stopReplacing(_:))
+        replaceAllButton.isEnabled = true
+        statusLabel.stringValue = String(localized: "Replacing in \(urls.count.formatted()) files…")
+        replaceTask = Task { [weak self] in
+            var total = alreadyReplaced, written = 0, skipped = 0, done = 0
+            var writes: [DirectWrite] = []
+            for (index, url) in urls.enumerated() {
+                if Task.isCancelled { break }
+                let outcome = await Task.detached(priority: .userInitiated) {
+                    Self.replaceOnDisk(url, search: search, template: template, backup: backups.appendingPathComponent("\(index)"))
+                }.value
+                done += 1
+                if let (count, write) = outcome {
+                    total += count; written += 1; writes.append(write)
+                } else {
+                    skipped += 1
+                }
+                if done % 25 == 0 { self?.statusLabel.stringValue = String(localized: "Replacing… \(done.formatted()) of \(urls.count.formatted()) files") }
+            }
+            guard let self else { return }
+            let stopped = done < urls.count
+            self.lastDirectWrites = writes
+            self.replaceTask = nil
+            self.spinner.stopAnimation(nil)
+            self.replaceAllButton.title = String(localized: "Replace All")
+            self.replaceAllButton.action = #selector(self.replaceAll(_:))
+            self.replaceAllButton.isEnabled = false
+            self.statusLabel.stringValue = (stopped ? String(localized: "Stopped.") + " " : "")
+                + String(localized: "Replaced \(total.formatted()) match\(total == 1 ? "" : "es"); \(written.formatted()) file\(written == 1 ? "" : "s") changed on disk")
+                + (skipped > 0 ? ", " + String(localized: "\(skipped) skipped (unchanged, unreadable or with damaged characters).") : ".")
+            self.undoReplaceButton.isHidden = writes.isEmpty
+            completion?(total)
+        }
+    }
+
+    @objc func stopReplacing(_ sender: Any?) {
+        replaceTask?.cancel()
+        replaceAllButton.isEnabled = false
+        statusLabel.stringValue = String(localized: "Stopping…")
+    }
+
+    /// Replaces in a file that isn't open, writing it back in its own encoding (runs off the
+    /// main thread). Keeps the original at `backup` for Undo Replace. Nil if skipped.
+    nonisolated private static func replaceOnDisk(_ url: URL, search: TextSearch, template: String,
+                                                  backup: URL) -> (Int, DirectWrite)? {
         guard let original = try? Data(contentsOf: url),
               let decoded = try? TextCodec.decode(original),
               !decoded.hadInvalidBytes else { return nil }                 // never damage a file further
-        let result = search.replacingMatches(in: decoded.text, with: template)
+        let result = search.replacingMatches(in: decoded.text, with: template,
+                                             shouldStop: TextSearch.deadline(after: FileSearcher.replaceTimeLimit))
         guard result.count > 0,
               let data = try? TextCodec.encode(result.text, as: decoded.encoding, includeBOM: decoded.hasBOM),
-              let backup = keepOriginal(original) else { return nil }
-        guard (try? Self.safelyReplaceContents(of: url, with: data)) != nil else {
+              (try? original.write(to: backup)) != nil else { return nil }
+        guard (try? safelyReplaceContents(of: url, with: data)) != nil else {
             try? FileManager.default.removeItem(at: backup)
             return nil
         }
-        lastDirectWrites.append(DirectWrite(url: url, original: backup, written: SHA256.hash(data: data)))
-        return result.count
+        return (result.count, DirectWrite(url: url, original: backup, written: SHA256.hash(data: data)))
     }
 
     /// Writes `data` to a temporary file next to `url` (with the file's permissions), then
     /// swaps it in. If anything fails — disk full, a locked file — the original is untouched.
     /// A link is followed: the file it points to changes, and the link stays a link.
-    static func safelyReplaceContents(of link: URL, with data: Data) throws {
+    nonisolated static func safelyReplaceContents(of link: URL, with data: Data) throws {
         let fileManager = FileManager.default
         let url = link.resolvingSymlinksInPath()
         let temporary = url.deletingLastPathComponent()
@@ -627,7 +703,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         }
         lastDirectWrites = []
         undoReplaceButton.isHidden = true
-        statusLabel.stringValue = "Put back \(restored.formatted()) file\(restored == 1 ? "" : "s")"
+        statusLabel.stringValue = String(localized: "Put back \(restored.formatted()) file\(restored == 1 ? "" : "s")")
             + (kept > 0 ? "; \(kept) changed again since, left as they are." : ".")
     }
 
@@ -675,27 +751,14 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat { item is ResultGroup ? 24 : 20 }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        // Rows are reused as the list scrolls (a search can have thousands of results).
         let theme = Theme.current(for: effectiveAppearance)
-        let cell = NSTableCellView()
-        let field = NSTextField(labelWithString: "")
-        field.lineBreakMode = .byTruncatingTail
-        field.translatesAutoresizingMaskIntoConstraints = false
-        cell.textField = field
-        cell.addSubview(field)
-        var leading = cell.leadingAnchor
         if let group = item as? ResultGroup {
-            let icon = NSImageView(image: group.url.scheme == Self.untitledScheme
-                                   ? (NSImage(systemSymbolName: "doc", accessibilityDescription: nil) ?? NSImage())
-                                   : (FileIcon.image(for: group.url) ?? NSImage()))
-            icon.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(icon)
-            NSLayoutConstraint.activate([
-                icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
-                icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                icon.widthAnchor.constraint(equalToConstant: 16),
-                icon.heightAnchor.constraint(equalToConstant: 16),
-            ])
-            leading = icon.trailingAnchor
+            let cell = outlineView.makeView(withIdentifier: FindResultCell.groupIdentifier, owner: nil) as? FindResultCell
+                ?? FindResultCell(identifier: FindResultCell.groupIdentifier, withIcon: true)
+            cell.imageView?.image = group.url.scheme == Self.untitledScheme
+                ? NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
+                : FileIcon.image(for: group.url)
             let text = NSMutableAttributedString(string: group.title, attributes: [
                 .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor])
             text.append(NSAttributedString(string: "  " + group.detail, attributes: [
@@ -703,34 +766,71 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             let count = group.matches.count
             text.append(NSAttributedString(string: "   \(count)\(group.isTruncated ? "+" : "")", attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium), .foregroundColor: theme.accent]))
-            field.attributedStringValue = text
+            cell.textField?.attributedStringValue = text
             cell.toolTip = group.url.isFileURL ? group.url.path : group.title
-        } else if let line = item as? ResultLine {
-            let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
-            let number = String(line.match.line)
-            let text = NSMutableAttributedString(string: number.padding(toLength: max(number.count, 5), withPad: " ", startingAt: 0) + " ",
-                                                 attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
-            let body = NSMutableAttributedString(string: line.match.lineText.replacingOccurrences(of: "\t", with: "  "),
-                                                 attributes: [.font: font, .foregroundColor: NSColor.labelColor])
-            // Tabs became two spaces: shift the highlight accordingly.
-            let prefix = (line.match.lineText as NSString).substring(to: min(line.match.rangeInLine.location, (line.match.lineText as NSString).length))
-            let shift = prefix.filter { $0 == "\t" }.count
-            let highlight = NSRange(location: line.match.rangeInLine.location + shift, length: line.match.rangeInLine.length)
-            if NSMaxRange(highlight) <= body.length {
-                body.addAttributes([.backgroundColor: theme.accent.withAlphaComponent(theme.isDark ? 0.35 : 0.22),
-                                    .foregroundColor: NSColor.labelColor], range: highlight)
-            }
-            text.append(body)
-            field.attributedStringValue = text
-            cell.toolTip = "Line \(line.match.line), column \(line.match.column)"
+            cell.setAccessibilityLabel(String(localized: "\(group.title), \(count) match\(count == 1 ? "" : "es")"))
+            return cell
+        }
+        guard let line = item as? ResultLine else { return nil }
+        let cell = outlineView.makeView(withIdentifier: FindResultCell.lineIdentifier, owner: nil) as? FindResultCell
+            ?? FindResultCell(identifier: FindResultCell.lineIdentifier, withIcon: false)
+        let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        let number = String(line.match.line)
+        let text = NSMutableAttributedString(string: number.padding(toLength: max(number.count, 5), withPad: " ", startingAt: 0) + " ",
+                                             attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
+        let body = NSMutableAttributedString(string: line.match.lineText.replacingOccurrences(of: "\t", with: "  "),
+                                             attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+        // Tabs became two spaces: shift the highlight accordingly.
+        let prefix = (line.match.lineText as NSString).substring(to: min(line.match.rangeInLine.location, (line.match.lineText as NSString).length))
+        let shift = prefix.filter { $0 == "\t" }.count
+        let highlight = NSRange(location: line.match.rangeInLine.location + shift, length: line.match.rangeInLine.length)
+        if NSMaxRange(highlight) <= body.length {
+            body.addAttributes([.backgroundColor: theme.accent.withAlphaComponent(theme.isDark ? 0.35 : 0.22),
+                                .foregroundColor: NSColor.labelColor], range: highlight)
+        }
+        text.append(body)
+        cell.textField?.attributedStringValue = text
+        cell.toolTip = String(localized: "Line \(line.match.line), column \(line.match.column)")
+        cell.setAccessibilityLabel(String(localized: "Line \(line.match.line): \(line.match.lineText.trimmingCharacters(in: .whitespaces))"))
+        return cell
+    }
+}
+
+/// A Find in Files result row (a file, or a matching line), built once and reused.
+final class FindResultCell: NSTableCellView {
+    static let groupIdentifier = NSUserInterfaceItemIdentifier("FindResultGroup")
+    static let lineIdentifier = NSUserInterfaceItemIdentifier("FindResultLine")
+
+    init(identifier: NSUserInterfaceItemIdentifier, withIcon: Bool) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        let field = NSTextField(labelWithString: "")
+        field.lineBreakMode = .byTruncatingTail
+        field.translatesAutoresizingMaskIntoConstraints = false
+        textField = field
+        addSubview(field)
+        var leading = leadingAnchor
+        if withIcon {
+            let icon = NSImageView()
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            imageView = icon
+            addSubview(icon)
+            NSLayoutConstraint.activate([
+                icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+                icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 16),
+                icon.heightAnchor.constraint(equalToConstant: 16),
+            ])
+            leading = icon.trailingAnchor
         }
         NSLayoutConstraint.activate([
             field.leadingAnchor.constraint(equalTo: leading, constant: 6),
-            field.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -6),
-            field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            field.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
+            field.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        return cell
     }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
 }
 
 /// Return opens the selected result.
