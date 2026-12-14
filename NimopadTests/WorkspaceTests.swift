@@ -266,11 +266,11 @@ final class WelcomeAndToolbarTests: XCTestCase {
     }
 
     func testDefaultToolbarHasTheAgreedButtons() {
-        // 0.1.9: the everyday buttons; the rest are in Customize Toolbar.
+        // 0.1.9: the everyday buttons; 0.2 adds Version History. The rest are in Customize Toolbar.
         XCTAssertEqual(ToolStripConfig.itemIDs,
                        ["sidebar", "newTab", "open", "openFolder", "save", "undo", "redo",
                         "find", "findInFiles", "goToLine", "wordWrap", "invisibles", "preview", "language",
-                        "smaller", "bigger", "compare", "palette"])
+                        "smaller", "bigger", "compare", "history", "palette"])
         XCTAssertEqual(Set(strip.buttons.keys), Set(ToolStripConfig.itemIDs))
         for (id, button) in strip.buttons {
             XCTAssertNotNil(button.image, "\(id) has no icon (bad SF Symbol name?)")

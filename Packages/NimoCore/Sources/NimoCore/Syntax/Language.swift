@@ -33,7 +33,7 @@ public enum LexState: Sendable, Hashable {
 
 /// How the lexer treats a language.
 public enum LanguageFamily: Sendable {
-    case plain, code, json, yaml, ini, markup, css, markdown, log, diff
+    case plain, code, json, yaml, ini, markup, css, markdown, log, diff, csv
 }
 
 public struct StringRule: Sendable {
@@ -342,9 +342,13 @@ extension Language {
     public static let diff = Language(
         id: "diff", name: "Diff", family: .diff, extensions: ["diff", "patch"])
 
+    /// Comma-, tab-, semicolon- or pipe-separated values: each column its own colour.
+    public static let csv = Language(
+        id: "csv", name: "CSV / TSV", family: .csv, extensions: ["csv", "tsv", "tab", "psv"])
+
     /// Every language, in menu order.
     public static let all: [Language] = [
-        plain, c, cpp, csharp, css, dart, diff, dockerfile, go, html, ini, java, javascript, json, kotlin,
+        plain, c, cpp, csharp, css, csv, dart, diff, dockerfile, go, html, ini, java, javascript, json, kotlin,
         log, lua, makefile, markdown, php, powershell, python, r, ruby, rust, shell, sql, swift, toml, typescript, xml, yaml,
     ]
 }

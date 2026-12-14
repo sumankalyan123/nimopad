@@ -18,8 +18,9 @@ public enum LargeFileError: Error, Equatable, Sendable {
 /// needs ~1.2 MB of index instead of 80 MB.
 public final class LargeTextFile: @unchecked Sendable {   // the index and caches are guarded by `lock`
     public let url: URL
-    /// The file's size when it was opened.
-    public let byteCount: Int
+    /// The file's size: when it was opened, or after `extend()` saw it grow (logs).
+    public var byteCount: Int { lock.withLock { size } }
+    private var size: Int
     public let encoding: TextEncoding
     /// Bytes of byte-order mark at the start (skipped).
     public let contentStart: Int
@@ -42,7 +43,8 @@ public final class LargeTextFile: @unchecked Sendable {   // the index and cache
         descriptor = open(url.path, O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { throw CocoaError(.fileReadNoSuchFile, userInfo: [NSURLErrorKey: url]) }
         var info = stat()
-        byteCount = fstat(descriptor, &info) == 0 ? Int(info.st_size) : 0
+        let byteCount = fstat(descriptor, &info) == 0 ? Int(info.st_size) : 0
+        size = byteCount
         let head = Self.read(descriptor, 0..<min(byteCount, 256 * 1024))
         if head.starts(with: [0xEF, 0xBB, 0xBF]) {
             encoding = .utf8; contentStart = 3
@@ -136,7 +138,7 @@ public final class LargeTextFile: @unchecked Sendable {   // the index and cache
     /// Lines known so far (all of them once `isIndexed`).
     public var lineCount: Int { lock.withLock { countedLines } }
     public var indexProgress: Double {
-        lock.withLock { byteCount == 0 ? 1 : Double(indexedUpTo) / Double(byteCount) }
+        lock.withLock { size == 0 ? 1 : Double(indexedUpTo) / Double(size) }
     }
 
     /// Scans the file for line breaks (call on a background thread). Progress is visible
@@ -175,6 +177,82 @@ public final class LargeTextFile: @unchecked Sendable {   // the index and cache
             if shrunk { break }
         }
         lock.withLock { finished = true }
+    }
+
+    // MARK: Growing (logs)
+
+    public enum SizeChange: Sendable, Equatable {
+        case unchanged
+        /// New bytes were added at the end: call `buildIndex()` to count their lines.
+        case grew(from: Int)
+        /// The file got shorter, or another file took its place (a log was rotated or
+        /// emptied, a file saved by replacing it): open it again.
+        case shrank
+    }
+
+    /// Looks at the file's size on disk again. Appended text becomes readable; the index
+    /// continues from where it stopped (call `buildIndex()` after `.grew`).
+    public func extend() -> SizeChange {
+        var info = stat(), onDisk = stat()
+        guard fstat(descriptor, &info) == 0 else { return .unchanged }
+        // Renamed away or replaced: what's at the path now is another file.
+        if stat(url.path, &onDisk) != 0 || onDisk.st_ino != info.st_ino || onDisk.st_dev != info.st_dev { return .shrank }
+        let newSize = Int(info.st_size)
+        let old = byteCount
+        if newSize == old { return .unchanged }
+        if newSize < old { return .shrank }
+        let endedWithLineFeed = old > contentStart && byte(at: old - 1) == 0x0A
+        lock.withLock {
+            size = newSize
+            finished = false
+            // The last block may have been read while the file was shorter.
+            let last = max(old - 1, 0) / Self.blockSize
+            blocks[last] = nil
+            blockOrder.removeAll { $0 == last }
+            if countedLines == 0 {
+                countedLines = 1            // the file was empty: line 0 starts now
+            } else if endedWithLineFeed, indexedUpTo >= old {
+                // The scan stopped at a line feed at the very end: the next line starts here.
+                if countedLines % Self.stride == 0 { sparse.append(old) }
+                countedLines += 1
+            }
+        }
+        return .grew(from: old)
+    }
+
+    // MARK: Filtering
+
+    /// Lines (0-based, ascending) that contain `query` (or match it as a regular expression),
+    /// from line `firstLine` on, at most `limit`. Needs the index up to where it looks;
+    /// returns nil if cancelled.
+    public func lines(matching query: String, options: SearchOptions, from firstLine: Int = 0, limit: Int = 5_000_000,
+                      isCancelled: () -> Bool = { false }) -> [Int]? {
+        guard !query.isEmpty else { return [] }
+        var result: [Int] = []
+        let count = lineCount
+        if options.regex || options.wholeWord {
+            guard let search = try? TextSearch(query: query, options: options) else { return [] }
+            var line = firstLine
+            while line < count, result.count < limit {
+                if line % 4096 == 0, isCancelled() { return nil }
+                if !search.ranges(in: self.line(line, maxLength: 4_000), limit: 1).isEmpty { result.append(line) }
+                line += 1
+            }
+            return result
+        }
+        guard var offset = firstLine < count ? byteRange(ofLine: firstLine)?.lowerBound : nil else { return [] }
+        while result.count < limit {
+            if isCancelled() { return nil }
+            guard let hit = find(query, from: offset, forward: true, caseSensitive: options.caseSensitive, isCancelled: isCancelled),
+                  hit.byteOffset >= offset else { break }          // wrapped around: done
+            if result.last != hit.line { result.append(hit.line) }
+            // On to the next line (always past this match, so the loop ends).
+            let lineEnd = byteRange(ofLine: hit.line)?.upperBound ?? hit.byteOffset
+            let next = max(lineEnd + 1, hit.byteOffset + max(hit.byteLength, 1))
+            guard next > offset, next < byteCount else { break }
+            offset = next
+        }
+        return result
     }
 
     // MARK: Reading lines
@@ -407,7 +485,8 @@ public final class LargeTextFile: @unchecked Sendable {   // the index and cache
     /// How often each byte occurs near the start of the file (to pick a rare anchor).
     private lazy var byteFrequency: [Int] = {
         var counts = [Int](repeating: 0, count: 256)
-        for byte in bytes(in: 0..<min(byteCount, 256 * 1024)) { counts[Int(Self.fold(byte))] += 1 }
+        // Read while `lock` is held (by rarestPosition): use `size`, not `byteCount`.
+        for byte in bytes(in: 0..<min(size, 256 * 1024)) { counts[Int(Self.fold(byte))] += 1 }
         return counts
     }()
 

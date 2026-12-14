@@ -187,6 +187,25 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
             app("Compare…", "Tools") { workspace.compareTabs(nil) }
             app("Compare with Clipboard", "Tools") { workspace.compareWithClipboard(nil) }
             app("Compare with Saved Version", "Tools") { workspace.compareWithSavedVersion(nil) }
+            app("Version History…", "File") { workspace.showVersionHistory(nil) }
+            app(workspace.activeDocument?.isPrivate == true ? "Stop Keeping Tab Private" : "Make Tab Private", "Tabs") {
+                workspace.togglePrivateTab(nil)
+            }
+        }
+        if editable {
+            app(MacroRecorder.shared.isRecording ? "Stop Recording Macro" : "Start Recording Macro", "Macros") {
+                workspace.activeDocument?.editor?.toggleMacroRecording(nil)
+            }
+            if !MacroRecorder.shared.current.isEmpty {
+                app("Play Macro", "Macros") { workspace.activeDocument?.editor?.playMacro(nil) }
+            }
+            for macro in MacroRecorder.shared.saved {
+                app("Play Macro: \(macro.name)", "Macros") {
+                    if let editor = workspace.activeDocument?.editor { MacroRecorder.shared.play(macro, in: editor.textView) }
+                }
+                app("Delete Saved Macro: \(macro.name)", "Macros") { MacroRecorder.shared.deleteSaved(named: macro.name) }
+            }
+            app("Insert Number Sequence… (Multiple Cursors)", "Edit") { workspace.activeDocument?.editor?.insertNumberSequence(nil) }
         }
         app("Add Next Occurrence (Multiple Cursors)", "Edit") { workspace.activeDocument?.editor?.textView.selectNextOccurrence(nil) }
         app("Select All Occurrences", "Edit") { workspace.activeDocument?.editor?.textView.selectAllOccurrences(nil) }

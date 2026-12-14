@@ -13,10 +13,34 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     /// Made the first time it's needed (most tabs never show a preview).
     private(set) lazy var preview = MarkdownPreviewView()
     private weak var textDocument: TextDocument?
-    /// The Markdown preview is visible beside the text.
+    /// The preview (Markdown, CSV table or JSON tree) is visible beside the text.
     private(set) var isShowingPreview = false
+    private var panes: NSStackView?
+    private var dataPreviewStorage: DataPreviewView?
+    /// The table / tree preview for CSV and JSON, made the first time it's needed.
+    var dataPreview: DataPreviewView {
+        if let dataPreviewStorage { return dataPreviewStorage }
+        let view = DataPreviewView()
+        view.isHidden = true
+        _ = self.view
+        panes?.addArrangedSubview(view)
+        dataPreviewStorage = view
+        return view
+    }
+
+    enum PreviewKind { case markdown, table, tree }
+    /// What View ▸ Preview shows for this tab's language (nil: none).
+    var previewKind: PreviewKind? {
+        switch textDocument?.language.family {
+        case .markdown?: .markdown
+        case .csv?: .table
+        case .json?: .tree
+        default: nil
+        }
+    }
     /// The status bar to keep up to date (set by the workspace for the active editor only).
     weak var statusBar: StatusBarView? { didSet { if statusBar != nil { configureStatusMenus(); updateStatus() } } }
+    /// The tab (tests, and macros that run document commands).
     var textDocumentForTesting: TextDocument? { textDocument }
     var highlighterForTesting: SyntaxHighlighter { highlighter }
     /// Large-file mode: this viewer is shown instead of the text view.
@@ -53,6 +77,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             viewer.longLine = textDocument?.openedForLongLine
             viewer.onChange = { [weak self] in self?.updateStatus() }
             viewer.onOpenAsText = { [weak self] in self?.openLargeFileAsText() }
+            viewer.onReload = { [weak self] in self?.textDocument?.reopenTab() }
             viewer.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(viewer)
             NSLayoutConstraint.activate([
@@ -69,6 +94,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         }
         // Editor on the left, optional Markdown preview on the right (hidden views take no space).
         let panes = NSStackView(views: [scrollView, preview])
+        self.panes = panes
         panes.orientation = .horizontal
         panes.distribution = .fillEqually
         panes.spacing = 0
@@ -108,6 +134,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         center.addObserver(self, selector: #selector(scrollDidChange), name: NSView.boundsDidChangeNotification,
                            object: scrollView.contentView)
         applySettings()
+        scheduleSecretScan(after: .zero)
     }
 
     // MARK: Setup
@@ -184,7 +211,15 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         gutter.theme = theme
         highlighter.theme = theme
         preview.apply(theme: theme)
-        if isShowingPreview { preview.render(textView.string) }
+        if isShowingPreview { renderPreview() }
+    }
+
+    /// Draws the preview that's showing again, from the current text.
+    private func renderPreview() {
+        switch previewKind ?? .markdown {
+        case .markdown: preview.render(textView.string)
+        case .table, .tree: dataPreview.render(textView.string)
+        }
     }
 
     private func applyWrap(_ wrap: Bool) {
@@ -211,7 +246,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     @objc private func scrollDidChange() {
         gutter.needsDisplay = true
         highlighter.setNeedsHighlight()
-        if isShowingPreview {
+        if isShowingPreview, (previewKind ?? .markdown) == .markdown {
             let height = textView.frame.height - scrollView.contentSize.height
             if height > 0 { preview.scrollFraction = scrollView.contentView.bounds.origin.y / height }
         }
@@ -224,21 +259,26 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     }
 
     func setPreviewVisible(_ visible: Bool) {
-        isShowingPreview = visible
-        preview.isHidden = !visible
-        WorkspaceWindowController.shared.content.toolStrip.refresh()
-        if visible {
-            preview.apply(theme: theme)
-            preview.render(textView.string)
+        let kind = visible ? (previewKind ?? .markdown) : nil      // asked for directly: Markdown
+        isShowingPreview = kind != nil
+        preview.isHidden = kind != .markdown
+        if kind == .table || kind == .tree {
+            dataPreview.setMode(kind == .table ? .table : .tree)
+            dataPreview.isHidden = false
+        } else {
+            dataPreviewStorage?.isHidden = true
         }
+        WorkspaceWindowController.shared.content.toolStrip.refresh()
+        if kind == .markdown { preview.apply(theme: theme) }
+        if kind != nil { renderPreview() }
         if EditorSettings.wrapLines { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.applyWrap(true) } } }
     }
 
     @objc private func documentStateDidChange() {
         if let document = textDocument, highlighter.language != document.language {
             highlighter.language = document.language
-            // The preview only makes sense for Markdown.
-            if isShowingPreview && document.language.family != .markdown { setPreviewVisible(false) }
+            // A preview only for Markdown, CSV and JSON (and the right one for the language).
+            if isShowingPreview { setPreviewVisible(previewKind != nil) }
         }
         updateStatus()
     }
@@ -249,11 +289,68 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     }
 
     func textDidChange(_ notification: Notification) {
-        if isShowingPreview { preview.setNeedsRender { [weak self] in self?.textView.string ?? "" } }
+        if isShowingPreview {
+            if (previewKind ?? .markdown) == .markdown {
+                preview.setNeedsRender { [weak self] in self?.textView.string ?? "" }
+            } else {
+                dataPreview.setNeedsRender { [weak self] in self?.textView.string ?? "" }
+            }
+        }
         gutter.updateThickness()
         gutter.needsDisplay = true
         updateStatus()
         if let document = textDocument { WorkspaceWindowController.shared.documentDidEdit(document) }
+        scheduleSecretScan()
+    }
+
+    // MARK: Passwords and keys
+
+    private(set) var secretsNotice: NoticeBar?
+    /// "Not Now" was chosen: don't ask again for this tab (until Nimopad restarts).
+    private var secretsDismissed = false
+    private var secretScan: Task<Void, Never>?
+
+    /// Looks for passwords and keys a moment after typing stops (off the main thread), and
+    /// offers to make the tab private.
+    func scheduleSecretScan(after delay: Duration = .seconds(1)) {
+        guard let document = textDocument, !document.isPrivate, !document.isLargeFile,
+              !secretsDismissed, secretsNotice == nil else { return }
+        secretScan?.cancel()
+        secretScan = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, let text = self?.textView.string, !text.isEmpty else { return }
+            let found = await Task.detached(priority: .utility) { SecretScanner.containsSecrets(text) }.value
+            guard !Task.isCancelled, found, let self, let document = self.textDocument, !document.isPrivate else { return }
+            self.showSecretsNotice()
+        }
+    }
+
+    /// For tests: scans now and waits.
+    func checkForSecretsNow() async {
+        scheduleSecretScan(after: .zero)
+        await secretScan?.value
+    }
+
+    private func showSecretsNotice() {
+        guard secretsNotice == nil else { return }
+        let notice = NoticeBar(symbol: "key.fill",
+                               message: String(localized: "This tab seems to contain a password or key. Make it private, and Nimopad won't write its text to disk or keep its versions."))
+        notice.addButton(String(localized: "Make Private")) { [weak self] in
+            self?.textDocument?.isPrivate = true
+            self?.hideSecretsNotice()
+        }
+        notice.addButton(String(localized: "Not Now")) { [weak self] in
+            self?.secretsDismissed = true
+            self?.hideSecretsNotice()
+        }
+        notice.setContentHuggingPriority(.required, for: .vertical)
+        column.insertArrangedSubview(notice, at: 0)
+        secretsNotice = notice
+    }
+
+    func hideSecretsNotice() {
+        secretsNotice?.removeFromSuperview()
+        secretsNotice = nil
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -290,7 +387,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func updateStatus() {
         guard let document = textDocument, let statusBar else { return }
         if let viewer = largeViewer {
-            let line = (viewer.textView.selection?.lowerBound ?? viewer.textView.topLine) + 1
+            let line = viewer.textView.currentLine + 1
             statusBar.positionLabel.stringValue = String(localized: "Ln \(line.formatted())")
             statusBar.selectionLabel.stringValue = String(localized: "Read-only")
             let count = viewer.file.lineCount
@@ -435,6 +532,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         bar.textView = textView
         bar.replaceAllText = { [weak self] text, name in self?.replaceAllText(with: text, actionName: name) }
         bar.onClose = { [weak self] in self?.closeFindBar() }
+        bar.lineIndex = { [weak self] in self?.textDocument?.lineIndex }
         bar.isHidden = true
         bar.setContentHuggingPriority(.required, for: .vertical)
         _ = view
@@ -585,6 +683,104 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     @objc func makeTextSmaller(_ sender: Any?) { EditorSettings.fontSize -= 1 }
     @objc func makeTextDefaultSize(_ sender: Any?) { EditorSettings.fontSize = 14 }
 
+    // MARK: Macros and column editing
+
+    /// Edit ▸ Macros ▸ Start / Stop Recording (⌃⇧R).
+    @objc func toggleMacroRecording(_ sender: Any?) {
+        let recorder = MacroRecorder.shared
+        if recorder.isRecording { recorder.stopRecording() } else { recorder.startRecording(in: textView) }
+    }
+
+    /// Edit ▸ Macros ▸ Play Macro (⌃⇧P).
+    @objc func playMacro(_ sender: Any?) {
+        MacroRecorder.shared.play(in: textView)
+    }
+
+    /// Edit ▸ Macros ▸ a saved macro.
+    @objc func playSavedMacro(_ sender: Any?) {
+        guard let name = (sender as? NSMenuItem)?.representedObject as? String,
+              let macro = MacroRecorder.shared.saved.first(where: { $0.name == name }) else { NSSound.beep(); return }
+        MacroRecorder.shared.play(macro, in: textView)
+    }
+
+    /// Edit ▸ Macros ▸ Run Macro Multiple Times…: a number of times, or to the end of the file.
+    @objc func runMacroMultipleTimes(_ sender: Any?) {
+        guard let window = view.window else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Run Macro Multiple Times")
+        alert.informativeText = String(localized: "How many times? Leave it empty to run until the end of the file.")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
+        field.placeholderString = String(localized: "To the end")
+        alert.accessoryView = field
+        alert.addButton(withTitle: String(localized: "Run"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard response == .alertFirstButtonReturn, let self else { return }
+                let count = Int(field.stringValue.trimmingCharacters(in: .whitespaces))
+                MacroRecorder.shared.play(in: self.textView, times: count ?? 1, toEnd: count == nil)
+            }
+        }
+    }
+
+    /// Edit ▸ Macros ▸ Save Macro…
+    @objc func saveMacro(_ sender: Any?) {
+        guard let window = view.window, !MacroRecorder.shared.current.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Save Macro")
+        alert.informativeText = String(localized: "Saved macros are in Edit ▸ Macros and the command palette.")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = String(localized: "Name")
+        alert.accessoryView = field
+        alert.addButton(withTitle: String(localized: "Save"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { response in
+            MainActor.assumeIsolated {
+                let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+                if response == .alertFirstButtonReturn, !name.isEmpty { MacroRecorder.shared.saveCurrent(as: name) }
+            }
+        }
+    }
+
+    /// Edit ▸ Multiple Cursors ▸ Insert Number Sequence…: 1, 2, 3… at every cursor.
+    @objc func insertNumberSequence(_ sender: Any?) {
+        guard let window = view.window else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Insert Number Sequence")
+        alert.informativeText = String(localized: "One number at each cursor, top to bottom. Tip: ⌥-drag down a column, or ⌥⌘↓, to make the cursors.")
+        let start = NSTextField(string: "1"), step = NSTextField(string: "1"), width = NSTextField(string: "")
+        width.placeholderString = String(localized: "none")
+        let hex = NSButton(checkboxWithTitle: String(localized: "Hexadecimal"), target: nil, action: nil)
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: String(localized: "Start:")), start],
+            [NSTextField(labelWithString: String(localized: "Step:")), step],
+            [NSTextField(labelWithString: String(localized: "Pad to digits:")), width],
+            [NSView(), hex],
+        ])
+        grid.column(at: 1).width = 100
+        grid.frame = NSRect(x: 0, y: 0, width: 220, height: 110)
+        alert.accessoryView = grid
+        alert.addButton(withTitle: String(localized: "Insert"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.window.initialFirstResponder = start
+        alert.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard response == .alertFirstButtonReturn, let self else { return }
+                self.insertNumbers(start: Int(start.stringValue) ?? 1, step: Int(step.stringValue) ?? 1,
+                                   width: Int(width.stringValue) ?? 0, hex: hex.state == .on)
+            }
+        }
+    }
+
+    /// Replaces each cursor's selection with the next number (one undo step).
+    func insertNumbers(start: Int, step: Int, width: Int = 0, hex: Bool = false) {
+        let ranges = textView.allCursorRanges
+        let numbers = NumberSequence.make(count: ranges.count, start: start, step: step, width: width, hex: hex)
+        textView.replaceCursorRanges(ranges, with: numbers, actionName: String(localized: "Insert Number Sequence"))
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let document = textDocument else { return false }
         if largeViewer != nil {
@@ -597,6 +793,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             }
         }
         switch item.action {
+        case #selector(toggleMacroRecording(_:)):
+            item.title = MacroRecorder.shared.isRecording ? String(localized: "Stop Recording") : String(localized: "Start Recording")
+        case #selector(playMacro(_:)), #selector(runMacroMultipleTimes(_:)), #selector(saveMacro(_:)):
+            return !MacroRecorder.shared.current.isEmpty
         case #selector(setLineEnding(_:)):
             item.state = LineEnding.allCases[item.tag] == document.lineEnding ? .on : .off
         case #selector(convertToEncoding(_:)):
@@ -616,7 +816,12 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             else { item.state = document.languageIsManual && Language.all[item.tag] == document.language ? .on : .off }
         case #selector(toggleMarkdownPreview(_:)):
             item.state = isShowingPreview ? .on : .off
-            return document.language.family == .markdown || isShowingPreview
+            switch previewKind {
+            case .table?: item.title = String(localized: "Table Preview")
+            case .tree?: item.title = String(localized: "JSON Tree")
+            default: item.title = String(localized: "Markdown Preview")
+            }
+            return previewKind != nil || isShowingPreview
         case #selector(toggleWordWrap(_:)):
             item.state = EditorSettings.wrapLines ? .on : .off
         case #selector(toggleInvisibles(_:)):

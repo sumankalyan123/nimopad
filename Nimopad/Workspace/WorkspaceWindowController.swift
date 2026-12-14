@@ -130,6 +130,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                 previewDocument = document
                 old.close()
                 reloadTabs()
+                HistoryManager.shared.documentOpened(document)
+        CommandLineBridge.shared.documentOpened(document)
                 return
             }
             previewDocument = nil
@@ -141,6 +143,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         if preview { previewDocument = document }
         reloadTabs()
+        HistoryManager.shared.documentOpened(document)
+        CommandLineBridge.shared.documentOpened(document)
     }
 
     // MARK: Reopen Closed Tab (⇧⌘T)
@@ -498,6 +502,18 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if let document = activeDocument { togglePin(document) }
     }
 
+    /// File ▸ Private Tab: the tab's text is never written to disk by Nimopad.
+    @objc func togglePrivateTab(_ sender: Any?) {
+        guard let document = activeDocument else { return }
+        document.isPrivate.toggle()
+        if document.isPrivate { document.editor?.hideSecretsNotice() }
+    }
+
+    /// File ▸ Version History… (⌥⌘Y).
+    @objc func showVersionHistory(_ sender: Any?) {
+        HistoryWindowController.shared.show(for: activeDocument)
+    }
+
     @objc func selectNextTab(_ sender: Any?) { cycle(by: 1) }
     @objc func selectPreviousTab(_ sender: Any?) { cycle(by: -1) }
 
@@ -629,8 +645,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             item.title = String(localized: "Close Tab")
             return activeDocument != nil
         case #selector(togglePinTab(_:)):
-            item.title = activeDocument?.isPinned == true ? "Unpin Tab" : "Pin Tab"
+            item.title = activeDocument?.isPinned == true ? String(localized: "Unpin Tab") : String(localized: "Pin Tab")
             return activeDocument != nil
+        case #selector(togglePrivateTab(_:)):
+            item.state = activeDocument?.isPrivate == true ? .on : .off
+            return activeDocument.map { !$0.isLargeFile } ?? false
+        case #selector(showVersionHistory(_:)):
+            return activeDocument.map { !$0.isLargeFile } ?? false
         case #selector(reopenClosedTab(_:)):
             return !recentlyClosed.isEmpty
         case #selector(closeOtherTabs(_:)), #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)):
@@ -642,10 +663,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         case #selector(compareWithSavedVersion(_:)):
             return activeDocument.map { !$0.isLargeFile && $0.fileURL != nil } ?? false
         case #selector(toggleToolStrip(_:)):
-            item.title = ToolStripConfig.isVisible ? "Hide Toolbar" : "Show Toolbar"
+            item.title = ToolStripConfig.isVisible ? String(localized: "Hide Toolbar") : String(localized: "Show Toolbar")
             return true
         case #selector(toggleWorkspaceSidebar(_:)):
-            item.title = sidebarItem.isCollapsed ? "Show Sidebar" : "Hide Sidebar"
+            item.title = sidebarItem.isCollapsed ? String(localized: "Show Sidebar") : String(localized: "Hide Sidebar")
             return true
         case #selector(revealActiveInSidebar(_:)):
             return activeDocument?.fileURL != nil

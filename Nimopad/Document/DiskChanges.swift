@@ -34,7 +34,14 @@ enum DiskChanges {
             if document.isMissingOnDisk {
                 missing.append(document)
             } else if document.isLargeFile {
-                if document.largeFileChangedOnDisk { document.reopenTab() }     // read-only: just read it again
+                if document.largeFileChangedOnDisk {
+                    // Only added to (a log): read the new lines in place. Anything else: read it again.
+                    if document.largeFileOnlyGrew, let viewer = document.largeViewer, viewer.refreshFromDisk() {
+                        document.fileModificationDate = document.diskModificationDate
+                    } else {
+                        document.reopenTab()
+                    }
+                }
             } else if document.changedOnDiskDate != nil {
                 if document.isDocumentEdited {
                     edited.append(document)

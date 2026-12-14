@@ -14,7 +14,7 @@ struct SearchTests {
             result = search.ranges(in: text, shouldStop: TextSearch.deadline(after: .milliseconds(200)))
         }
         #expect(result.stopped)
-        #expect(elapsed < .seconds(2))
+        #expect(elapsed < budget(.seconds(2)))
         let replaced = search.replacingMatches(in: text, with: "x", shouldStop: TextSearch.deadline(after: .milliseconds(200)))
         #expect(replaced.stopped && replaced.count == 0 && replaced.text == text, "nothing is changed")
         let fast = try TextSearch(query: "a+b", options: SearchOptions(regex: true))
@@ -400,5 +400,25 @@ struct FolderScannerTests {
         let files = FolderScanner.files(in: link)
         #expect(files.map { FolderScanner.relativePath(of: $0, in: link) } == ["sub/a.txt"])
         #expect(files.first?.path.hasPrefix(link.path) == true)
+    }
+}
+
+@Suite("Saved and recent searches")
+struct SavedSearchTests {
+    @Test("Recent searches: newest first, no duplicates, limited")
+    func recents() throws {
+        var list: [SavedSearch] = []
+        list = SavedSearch.recents(list, adding: SavedSearch(query: "a"))
+        list = SavedSearch.recents(list, adding: SavedSearch(query: "b", replacement: "c"))
+        list = SavedSearch.recents(list, adding: SavedSearch(query: "a"))
+        #expect(list.map(\.query) == ["a", "b"])
+        list = SavedSearch.recents(list, adding: SavedSearch(query: "a", options: SearchOptions(regex: true)))
+        #expect(list.count == 3, "other options: another search")
+        list = SavedSearch.recents(list, adding: SavedSearch(query: ""))
+        #expect(list.count == 3, "empty searches aren't kept")
+        for n in 0..<30 { list = SavedSearch.recents(list, adding: SavedSearch(query: "q\(n)")) }
+        #expect(list.count == 15 && list.first?.query == "q29")
+        let data = try JSONEncoder().encode(list)
+        #expect(try JSONDecoder().decode([SavedSearch].self, from: data) == list)
     }
 }

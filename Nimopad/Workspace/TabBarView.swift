@@ -513,17 +513,21 @@ final class TabItemView: NSView, NSDraggingSource {
         titleField.font = isPreview ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         titleField.stringValue = title
         titleField.textColor = isActive ? .labelColor : .secondaryLabelColor
-        let icon = FileIcon.image(for: document.fileURL ?? URL(fileURLWithPath: "/\(title).\(document.language.extensions.sorted().first ?? "txt")"), size: 11)
+        let icon = document.isPrivate ? Self.privateImage
+            : FileIcon.image(for: document.fileURL ?? URL(fileURLWithPath: "/\(title).\(document.language.extensions.sorted().first ?? "txt")"), size: 11)
         if fileIcon.image !== icon { fileIcon.image = icon }   // (setting an image is slow)
         fileIcon.alphaValue = isActive ? 1 : 0.75
         pinIcon.isHidden = !document.isPinned
         toolTip = document.fileURL?.path ?? title
-        setAccessibilityLabel(title + (document.isDocumentEdited ? ", unsaved" : "") + (document.isPinned ? ", pinned" : ""))
+        setAccessibilityLabel(title + (document.isDocumentEdited ? ", unsaved" : "") + (document.isPinned ? ", pinned" : "")
+                              + (document.isPrivate ? ", private" : ""))
         setAccessibilityValue(isActive)
         updateCloseButton()
         needsDisplay = true
     }
 
+    private static let privateImage = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: "Private")?
+        .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
     private static let unsavedImage = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Unsaved")?
         .withSymbolConfiguration(.init(pointSize: 7, weight: .regular))
     private static let closeImage = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")?
@@ -621,8 +625,14 @@ enum TabMenu {
         func add(_ title: String, _ handler: @escaping () -> Void) {
             menu.addItem(ClosureMenuItem(title: title, handler: handler))
         }
-        add(document.isPinned ? "Unpin Tab" : "Pin Tab") { workspace.togglePin(document) }
-        if workspace.isPreview(document) { add("Keep Open") { workspace.makePermanent(document) } }
+        add(document.isPinned ? String(localized: "Unpin Tab") : String(localized: "Pin Tab")) { workspace.togglePin(document) }
+        if workspace.isPreview(document) { add(String(localized: "Keep Open")) { workspace.makePermanent(document) } }
+        add(document.isPrivate ? String(localized: "Stop Keeping Private") : String(localized: "Make Private")) {
+            document.isPrivate.toggle()
+        }
+        if !document.isLargeFile, !document.isPrivate {
+            add(String(localized: "Version History…")) { HistoryWindowController.shared.show(for: document) }
+        }
         menu.addItem(.separator())
         if let active = workspace.activeDocument, active !== document, !active.isLargeFile, !document.isLargeFile {
             add("Compare with “\(active.displayName ?? "Active Tab")”") {

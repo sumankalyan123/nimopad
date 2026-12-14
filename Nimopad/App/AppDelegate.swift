@@ -33,6 +33,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SessionManager.shared = SessionManager(store: SessionStore(
                 directory: FileManager.default.temporaryDirectory.appendingPathComponent("test-host-session-\(UUID().uuidString)")))
             SessionManager.shared.isEnabled = false
+            HistoryManager.shared = HistoryManager(store: HistoryStore(
+                directory: FileManager.default.temporaryDirectory.appendingPathComponent("test-host-history-\(UUID().uuidString)")))
+            HistoryManager.shared.isEnabled = false
+            // Tests that need the log viewer for small .log files turn it on themselves.
+            if isRunningTests { EditorSettings.opensLogsInViewerOverride = false }
         }
         let delegate = AppDelegate()
         instance = delegate
@@ -54,9 +59,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // Undo Replace is only offered until Nimopad quits: its copies can go.
         if !Self.isRunningTests { FindInFilesPanel.removeLeftoverUndoFolders() }
+        CommandLineBridge.shared.finishAll()     // any `nimo --wait` returns
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Private tabs aren't kept: say so before their unsaved text is lost.
+        let privateEdited = NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }
+            .filter { $0.isPrivate && $0.isDocumentEdited }
+        if !privateEdited.isEmpty, !Self.isRunningTests {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = privateEdited.count == 1
+                ? String(localized: "Quit and lose the unsaved text of a private tab?")
+                : String(localized: "Quit and lose the unsaved text of \(privateEdited.count) private tabs?")
+            alert.informativeText = String(localized: "Nimopad never writes private tabs to disk, so their text isn't kept when it quits. Save it first (⌘S) if you need it.")
+            alert.addButton(withTitle: String(localized: "Quit"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+        }
         // Keep every tab, saved or not…
         if SessionManager.shared.prepareForTermination() {
             WorkspaceWindowController.shared.isTerminating = true
@@ -88,7 +108,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Files and folders from Finder, the Dock, or `open` on the command line.
     func application(_ application: NSApplication, open urls: [URL]) {
-        WorkspaceWindowController.shared.open(urls)
+        // nimopad:// links come from the `nimo` command; everything else is files and folders.
+        let files = urls.filter { !CommandLineBridge.shared.handle($0) }
+        if !files.isEmpty { WorkspaceWindowController.shared.open(files) }
+    }
+
+    /// Help ▸ Install Command Line Tool…
+    @objc func installCommandLineTool(_ sender: Any?) {
+        CommandLineBridge.showInstallInstructions()
     }
 
     /// Clicking the Dock icon brings the workspace back.
@@ -164,6 +191,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Updates (website version): schedules the automatic checks you allowed.
         Updates.shared.start()
+        // Quick capture: Services menu entries, and ⌃⌥N / ⌃⌥⇧N from any app.
+        NSApp.servicesProvider = QuickCapture.shared
+        if !Self.isRunningTests {
+            NSUpdateDynamicServices()
+            if QuickCapture.isOn { QuickCapture.shared.registerHotKeys() }
+        }
         // Undo Replace copies from a previous run that didn't quit normally.
         if !Self.isRunningTests { DispatchQueue.global(qos: .utility).async { FindInFilesPanel.removeLeftoverUndoFolders() } }
         // Test aid (Debug, update-test and launch-check copies only): `-NimoQuitAfter 3` quits

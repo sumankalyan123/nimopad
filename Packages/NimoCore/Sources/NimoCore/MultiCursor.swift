@@ -143,3 +143,19 @@ public enum MultiCursor {
         }
     }
 }
+
+/// Edit ▸ Insert Number Sequence: one number per cursor (column editing).
+public enum NumberSequence {
+    /// `count` numbers from `start` by `step`, padded with zeros to `width` digits, in
+    /// decimal or hexadecimal (uppercase).
+    public static func make(count: Int, start: Int, step: Int, width: Int = 0, hex: Bool = false) -> [String] {
+        (0..<max(0, count)).map { index in
+            let (product, overflow1) = step.multipliedReportingOverflow(by: index)
+            let (value, overflow2) = start.addingReportingOverflow(product)
+            let number = overflow1 || overflow2 ? 0 : value
+            let digits = hex ? String(abs(number), radix: 16, uppercase: true) : String(abs(number))
+            let padded = String(repeating: "0", count: max(0, width - digits.count)) + digits
+            return number < 0 ? "-" + padded : padded
+        }
+    }
+}

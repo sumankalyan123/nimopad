@@ -14,7 +14,7 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     # The version people see (major.minor.fix). Raise it for each release — see docs/05-releasing.md.
-    MARKETING_VERSION: "0.1.9"
+    MARKETING_VERSION: "0.2.0"
     # The build number. tools/release.sh sets it to the number of git commits, so it only goes up.
     CURRENT_PROJECT_VERSION: "1"
     # "Sign to Run Locally" for now. tools/release.sh signs with your Developer ID once you have one.
@@ -53,6 +53,12 @@ targets:
     dependencies:
       - package: NimoCore
       - package: Sparkle
+      # The `nimo` Terminal command, inside the app (Contents/MacOS/nimo).
+      - target: nimo
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
     entitlements:
       path: Nimopad/Resources/Nimopad.entitlements
       properties:
@@ -80,7 +86,25 @@ targets:
         SUEnableSystemProfiling: false
         SUScheduledCheckInterval: 86400
         NimoReleasesPage: https://sumankalyan123.github.io/nimopad/
+        # nimopad:// links from the `nimo` command (go to a line, wait for a tab, new note).
+        CFBundleURLTypes:
+          - CFBundleURLName: app.nimopad.command-line
+            CFBundleURLSchemes: [nimopad]
         LSApplicationCategoryType: public.app-category.developer-tools
+        # Right-click ▸ Services in any app: capture selected text into a note.
+        NSServices:
+          - NSMenuItem:
+              default: New Nimopad Note with Selection
+            NSMessage: newNoteFromSelection
+            NSPortName: Nimopad
+            NSSendTypes: [public.utf8-plain-text, NSStringPboardType]
+            NSRequiredContext: {}
+          - NSMenuItem:
+              default: Add to Nimopad Note
+            NSMessage: addSelectionToNote
+            NSPortName: Nimopad
+            NSSendTypes: [public.utf8-plain-text, NSStringPboardType]
+            NSRequiredContext: {}
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: "© 2026 Nimopad"
         CFBundleDocumentTypes:
@@ -116,6 +140,19 @@ targets:
           # settings, so it never touches the Nimopad you installed and use every day.
           PRODUCT_BUNDLE_IDENTIFIER: app.nimopad.Nimopad.debug
           NIMO_DISPLAY_NAME: Nimopad Dev
+
+  # `nimo`: opens files in Nimopad from Terminal (tools/nimo/main.swift). Not sandboxed: it
+  # runs as you, in Terminal, and hands files to Nimopad the normal way.
+  nimo:
+    type: tool
+    platform: macOS
+    sources:
+      - path: tools/nimo
+    settings:
+      base:
+        PRODUCT_NAME: nimo
+        PRODUCT_BUNDLE_IDENTIFIER: app.nimopad.nimo
+        SKIP_INSTALL: YES
 
   NimopadTests:
     type: bundle.unit-test

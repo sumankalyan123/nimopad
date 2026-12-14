@@ -14,12 +14,14 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         case file(URL)
         case clipboard
         case savedVersion(UUID)      // the file on disk behind a tab
+        case history(key: String, versionID: String, title: String)   // a kept version (version history)
 
         static func == (a: Source, b: Source) -> Bool {
             switch (a, b) {
             case (.tab(let x), .tab(let y)), (.savedVersion(let x), .savedVersion(let y)): x == y
             case (.file(let x), .file(let y)): x == y
             case (.clipboard, .clipboard): true
+            case (.history(let k1, let v1, _), .history(let k2, let v2, _)): k1 == k2 && v1 == v2
             default: false
             }
         }
@@ -37,6 +39,9 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
     let ignoreWhitespaceButton = NSButton(checkboxWithTitle: "Ignore whitespace", target: nil, action: nil)
     private let previousButton = NSButton()
     private let nextButton = NSButton()
+    /// Takes the selected change from the other side into the tab (left → right, or right → left).
+    let useLeftButton = NSButton(title: String(localized: "Use Left Change"), target: nil, action: nil)
+    let useRightButton = NSButton(title: String(localized: "Use Right Change"), target: nil, action: nil)
     private var extraFiles: [URL] = []
 
     private init() {
@@ -107,7 +112,25 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let top = NSStackView(views: [leftPopUp, swap, rightPopUp, NSView(), ignoreWhitespaceButton, refreshButton])
-        let bottom = NSStackView(views: [previousButton, nextButton, summaryLabel])
+        for (button, action, tip) in [
+            (useLeftButton, #selector(useLeftChange(_:)), String(localized: "Replace this change in the right tab with the left side's lines (⌥⌘→)")),
+            (useRightButton, #selector(useRightChange(_:)), String(localized: "Replace this change in the left tab with the right side's lines (⌥⌘←)")),
+        ] {
+            button.target = self
+            button.action = action
+            button.toolTip = tip
+            button.bezelStyle = .accessoryBarAction
+            button.font = .systemFont(ofSize: 12)
+        }
+        useLeftButton.image = NSImage(systemSymbolName: "arrow.right", accessibilityDescription: nil)
+        useLeftButton.imagePosition = .imageTrailing
+        useLeftButton.keyEquivalent = String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
+        useLeftButton.keyEquivalentModifierMask = [.option, .command]
+        useRightButton.image = NSImage(systemSymbolName: "arrow.left", accessibilityDescription: nil)
+        useRightButton.imagePosition = .imageLeading
+        useRightButton.keyEquivalent = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+        useRightButton.keyEquivalentModifierMask = [.option, .command]
+        let bottom = NSStackView(views: [previousButton, nextButton, summaryLabel, NSView(), useRightButton, useLeftButton])
         for stack in [top, bottom] {
             stack.orientation = .horizontal
             stack.spacing = 8
@@ -159,7 +182,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -8),
             bottom.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            bottom.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -12),
+            bottom.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
             bottom.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8),
         ])
     }
@@ -205,7 +228,8 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         case .tab(let id): return document(id)?.displayName ?? String(localized: "Closed tab")
         case .file(let url): return url.lastPathComponent
         case .clipboard: return "Clipboard"
-        case .savedVersion(let id): return "\(document(id)?.displayName ?? "Tab") (saved on disk)"
+        case .savedVersion(let id): return String(localized: "\(document(id)?.displayName ?? "Tab") (saved on disk)")
+        case .history(_, _, let title): return title
         }
     }
 
@@ -221,6 +245,9 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         case .savedVersion(let id):
             guard let url = document(id)?.fileURL else { return nil }
             return readFile(url)
+        case .history(let key, let versionID, _):
+            guard let version = HistoryManager.shared.versions(key: key).first(where: { $0.id == versionID }) else { return nil }
+            return HistoryManager.shared.text(of: version, key: key)
         }
     }
 
@@ -270,6 +297,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         case .file(let url): return FileIcon.image(for: url)
         case .clipboard: return NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
         case .savedVersion: return NSImage(systemSymbolName: "internaldrive", accessibilityDescription: nil)
+        case .history: return NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
         }
     }
 
@@ -425,6 +453,41 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
     private func updateButtons() {
         previousButton.isEnabled = !result.hunks.isEmpty
         nextButton.isEnabled = !result.hunks.isEmpty
+        useLeftButton.isHidden = editableTab(right) == nil
+        useRightButton.isHidden = editableTab(left) == nil
+        useLeftButton.isEnabled = currentHunk != nil
+        useRightButton.isEnabled = currentHunk != nil
+    }
+
+    // MARK: Taking a change back
+
+    /// The tab behind a side, if its text can be changed here.
+    private func editableTab(_ source: Source?) -> TextDocument? {
+        guard case .tab(let id)? = source, let document = document(id), !document.isLargeFile, document.editor != nil else { return nil }
+        return document
+    }
+
+    @objc func useLeftChange(_ sender: Any?) { takeChange(intoRight: true) }
+    @objc func useRightChange(_ sender: Any?) { takeChange(intoRight: false) }
+
+    /// Replaces the selected change in one side's tab with the other side's lines (undoable
+    /// in that tab), then compares again and moves to the next change.
+    func takeChange(intoRight: Bool) {
+        guard let index = currentHunk, let tab = editableTab(intoRight ? right : left), let editor = tab.editor else {
+            NSSound.beep(); return
+        }
+        let seen = intoRight ? result : result.swapped
+        let textView = editor.textView
+        guard let change = seen.replacement(forHunk: index, inRight: textView.string),
+              textView.shouldChangeText(in: change.range, replacementString: change.text) else { NSSound.beep(); return }
+        textView.breakUndoCoalescing()
+        textView.textStorage?.replaceCharacters(in: change.range, with: change.text)
+        textView.didChangeText()
+        textView.breakUndoCoalescing()
+        textView.undoManager?.setActionName(String(localized: "Use Change"))
+        comparedFingerprint = nil
+        runDiff()
+        if !result.hunks.isEmpty { goToHunk(min(index, result.hunks.count - 1)) } else { currentHunk = nil; updateButtons() }
     }
 
     @objc func nextChange(_ sender: Any?) {
@@ -458,6 +521,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
             tableView.enclosingScrollView?.reflectScrolledClipView(clip)
         }
         updateSummary()
+        updateButtons()
     }
 
     /// Double-click: go to that line in its tab.
@@ -553,6 +617,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         if let index = result.hunks.firstIndex(where: { $0.contains(first) }) {
             currentHunk = index
             updateSummary()
+            updateButtons()
         }
     }
 

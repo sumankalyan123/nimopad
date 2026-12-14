@@ -23,6 +23,7 @@ public struct Lexer: Sendable {
         case .markdown: return markdownLine(&scanner, state: state)
         case .log: return logLine(&scanner)
         case .diff: return diffLine(&scanner)
+        case .csv: return (csvLine(&scanner), .normal)
         }
     }
 
@@ -448,6 +449,36 @@ public struct Lexer: Sendable {
     private static let warningWords: Set<String> = ["WARN", "WARNING"]
     private static let infoWords: Set<String> = ["INFO", "NOTICE"]
     private static let debugWords: Set<String> = ["DEBUG", "TRACE", "VERBOSE", "FINE"]
+
+    /// Colours for CSV columns, in turn ("rainbow CSV").
+    static let columnKinds: [TokenKind] = [.keyword, .string, .number, .type, .function, .property, .constant, .attribute]
+
+    /// One token per field, coloured by its column. Quoted fields may hold the delimiter.
+    private func csvLine(_ s: inout LineScanner) -> [Token] {
+        let n = s.count
+        guard n > 0 else { return [] }
+        var counts: [UInt16: Int] = [0x2C: 0, 0x09: 0, 0x3B: 0, 0x7C: 0]
+        var quoted = false
+        for i in 0..<n {
+            if s[i] == 0x22 { quoted.toggle() } else if !quoted, counts[s[i]] != nil { counts[s[i], default: 0] += 1 }
+        }
+        let delimiter: UInt16 = counts[0x09]! > 0 ? 0x09 : [0x3B, 0x7C, 0x2C].max { counts[$0]! < counts[$1]! || (counts[$0]! == counts[$1]! && $1 == 0x2C) }!
+        var tokens: [Token] = []
+        var column = 0, start = 0
+        quoted = false
+        var i = 0
+        while i <= n {
+            if i < n, s[i] == 0x22 { quoted.toggle() }
+            if i == n || (!quoted && s[i] == delimiter) {
+                if i > start { tokens.append(s.token(start, i, Self.columnKinds[column % Self.columnKinds.count])) }
+                if i < n { tokens.append(s.token(i, i + 1, .punctuation)) }
+                column += 1
+                start = i + 1
+            }
+            i += 1
+        }
+        return tokens
+    }
 
     private func logLine(_ s: inout LineScanner) -> ([Token], LexState) {
         var tokens: [Token] = []

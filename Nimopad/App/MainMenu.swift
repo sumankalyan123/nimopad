@@ -54,6 +54,7 @@ enum MainMenu {
         menu.addItem(item(String(localized: "System Requirements"), #selector(AppDelegate.showSystemRequirements(_:))))
         menu.addItem(.separator())
         menu.addItem(item(String(localized: "Nimopad Website"), #selector(AppDelegate.openWebsite(_:))))
+        menu.addItem(item(String(localized: "Install Command Line Tool…"), #selector(AppDelegate.installCommandLineTool(_:))))
         menu.addItem(item(String(localized: "Acknowledgements"), #selector(AppDelegate.showAcknowledgements(_:))))
         return menu
     }
@@ -84,6 +85,8 @@ enum MainMenu {
         menu.addItem(item(String(localized: "Save As…"), #selector(NSDocument.saveAs(_:)), "S"))
         menu.addItem(item(String(localized: "Save All"), #selector(WorkspaceWindowController.saveAllDocuments(_:)), "s", [.command, .option]))
         menu.addItem(item(String(localized: "Revert to Saved"), #selector(NSDocument.revertToSaved(_:))))
+        menu.addItem(item(String(localized: "Version History…"), #selector(WorkspaceWindowController.showVersionHistory(_:)), "y", [.command, .option]))
+        menu.addItem(item(String(localized: "Private Tab"), #selector(WorkspaceWindowController.togglePrivateTab(_:))))
         menu.addItem(.separator())
         menu.addItem(item(String(localized: "Print…"), #selector(NSDocument.printDocument(_:)), "p"))
         return menu
@@ -119,6 +122,7 @@ enum MainMenu {
                              String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)), [.command, .option]))
         cursors.addItem(item(String(localized: "Add Cursor Below"), #selector(EditorTextView.addCursorBelow(_:)),
                              String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)), [.command, .option]))
+        cursors.addItem(item(String(localized: "Insert Number Sequence…"), #selector(EditorViewController.insertNumberSequence(_:))))
         cursors.addItem(.separator())
         let hint = item(String(localized: "⌥-click adds a cursor · ⌥-drag selects a column · Esc ends"), nil)
         hint.isEnabled = false
@@ -126,6 +130,16 @@ enum MainMenu {
         let cursorsItem = item(String(localized: "Multiple Cursors"), nil)
         cursorsItem.submenu = cursors
         menu.addItem(cursorsItem)
+
+        let macros = NSMenu(title: String(localized: "Macros"))
+        macros.addItem(item(String(localized: "Start Recording"), #selector(EditorViewController.toggleMacroRecording(_:)), "r", [.control, .shift]))
+        macros.addItem(item(String(localized: "Play Macro"), #selector(EditorViewController.playMacro(_:)), "p", [.control, .shift]))
+        macros.addItem(item(String(localized: "Run Macro Multiple Times…"), #selector(EditorViewController.runMacroMultipleTimes(_:))))
+        macros.addItem(item(String(localized: "Save Macro…"), #selector(EditorViewController.saveMacro(_:))))
+        macros.delegate = SavedMacrosMenu.shared
+        let macrosItem = item(String(localized: "Macros"), nil)
+        macrosItem.submenu = macros
+        menu.addItem(macrosItem)
         return menu
     }
 
@@ -238,5 +252,28 @@ enum MainMenu {
         let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
         item.submenu = menu
         return item
+    }
+}
+
+
+/// Lists the saved macros at the end of Edit ▸ Macros (rebuilt each time it opens).
+@MainActor
+final class SavedMacrosMenu: NSObject, NSMenuDelegate {
+    static let shared = SavedMacrosMenu()
+    static let savedTag = 4242
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        while let last = menu.items.last, last.tag == Self.savedTag || last.isSeparatorItem { menu.removeItem(last) }
+        let saved = MacroRecorder.shared.saved
+        guard !saved.isEmpty else { return }
+        let separator = NSMenuItem.separator()
+        separator.tag = Self.savedTag
+        menu.addItem(separator)
+        for macro in saved {
+            let item = NSMenuItem(title: macro.name, action: #selector(EditorViewController.playSavedMacro(_:)), keyEquivalent: "")
+            item.representedObject = macro.name
+            item.tag = Self.savedTag
+            menu.addItem(item)
+        }
     }
 }

@@ -5,6 +5,21 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.2.0 — 2026-12-14
+
+Version history, a log viewer, quick notes from anywhere, macros, and more.
+
+- **Version history.** Nimopad keeps a copy of each file when you open it, each time you save, and every few minutes while you edit, on your Mac, for up to 90 days. File ▸ Version History (⌥⌘Y) shows them: compare one with the current text, restore it (⌘Z undoes that), or open it as a tab. In Compare, **Use Left Change / Use Right Change** takes back just one change.
+- **Private tabs.** A tab that seems to hold a password or key offers to become private: Nimopad then never writes its text to disk and keeps no versions of it. File ▸ Private Tab does it by hand. `.env` files and private keys are never copied into the history.
+- **The log viewer.** `.log` files (and very large files) open in a fast viewer with **Follow** (new lines appear as they're written, like `tail -f`), **Filter** (show or hide the lines that match, also with regular expressions), coloured errors and warnings, and **Jump to Time**.
+- **Quick capture.** ⌃⌥N in any app opens a new note in Nimopad; ⌃⌥⇧N a note with what's on the clipboard. Right-click selected text ▸ Services ▸ New Nimopad Note with Selection, or Add to Nimopad Note.
+- **Macros.** Edit ▸ Macros: record (⌃⇧R) and play (⌃⇧P) typing, editing keys, Find Next and menu commands; run them many times or to the end of the file; save them by name.
+- **Column editing.** Edit ▸ Multiple Cursors ▸ Insert Number Sequence puts 1, 2, 3… (or any start, step and padding) at every cursor. ⌥-drag makes a column of cursors.
+- **A better Replace.** Preview… lists every replacement before it's made, and you choose which. Find in Files shows the replacements as you type. Save searches by name, and pick recent ones, from the bookmark menu.
+- **CSV and JSON.** CSV and TSV columns each get their own colour, and Preview (⇧⌘M) shows them as a table. JSON's Preview is a tree you can fold, with Copy Path (`.items[3].name`) and Copy Value.
+- **The `nimo` command** for Terminal: `nimo file.txt`, `nimo app.swift:120`, `ls | nimo`, and `nimo --wait` for git (`git config --global core.editor "nimo --wait"`). Help ▸ Install Command Line Tool… shows how.
+- **Shortcuts actions:** New Nimopad Note, Add to Nimopad Note, Get Text of Front Nimopad Tab, Open in Nimopad.
+
 ## 0.1.9 — 2026-12-14
 
 Fast with hundreds of tabs, a find bar with regular expressions, and VoiceOver.
