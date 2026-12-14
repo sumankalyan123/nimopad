@@ -6,6 +6,8 @@ import SwiftUI
 /// Tip: open this file in Xcode and use the canvas (⌥⌘↩) to see it live.
 struct SettingsView: View {
     @State private var theme = EditorSettings.themeChoice
+    @State private var keepsHistory = HistoryManager.isOn
+    @State private var confirmClearHistory = false
     @State private var fontName = EditorSettings.fontName
     @State private var fontSize = Double(EditorSettings.fontSize)
     @State private var lineHeight = Double(EditorSettings.lineHeight)
@@ -102,6 +104,22 @@ struct SettingsView: View {
                 Text("Sidebar")
             } footer: {
                 Text("When switching tabs, the folder tree opens to the file you're looking at.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Keep version history", isOn: $keepsHistory)
+                    .onChange(of: keepsHistory) { _, value in HistoryManager.isOn = value }
+                Button("Clear Version History…") { confirmClearHistory = true }
+                    .confirmationDialog("Delete every kept version?", isPresented: $confirmClearHistory) {
+                        Button("Delete Versions", role: .destructive) { HistoryManager.shared.forgetEverything() }
+                    } message: {
+                        Text("Your files and tabs stay as they are. Only the older versions Nimopad kept are deleted.")
+                    }
+            } header: {
+                Text("Version history")
+            } footer: {
+                Text("A copy when a file is opened, each time you save, and every few minutes while you edit, kept on this Mac for up to 90 days (File ▸ Version History…). Private tabs, .env files, private keys and text with passwords are never copied.")
                     .foregroundStyle(.secondary)
             }
 

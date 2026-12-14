@@ -98,6 +98,9 @@ struct StripTool {
 
             .init(id: "compare", title: String(localized: "Compare"), symbol: "rectangle.split.2x1", help: String(localized: "Compare… (⌥⌘C)"), group: "tools",
                   kind: .action(#selector(WorkspaceWindowController.compareTabs(_:))), isDefault: true),
+            .init(id: "history", title: String(localized: "Version History"), symbol: "clock.arrow.circlepath",
+                  help: String(localized: "Version History… (⌥⌘Y)"), group: "tools",
+                  kind: .action(#selector(WorkspaceWindowController.showVersionHistory(_:))), isDefault: true),
             .init(id: "pinTab", title: String(localized: "Pin Tab"), symbol: "pin", help: String(localized: "Pin or Unpin Tab (⌥⌘P)"), group: "tools",
                   kind: .action(#selector(WorkspaceWindowController.togglePinTab(_:))), isDefault: false),
         ]

@@ -187,6 +187,10 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
             app("Compare…", "Tools") { workspace.compareTabs(nil) }
             app("Compare with Clipboard", "Tools") { workspace.compareWithClipboard(nil) }
             app("Compare with Saved Version", "Tools") { workspace.compareWithSavedVersion(nil) }
+            app("Version History…", "File") { workspace.showVersionHistory(nil) }
+            app(workspace.activeDocument?.isPrivate == true ? "Stop Keeping Tab Private" : "Make Tab Private", "Tabs") {
+                workspace.togglePrivateTab(nil)
+            }
         }
         app("Add Next Occurrence (Multiple Cursors)", "Edit") { workspace.activeDocument?.editor?.textView.selectNextOccurrence(nil) }
         app("Select All Occurrences", "Edit") { workspace.activeDocument?.editor?.textView.selectAllOccurrences(nil) }

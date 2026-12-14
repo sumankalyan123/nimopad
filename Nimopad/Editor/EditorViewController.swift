@@ -108,6 +108,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         center.addObserver(self, selector: #selector(scrollDidChange), name: NSView.boundsDidChangeNotification,
                            object: scrollView.contentView)
         applySettings()
+        scheduleSecretScan(after: .zero)
     }
 
     // MARK: Setup
@@ -254,6 +255,57 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         gutter.needsDisplay = true
         updateStatus()
         if let document = textDocument { WorkspaceWindowController.shared.documentDidEdit(document) }
+        scheduleSecretScan()
+    }
+
+    // MARK: Passwords and keys
+
+    private(set) var secretsNotice: NoticeBar?
+    /// "Not Now" was chosen: don't ask again for this tab (until Nimopad restarts).
+    private var secretsDismissed = false
+    private var secretScan: Task<Void, Never>?
+
+    /// Looks for passwords and keys a moment after typing stops (off the main thread), and
+    /// offers to make the tab private.
+    func scheduleSecretScan(after delay: Duration = .seconds(1)) {
+        guard let document = textDocument, !document.isPrivate, !document.isLargeFile,
+              !secretsDismissed, secretsNotice == nil else { return }
+        secretScan?.cancel()
+        secretScan = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, let text = self?.textView.string, !text.isEmpty else { return }
+            let found = await Task.detached(priority: .utility) { SecretScanner.containsSecrets(text) }.value
+            guard !Task.isCancelled, found, let self, let document = self.textDocument, !document.isPrivate else { return }
+            self.showSecretsNotice()
+        }
+    }
+
+    /// For tests: scans now and waits.
+    func checkForSecretsNow() async {
+        scheduleSecretScan(after: .zero)
+        await secretScan?.value
+    }
+
+    private func showSecretsNotice() {
+        guard secretsNotice == nil else { return }
+        let notice = NoticeBar(symbol: "key.fill",
+                               message: String(localized: "This tab seems to contain a password or key. Make it private, and Nimopad won't write its text to disk or keep its versions."))
+        notice.addButton(String(localized: "Make Private")) { [weak self] in
+            self?.textDocument?.isPrivate = true
+            self?.hideSecretsNotice()
+        }
+        notice.addButton(String(localized: "Not Now")) { [weak self] in
+            self?.secretsDismissed = true
+            self?.hideSecretsNotice()
+        }
+        notice.setContentHuggingPriority(.required, for: .vertical)
+        column.insertArrangedSubview(notice, at: 0)
+        secretsNotice = notice
+    }
+
+    func hideSecretsNotice() {
+        secretsNotice?.removeFromSuperview()
+        secretsNotice = nil
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {

@@ -126,7 +126,13 @@ final class SessionManager {
         var snapshotWrites: [(UUID, String?)] = []   // nil text = delete the snapshot
 
         for document in documents {
-            let edited = document.isDocumentEdited
+            // A private tab's text is never written: an untitled one isn't kept at all, a
+            // file comes back as it is on disk.
+            if document.isPrivate && document.fileURL == nil {
+                if hadSnapshot.removeValue(forKey: document.sessionID) == true { snapshotWrites.append((document.sessionID, nil)) }
+                continue
+            }
+            let edited = document.isDocumentEdited && !document.isPrivate
             let selection = document.editorSelection
             tabs.append(SessionTab(
                 id: document.sessionID,

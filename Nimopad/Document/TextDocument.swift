@@ -26,6 +26,16 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     private(set) var languageIsManual = false
     /// Pinned tabs stay first and aren't closed by ⌘W or "Close Other Tabs".
     var isPinned = false { didSet { if oldValue != isPinned { notifyStateChange() } } }
+    /// A private tab's text is never written to disk by Nimopad: not kept for the next launch
+    /// and not in version history (for passwords, keys and the like). Saving to a file still works.
+    var isPrivate = false {
+        didSet {
+            guard oldValue != isPrivate else { return }
+            if isPrivate, fileURL == nil { HistoryManager.shared.forget(key: HistoryStore.key(forTab: sessionID)) }
+            notifyStateChange()
+            SessionManager.shared.stateDidChange()
+        }
+    }
 
     /// The editor showing this document (created when the document joins the workspace).
     private(set) var editor: EditorViewController?
@@ -234,6 +244,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         securityScopedURL?.stopAccessingSecurityScopedResource()
         securityScopedURL = nil
         SessionManager.shared.documentWillClose(self)
+        HistoryManager.shared.documentWillClose(self)
         WorkspaceWindowController.shared.remove(self)
         super.close()
     }
@@ -299,6 +310,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
             MainActor.assumeIsolated {
                 // Saved: the kept copy is no longer needed; a new path needs a new bookmark.
                 SessionManager.shared.stateDidChange()
+                if error == nil, saveOperation != .autosaveElsewhereOperation { HistoryManager.shared.documentSaved(self) }
             }
             completionHandler(error)
         }
@@ -505,6 +517,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
             lineIndex.update(textStorage.mutableString, editedRange: editedRange, changeInLength: delta)
             editor?.textStorageDidEdit(at: editedRange.location)
             SessionManager.shared.textDidChange(in: self)
+            HistoryManager.shared.textDidChange(in: self)
         }
     }
 

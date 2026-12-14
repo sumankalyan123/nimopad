@@ -33,6 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SessionManager.shared = SessionManager(store: SessionStore(
                 directory: FileManager.default.temporaryDirectory.appendingPathComponent("test-host-session-\(UUID().uuidString)")))
             SessionManager.shared.isEnabled = false
+            HistoryManager.shared = HistoryManager(store: HistoryStore(
+                directory: FileManager.default.temporaryDirectory.appendingPathComponent("test-host-history-\(UUID().uuidString)")))
+            HistoryManager.shared.isEnabled = false
         }
         let delegate = AppDelegate()
         instance = delegate
@@ -57,6 +60,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Private tabs aren't kept: say so before their unsaved text is lost.
+        let privateEdited = NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }
+            .filter { $0.isPrivate && $0.isDocumentEdited }
+        if !privateEdited.isEmpty, !Self.isRunningTests {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = privateEdited.count == 1
+                ? String(localized: "Quit and lose the unsaved text of a private tab?")
+                : String(localized: "Quit and lose the unsaved text of \(privateEdited.count) private tabs?")
+            alert.informativeText = String(localized: "Nimopad never writes private tabs to disk, so their text isn't kept when it quits. Save it first (⌘S) if you need it.")
+            alert.addButton(withTitle: String(localized: "Quit"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+        }
         // Keep every tab, saved or not…
         if SessionManager.shared.prepareForTermination() {
             WorkspaceWindowController.shared.isTerminating = true

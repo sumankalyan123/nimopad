@@ -259,3 +259,48 @@ public enum LineDiff {
         return merged
     }
 }
+
+extension DiffResult {
+    /// The same comparison seen from the other side (left and right swapped).
+    public var swapped: DiffResult {
+        DiffResult(leftLines: rightLines, rightLines: leftLines,
+                   rows: rows.map { row in
+                       let kind: DiffRow.Kind = row.kind == .added ? .removed : row.kind == .removed ? .added : row.kind
+                       return DiffRow(kind: kind, left: row.right, right: row.left, leftChanges: row.rightChanges, rightChanges: row.leftChanges)
+                   },
+                   hunks: hunks)
+    }
+
+    /// Takes one change back from the left side: the range of `rightText` that holds the
+    /// change's right-hand lines, and the left-hand lines to put there (in the right text's
+    /// line ending). Nil if `rightText` no longer has the lines this result was made from.
+    public func replacement(forHunk index: Int, inRight rightText: String) -> (range: NSRange, text: String)? {
+        guard hunks.indices.contains(index) else { return nil }
+        let hunkRows = rows[hunks[index]]
+        let leftNew = hunkRows.compactMap(\.left).map { leftLines[$0] }
+        let rightIndexes = hunkRows.compactMap(\.right)
+        let string = rightText as NSString
+        var lines: [NSRange] = []          // each line with its line break
+        string.enumerateSubstrings(in: NSRange(location: 0, length: string.length),
+                                   options: [.byLines, .substringNotRequired]) { _, _, enclosing, _ in
+            lines.append(enclosing)
+        }
+        guard lines.count == rightLines.count else { return nil }
+        let eol = (LineEnding.detect(in: rightText) ?? .lf).characters
+        let endsWithBreak = rightText.last.map { $0 == "\n" || $0 == "\r" || $0 == "\r\n" } ?? false
+        if let first = rightIndexes.first, let last = rightIndexes.last {
+            let start = lines[first].location
+            let range = NSRange(location: start, length: NSMaxRange(lines[last]) - start)
+            let lastHadBreak = last < lines.count - 1 || endsWithBreak
+            var text = leftNew.joined(separator: eol)
+            if !leftNew.isEmpty && lastHadBreak { text += eol }
+            return (range, text)
+        }
+        // Lines only on the left: insert them before the next line the right side has.
+        if let next = rows[hunks[index].upperBound...].first(where: { $0.right != nil })?.right {
+            return (NSRange(location: lines[next].location, length: 0), leftNew.joined(separator: eol) + eol)
+        }
+        let prefix = string.length == 0 || endsWithBreak ? "" : eol
+        return (NSRange(location: string.length, length: 0), prefix + leftNew.joined(separator: eol) + (endsWithBreak ? eol : ""))
+    }
+}

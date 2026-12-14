@@ -203,7 +203,7 @@ final class Release019Tests: XCTestCase {
     }
 
     func testTheToolbarShowsEverydayButtonsAndSaysItCanBeCustomized() throws {
-        XCTAssertEqual(ToolStripConfig.defaultIDs.count, 18)
+        XCTAssertEqual(ToolStripConfig.defaultIDs.count, 19)
         for id in ["undo", "redo", "openFolder", "goToLine", "find", "findInFiles"] {
             XCTAssertTrue(ToolStripConfig.defaultIDs.contains(id), id)
         }

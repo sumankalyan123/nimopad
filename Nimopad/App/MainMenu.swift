@@ -84,6 +84,8 @@ enum MainMenu {
         menu.addItem(item(String(localized: "Save As…"), #selector(NSDocument.saveAs(_:)), "S"))
         menu.addItem(item(String(localized: "Save All"), #selector(WorkspaceWindowController.saveAllDocuments(_:)), "s", [.command, .option]))
         menu.addItem(item(String(localized: "Revert to Saved"), #selector(NSDocument.revertToSaved(_:))))
+        menu.addItem(item(String(localized: "Version History…"), #selector(WorkspaceWindowController.showVersionHistory(_:)), "y", [.command, .option]))
+        menu.addItem(item(String(localized: "Private Tab"), #selector(WorkspaceWindowController.togglePrivateTab(_:))))
         menu.addItem(.separator())
         menu.addItem(item(String(localized: "Print…"), #selector(NSDocument.printDocument(_:)), "p"))
         return menu
