@@ -7,6 +7,7 @@ import SwiftUI
 struct SettingsView: View {
     @State private var theme = EditorSettings.themeChoice
     @State private var keepsHistory = HistoryManager.isOn
+    @State private var quickCapture = QuickCapture.isOn
     @State private var opensLogsInViewer = EditorSettings.opensLogsInViewer
     @State private var confirmClearHistory = false
     @State private var fontName = EditorSettings.fontName
@@ -107,6 +108,16 @@ struct SettingsView: View {
                 Text("Sidebar")
             } footer: {
                 Text("When switching tabs, the folder tree opens to the file you're looking at.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Quick capture shortcuts", isOn: $quickCapture)
+                    .onChange(of: quickCapture) { _, value in QuickCapture.isOn = value }
+            } header: {
+                Text("Quick capture")
+            } footer: {
+                Text("In any app, ⌃⌥N opens a new note in Nimopad and ⌃⌥⇧N a note with what's on the clipboard. Right-click selected text ▸ Services ▸ New Nimopad Note with Selection, or Add to Nimopad Note.")
                     .foregroundStyle(.secondary)
             }
 

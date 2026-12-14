@@ -81,6 +81,20 @@ targets:
         SUScheduledCheckInterval: 86400
         NimoReleasesPage: https://sumankalyan123.github.io/nimopad/
         LSApplicationCategoryType: public.app-category.developer-tools
+        # Right-click ▸ Services in any app: capture selected text into a note.
+        NSServices:
+          - NSMenuItem:
+              default: New Nimopad Note with Selection
+            NSMessage: newNoteFromSelection
+            NSPortName: Nimopad
+            NSSendTypes: [public.utf8-plain-text, NSStringPboardType]
+            NSRequiredContext: {}
+          - NSMenuItem:
+              default: Add to Nimopad Note
+            NSMessage: addSelectionToNote
+            NSPortName: Nimopad
+            NSSendTypes: [public.utf8-plain-text, NSStringPboardType]
+            NSRequiredContext: {}
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: "© 2026 Nimopad"
         CFBundleDocumentTypes:

@@ -331,4 +331,52 @@ final class Release020Tests: XCTestCase {
         XCTAssertEqual(viewer.file.lineCount, 3)
         XCTAssertFalse(document.largeFileChangedOnDisk)
     }
+
+    // MARK: Quick capture
+
+    func testQuickCaptureMakesAndAddsToNotes() throws {
+        let capture = QuickCapture.shared
+        let first = try XCTUnwrap(capture.newNote(with: "idea one"))
+        XCTAssertTrue(workspace.activeDocument === first)
+        XCTAssertEqual(first.textStorage.string, "idea one")
+        XCTAssertTrue(first.isDocumentEdited, "kept like any unsaved tab")
+
+        let pasteboard = NSPasteboard(name: .init("nimo-test-\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("idea two", forType: .string)
+        var error: NSString?
+        capture.addSelectionToNote(pasteboard, userData: nil, error: &error)
+        XCTAssertNil(error)
+        XCTAssertEqual(first.textStorage.string, "idea one\nidea two\n", "added to the last note")
+
+        pasteboard.clearContents()
+        pasteboard.setString("fresh", forType: .string)
+        capture.newNoteFromSelection(pasteboard, userData: nil, error: &error)
+        XCTAssertEqual(workspace.activeDocument?.textStorage.string, "fresh")
+        XCTAssertFalse(workspace.activeDocument === first)
+
+        first.close()
+        capture.addToNote("after closing")         // the last note is gone: a new one
+        XCTAssertEqual(workspace.activeDocument?.textStorage.string, "fresh\nafter closing\n",
+                       "the newest note is the last captured one")
+        pasteboard.clearContents()
+        capture.addSelectionToNote(pasteboard, userData: nil, error: &error)
+        XCTAssertNotNil(error, "no text: says so")
+    }
+
+    func testShortcutsRegisterWithTheSystem() {
+        QuickCapture.shared.registerHotKeys()
+        defer { QuickCapture.shared.unregisterHotKeys() }
+        XCTAssertEqual(QuickCapture.shared.registeredHotKeyCount, 2)
+        QuickCapture.shared.unregisterHotKeys()
+        XCTAssertEqual(QuickCapture.shared.registeredHotKeyCount, 0)
+    }
+
+    func testServicesAreDeclared() throws {
+        let services = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSServices") as? [[String: Any]])
+        XCTAssertEqual(Set(services.compactMap { $0["NSMessage"] as? String }), ["newNoteFromSelection", "addSelectionToNote"])
+        for service in services {
+            XCTAssertTrue(QuickCapture.shared.responds(to: NSSelectorFromString((service["NSMessage"] as? String ?? "") + ":userData:error:")))
+        }
+    }
 }

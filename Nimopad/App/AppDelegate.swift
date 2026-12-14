@@ -183,6 +183,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Updates (website version): schedules the automatic checks you allowed.
         Updates.shared.start()
+        // Quick capture: Services menu entries, and ⌃⌥N / ⌃⌥⇧N from any app.
+        NSApp.servicesProvider = QuickCapture.shared
+        if !Self.isRunningTests {
+            NSUpdateDynamicServices()
+            if QuickCapture.isOn { QuickCapture.shared.registerHotKeys() }
+        }
         // Undo Replace copies from a previous run that didn't quit normally.
         if !Self.isRunningTests { DispatchQueue.global(qos: .utility).async { FindInFilesPanel.removeLeftoverUndoFolders() } }
         // Test aid (Debug, update-test and launch-check copies only): `-NimoQuitAfter 3` quits

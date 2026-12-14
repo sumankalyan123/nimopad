@@ -62,6 +62,45 @@
 	<string>© 2026 Nimopad</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>New Nimopad Note with Selection</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>newNoteFromSelection</string>
+			<key>NSPortName</key>
+			<string>Nimopad</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array>
+				<string>public.utf8-plain-text</string>
+				<string>NSStringPboardType</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Add to Nimopad Note</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>addSelectionToNote</string>
+			<key>NSPortName</key>
+			<string>Nimopad</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array>
+				<string>public.utf8-plain-text</string>
+				<string>NSStringPboardType</string>
+			</array>
+		</dict>
+	</array>
 	<key>NimoReleasesPage</key>
 	<string>https://sumankalyan123.github.io/nimopad/</string>
 	<key>SUEnableInstallerLauncherService</key>
