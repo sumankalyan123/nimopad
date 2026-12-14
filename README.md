@@ -14,8 +14,15 @@ Native macOS app (Swift 6, AppKit + SwiftUI), downloaded from its own website wi
 - **Multiple cursors** — ⌥-click, ⌘D (next occurrence), ⇧⌘L (all occurrences), ⌥⌘↑/↓ (cursor above/below), ⌥-drag (column); typing, delete, arrows, copy/paste work at every cursor
 - **Sidebar filter** (⌥⌘O) — type part of a file name to find it in every open folder (and the open tabs)
 - **Sidebar** — flat, theme-coloured panel lined up with the tabs; the tree follows the tab you're on; file-type badges, indent guides, build folders dimmed; New File / New Folder / Rename / Duplicate / Move to Trash (⌘⌫), drag to move, drop files from Finder to copy, Find in Folder…; Open Tabs can be folded or turned off (Settings ▸ Sidebar)
-- **Large files** — files over 50 MB (Settings) open instantly in a read-only viewer: memory-mapped, lines indexed in the background, Find and Go to Line; “Open as Text” to edit anyway
-- **Markdown preview** beside the editor (⇧⌘M)
+- **Large files and logs** — files over 50 MB (Settings) and `.log` files open instantly in a read-only viewer: lines indexed in the background, Find and Go to Line, **Follow** (like `tail -f`), **Filter** (show or hide matching lines), coloured errors and warnings, **Jump to Time**; “Open as Text” to edit anyway
+- **Version history** (⌥⌘Y) — a copy on open, on save and every few minutes while editing, kept on your Mac for 90 days; compare, restore, or take back single changes in Compare
+- **Private tabs** — never written to disk; offered when a tab seems to hold a password or key
+- **Quick capture** — ⌃⌥N in any app for a new note (⌃⌥⇧N with the clipboard); Services menu entries
+- **Macros** (⌃⇧R record, ⌃⇧P play, run to the end of the file, saved by name) and **Insert Number Sequence** for column editing
+- **Replace preview** and **saved searches**; Find in Files shows replacements as you type
+- **Preview** beside the editor (⇧⌘M): Markdown, CSV/TSV as a table (columns coloured in the editor), JSON as a tree with Copy Path
+- **`nimo` command** — `nimo file:line`, `cmd | nimo`, `nimo --wait` for git (Help ▸ Install Command Line Tool…)
+- **Shortcuts actions** — new note, add to note, front tab's text, open files
 - **Command palette** (⇧⌘P) and **Tools** menu: format/minify JSON, sort/dedupe lines, case conversion, Base64/URL/HTML, hashes, timestamps — all offline
 - Encodings (UTF-8/16/32, Windows, Japanese, Chinese…), line endings, indentation detect & convert
 - Line numbers, current-line highlight, invisibles, word wrap (⌥⌘Z), auto-indent, auto-closing brackets, Go to Line (⌘L), Print (⌘P)
