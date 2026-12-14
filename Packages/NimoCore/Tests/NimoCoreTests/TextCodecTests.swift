@@ -109,6 +109,16 @@ struct TextCodecTests {
         #expect(TextCodec.canEncode("日本", as: .shiftJIS))
     }
 
+    @Test("A stray NUL in a tiny file isn't taken for UTF-16; real UTF-16 without BOM still is")
+    func nulIsNotUTF16() throws {
+        #expect(try TextCodec.decode(Data("a\0b\n".utf8)).encoding == .utf8)
+        let english = "Hello, world — plain text\n"
+        #expect(try TextCodec.decode(english.data(using: .utf16LittleEndian)!).encoding == .utf16LE)
+        #expect(try TextCodec.decode(english.data(using: .utf16BigEndian)!).encoding == .utf16BE)
+        let german = "Grüße aus München, schöne Straße\n"
+        #expect(try TextCodec.decode(german.data(using: .utf16LittleEndian)!).text == german)
+    }
+
     @Test("UTF-8 with a BOM and a broken byte still opens (flagged, BOM kept)")
     func bomWithBrokenByte() throws {
         let data = Data([0xEF, 0xBB, 0xBF]) + Data("hello caf".utf8) + Data([0xE9]) + Data(" world\n".utf8)

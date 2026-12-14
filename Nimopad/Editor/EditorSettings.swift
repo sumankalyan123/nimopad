@@ -19,7 +19,6 @@ enum EditorSettings {
         static let indentWidth = "indentWidth"
         static let theme = "theme"
         static let fontName = "fontName"
-        static let restoreSession = "restoreSession"
         static let largeFileMB = "largeFileThresholdMB"
         static let sidebarShowsOpenTabs = "sidebarShowsOpenTabs"
         static let sidebarFollowsActiveFile = "sidebarFollowsActiveFile"
@@ -38,7 +37,6 @@ enum EditorSettings {
             Key.indentWidth: 4,
             Key.theme: ThemeChoice.automatic.rawValue,
             Key.fontName: "",
-            Key.restoreSession: true,
             Key.largeFileMB: 50,
             Key.sidebarShowsOpenTabs: true,
             Key.sidebarFollowsActiveFile: true,

@@ -75,12 +75,8 @@ public enum TextTools {
     public static func formatJSON(_ text: String, pretty: Bool, sortKeys: Bool = false) throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TextToolError("There is no JSON to format.") }
-        do {
-            // Foundation's parser checks validity and says where a mistake is.
-            _ = try JSONSerialization.jsonObject(with: Data(trimmed.utf8), options: [.fragmentsAllowed])
-        } catch {
-            throw TextToolError("This isn't valid JSON" + jsonErrorLocation(error, in: trimmed) + ".")
-        }
+        // Our own reader decides what's valid (strict JSON; numbers of any size, like 1e400,
+        // which Foundation's parser refuses) and where a mistake is.
         let value: JSONText.Value
         do {
             value = try JSONText.parse(trimmed)
@@ -90,16 +86,6 @@ public enum TextTools {
         }
         let result = JSONText.write(value, pretty: pretty, sortKeys: sortKeys)
         return result + (text.unicodeScalars.last == "\n" ? "\n" : "")
-    }
-
-    private static func jsonErrorLocation(_ error: Error, in text: String) -> String {
-        let info = (error as NSError).userInfo
-        if let index = info["NSJSONSerializationErrorIndex"] as? Int {
-            let prefix = text.utf8.prefix(index)
-            let line = prefix.filter { $0 == 0x0A }.count + 1
-            return " (line \(line))"
-        }
-        return ""
     }
 
     // MARK: Lines

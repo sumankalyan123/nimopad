@@ -249,6 +249,21 @@ public final class LargeTextFile: @unchecked Sendable {   // the index is guarde
     private static func isASCIILetter(_ byte: UInt8) -> Bool { (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A) }
     private static func fold(_ byte: UInt8) -> UInt8 { byte >= 0x41 && byte <= 0x5A ? byte + 32 : byte }
 
+    /// The length in bytes of the longest line in `data` (a quick memchr scan).
+    public static func longestLineLength(in data: Data) -> Int {
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Int in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+            var longest = 0, start = 0
+            let total = raw.count
+            while start < total {
+                let end = memchr(base + start, 0x0A, total - start).map { UnsafeRawPointer(base).distance(to: UnsafeRawPointer($0)) } ?? total
+                longest = max(longest, end - start)
+                start = end + 1
+            }
+            return longest
+        }
+    }
+
     private static func memchrOffset(_ base: UnsafePointer<UInt8>, _ byte: UInt8, from: Int, to: Int) -> Int? {
         guard to > from, let hit = memchr(base + from, Int32(byte), to - from) else { return nil }
         return UnsafeRawPointer(base).distance(to: UnsafeRawPointer(hit))

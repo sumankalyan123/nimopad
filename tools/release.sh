@@ -50,7 +50,8 @@ fi
 (( TEST_BUILD )) || grep -q "^## $VERSION" CHANGELOG.md || fail "CHANGELOG.md has no '## $VERSION' section. Write the release notes first."
 
 # Build outside ~/Documents: a sandboxed app touching ~/Documents waits on a privacy prompt.
-WORK="${TMPDIR:-/tmp}nimopad-release"
+TEMP_ROOT="${TMPDIR:-/tmp}"
+WORK="${TEMP_ROOT%/}/nimopad-release"
 DD="$WORK/DerivedData"
 OUT="${NIMO_OUT:-$ROOT/dist/$VERSION}"
 mkdir -p "$WORK" "$OUT"

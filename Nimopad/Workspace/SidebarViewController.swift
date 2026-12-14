@@ -862,7 +862,12 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             // The Mac's file system ignores case: go through a temporary name.
             let temporary = parent.url.appendingPathComponent(".nimopad-rename-\(UUID().uuidString)")
             try FileManager.default.moveItem(at: old, to: temporary)
-            try FileManager.default.moveItem(at: temporary, to: new)
+            do {
+                try FileManager.default.moveItem(at: temporary, to: new)
+            } catch {
+                try? FileManager.default.moveItem(at: temporary, to: old)    // never leave it hidden
+                throw error
+            }
         } else {
             try FileManager.default.moveItem(at: old, to: new)
         }

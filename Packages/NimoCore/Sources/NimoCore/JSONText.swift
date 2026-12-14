@@ -96,13 +96,28 @@ enum JSONText {
             }
         }
 
-        /// A string literal, quotes and escapes kept as written.
+        /// A string literal, quotes and escapes kept as written (escapes checked: \" \\ \/
+        /// \b \f \n \r \t and \uXXXX).
         mutating func string() throws -> String {
             let start = index
             index += 1                                   // opening quote
             while index < bytes.count {
                 let byte = bytes[index]
-                if byte == UInt8(ascii: "\\") { index += 2; continue }
+                if byte == UInt8(ascii: "\\") {
+                    guard index + 1 < bytes.count else { throw ParseError(offset: index) }
+                    let escaped = bytes[index + 1]
+                    if escaped == UInt8(ascii: "u") {
+                        guard index + 6 <= bytes.count,
+                              bytes[(index + 2)..<(index + 6)].allSatisfy({ Self.isHexDigit($0) }) else {
+                            throw ParseError(offset: index)
+                        }
+                        index += 6
+                    } else {
+                        guard "\"\\/bfnrt".utf8.contains(escaped) else { throw ParseError(offset: index) }
+                        index += 2
+                    }
+                    continue
+                }
                 if byte == UInt8(ascii: "\"") {
                     index += 1
                     return String(decoding: bytes[start..<index], as: UTF8.self)
@@ -113,11 +128,33 @@ enum JSONText {
             throw ParseError(offset: start)
         }
 
+        /// A number exactly as JSON allows it: -?(0|[1-9]digits)(.digits)?([eE][+-]?digits)?
+        /// Any size (1e400 is valid JSON); its text is kept as written.
         mutating func number() throws -> String {
             let start = index
-            while index < bytes.count, "-+.eE0123456789".utf8.contains(bytes[index]) { index += 1 }
-            guard index > start else { throw ParseError(offset: start) }
+            func digits() -> Int {
+                let from = index
+                while index < bytes.count, Self.isDigit(bytes[index]) { index += 1 }
+                return index - from
+            }
+            if bytes[index] == UInt8(ascii: "-") { index += 1 }
+            guard index < bytes.count, Self.isDigit(bytes[index]) else { throw ParseError(offset: index) }
+            if bytes[index] == UInt8(ascii: "0") { index += 1 } else { _ = digits() }
+            if index < bytes.count, bytes[index] == UInt8(ascii: ".") {
+                index += 1
+                guard digits() > 0 else { throw ParseError(offset: index) }
+            }
+            if index < bytes.count, bytes[index] == UInt8(ascii: "e") || bytes[index] == UInt8(ascii: "E") {
+                index += 1
+                if index < bytes.count, bytes[index] == UInt8(ascii: "+") || bytes[index] == UInt8(ascii: "-") { index += 1 }
+                guard digits() > 0 else { throw ParseError(offset: index) }
+            }
             return String(decoding: bytes[start..<index], as: UTF8.self)
+        }
+
+        static func isDigit(_ byte: UInt8) -> Bool { byte >= 0x30 && byte <= 0x39 }
+        static func isHexDigit(_ byte: UInt8) -> Bool {
+            isDigit(byte) || (byte >= 0x41 && byte <= 0x46) || (byte >= 0x61 && byte <= 0x66)
         }
 
         mutating func literal(_ word: String) throws -> String {

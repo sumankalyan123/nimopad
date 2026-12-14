@@ -123,13 +123,21 @@ public enum TextCodec {
     static func guessUTF16WithoutBOM(_ data: Data) -> TextEncoding? {
         let sample = data.prefix(4096)
         guard sample.count >= 4, sample.count.isMultiple(of: 2) || data.count > 4096 else { return nil }
-        var zerosEven = 0, zerosOdd = 0
-        for (offset, byte) in sample.enumerated() where byte == 0 {
-            if offset.isMultiple(of: 2) { zerosEven += 1 } else { zerosOdd += 1 }
+        // Text in UTF-16 is mostly units with one zero byte and one non-zero byte (Latin
+        // letters, digits, spaces): low byte first in little-endian, high byte first in big.
+        // Most units must look like that — a stray NUL in a tiny file ("a\0b\n") isn't UTF-16.
+        let bytes = Array(sample)
+        var littleEndian = 0, bigEndian = 0
+        var unit = 0
+        while unit + 1 < bytes.count {
+            let first = bytes[unit], second = bytes[unit + 1]
+            if first != 0 && second == 0 { littleEndian += 1 }
+            if first == 0 && second != 0 { bigEndian += 1 }
+            unit += 2
         }
-        let half = sample.count / 2
-        if zerosOdd * 10 >= half * 3 && zerosEven * 20 <= half { return .utf16LE }
-        if zerosEven * 10 >= half * 3 && zerosOdd * 20 <= half { return .utf16BE }
+        let units = bytes.count / 2
+        if littleEndian * 10 >= units * 6 && bigEndian * 20 <= units { return .utf16LE }
+        if bigEndian * 10 >= units * 6 && littleEndian * 20 <= units { return .utf16BE }
         return nil
     }
 

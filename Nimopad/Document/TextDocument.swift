@@ -40,6 +40,12 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     var largeViewer: LargeFileViewer? { editor?.largeViewer }
     /// Files the user chose to open as normal text despite their size ("Open as Text").
     @MainActor static var openNormallyDespiteSize: Set<URL> = []
+    /// Lines this long (in bytes) open in the large-file viewer (measured: a 10 MB line
+    /// took the editor 8.5 s to lay out with wrapping on, 4.4 s without).
+    nonisolated static let longLineLimit = 2_000_000
+    /// Set when the file went to the large-file viewer because of one very long line
+    /// (its length), not its size.
+    private(set) var openedForLongLine: Int?
 
     /// Chooses the language (nil = detect automatically again).
     func setLanguage(_ chosen: Language?) {
@@ -109,18 +115,53 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         return disk
     }
 
-    /// Revert / reload: if the file crossed the large-file size (it grew past it, or shrank
-    /// below), the tab reopens in the other viewer.
-    override func revert(toContentsOf url: URL, ofType typeName: String) throws {
-        let wasLarge = isLargeFile
-        try super.revert(toContentsOf: url, ofType: typeName)
-        guard wasLarge != isLargeFile else { return }
+    /// The file this tab shows is gone from disk (deleted or moved away by another app).
+    var isMissingOnDisk: Bool {
+        guard let url = fileURL else { return false }
+        return !FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// A large-file tab whose file changed size or date since it was opened (its memory
+    /// map would show stale — or, if the file shrank, unreadable — data).
+    var largeFileChangedOnDisk: Bool {
+        guard let largeFile, let url = fileURL,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return false }
+        let size = (attributes[.size] as? NSNumber)?.intValue ?? largeFile.data.count
+        let date = attributes[.modificationDate] as? Date
+        let dateChanged = date.map { disk in fileModificationDate.map { abs(disk.timeIntervalSince($0)) > 0.000_5 } ?? false } ?? false
+        return size != largeFile.data.count || dateChanged
+    }
+
+    /// The file was deleted by another app: keep the text, as an unsaved tab named
+    /// "name (deleted)", so nothing is lost and Save asks where to put it.
+    func markDeletedOnDisk() {
+        guard let name = fileURL?.lastPathComponent else { return }
+        securityScopedURL?.stopAccessingSecurityScopedResource()
+        securityScopedURL = nil
+        fileURL = nil
+        restoredTitle = "\(name) (deleted)"
+        updateChangeCount(.changeDone)
+        WorkspaceWindowController.shared.documentStateDidChange(self)
+    }
+
+    /// Closes the tab and opens its file again (keeping it pinned) — to switch between the
+    /// editor and the large-file viewer, or to read a changed large file again.
+    func reopenTab() {
+        guard let url = fileURL else { return }
         let workspace = WorkspaceWindowController.shared
         let wasPinned = isPinned
         DispatchQueue.main.async { [self] in
             close()
             if let reopened = workspace.openFile(url, preview: false), wasPinned { workspace.togglePin(reopened) }
         }
+    }
+
+    /// Revert / reload: if the file crossed the large-file size (it grew past it, or shrank
+    /// below), the tab reopens in the other viewer.
+    override func revert(toContentsOf url: URL, ofType typeName: String) throws {
+        let wasLarge = isLargeFile
+        try super.revert(toContentsOf: url, ofType: typeName)
+        if wasLarge != isLargeFile { reopenTab() }
     }
 
     /// Loads the file again from disk (the cursor stays where it was, as far as possible).
@@ -138,6 +179,13 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     override nonisolated func presentedItemDidChange() {
         super.presentedItemDidChange()
         Task { @MainActor in DiskChanges.scheduleCheck() }
+    }
+
+    /// The encoding a restored untitled tab had (it has no file to detect it from).
+    func restoreEncoding(_ encoding: TextEncoding, hasBOM: Bool) {
+        self.encoding = encoding
+        self.hasBOM = hasBOM
+        notifyStateChange()
     }
 
     func restoreSelection(location: Int, length: Int) {
@@ -236,11 +284,19 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     /// Big files go to large-file mode; everything else is read whole (below).
     override nonisolated func read(from url: URL, ofType typeName: String) throws {
         let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
-        let useLargeMode = MainActor.assumeIsolated {
+        let (asked, threshold) = MainActor.assumeIsolated {
             // "Open as Text" asks once for one file; the next open is decided by size again.
-            let asked = Self.openNormallyDespiteSize.remove(url.standardizedFileURL) != nil
-            return size >= EditorSettings.largeFileThreshold && !asked
+            (Self.openNormallyDespiteSize.remove(url.standardizedFileURL) != nil, EditorSettings.largeFileThreshold)
         }
+        // A line of millions of characters (minified JSON/JS, one-line logs) takes the
+        // editor seconds to lay out: those files open in the fast viewer too.
+        var longestLine = 0
+        if !asked, size < threshold, size >= Self.longLineLimit,
+           let data = try? Data(contentsOf: url, options: .alwaysMapped) {
+            longestLine = LargeTextFile.longestLineLength(in: data)
+        }
+        let useLargeMode = !asked && (size >= threshold || longestLine >= Self.longLineLimit)
+        MainActor.assumeIsolated { openedForLongLine = useLargeMode && size < threshold ? longestLine : nil }
         guard useLargeMode else {
             try super.read(from: url, ofType: typeName)
             MainActor.assumeIsolated { largeFile = nil }

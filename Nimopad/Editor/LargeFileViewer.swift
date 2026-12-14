@@ -169,9 +169,17 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         updateScroller()
     }
 
+    /// Set when the file is here for one very long line rather than its size (its length).
+    var longLine: Int? { didSet { updateInfo() } }
+
     private func updateInfo() {
         let size = ByteCountFormatter.string(fromByteCount: Int64(file.byteCount), countStyle: .file)
         let lines = file.lineCount.formatted()
+        if let longLine {
+            infoLabel.stringValue = "Read-only · one line is \(longLine.formatted()) characters long"
+            infoLabel.toolTip = "Opened in the fast viewer: the editor takes seconds to lay out a line this long. Lines are shown up to 4,000 characters; Find searches all of it. Open as Text to edit (slow)."
+            return
+        }
         if file.isIndexed {
             infoLabel.stringValue = "Large file, read-only · \(size) · \(lines) lines"
         } else {

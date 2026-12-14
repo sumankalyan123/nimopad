@@ -48,6 +48,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         container.onAppearanceChange = { [weak self] in self?.applyTheme() }
         if let file = textDocument?.largeFile {
             let viewer = LargeFileViewer(file: file)
+            viewer.longLine = textDocument?.openedForLongLine
             viewer.onChange = { [weak self] in self?.updateStatus() }
             viewer.onOpenAsText = { [weak self] in self?.openLargeFileAsText() }
             viewer.translatesAutoresizingMaskIntoConstraints = false
@@ -121,6 +122,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.isContinuousSpellCheckingEnabled = false
+        // A code editor: no grey word predictions, completion pop-ups or Writing Tools rewrites.
+        textView.isAutomaticTextCompletionEnabled = false
+        textView.inlinePredictionType = .no
+        if #available(macOS 15.1, *) { textView.writingToolsBehavior = .none }
         textView.isAutomaticLinkDetectionEnabled = false
         textView.smartInsertDeleteEnabled = false
         textView.isVerticallyResizable = true
@@ -537,7 +542,9 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         guard let document = textDocument, let url = document.fileURL else { return }
         let size = document.largeFile?.data.count ?? 0
         let megabytes = (Double(size) / 1_048_576).formatted(.number.precision(.fractionLength(0)))
-        switch Self.openAsTextDecision(forSize: size) {
+        var decision = Self.openAsTextDecision(forSize: size)
+        if decision == .open, document.openedForLongLine != nil { decision = .confirm }   // slow to lay out
+        switch decision {
         case .open:
             reopenAsText(document, url: url)
         case .refuse:
@@ -548,7 +555,11 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         case .confirm:
             let alert = NSAlert()
             alert.messageText = "Open “\(url.lastPathComponent)” as text?"
-            alert.informativeText = "It's \(megabytes) MB. Loading it fully can take a while and use a lot of memory."
+            if let longLine = document.openedForLongLine {
+                alert.informativeText = "One of its lines is \(longLine.formatted()) characters long. The editor can take several seconds to open it, and may be slow while you edit."
+            } else {
+                alert.informativeText = "It's \(megabytes) MB. Loading it fully can take a while and use a lot of memory."
+            }
             alert.addButton(withTitle: "Open as Text")
             alert.addButton(withTitle: "Cancel")
             let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in

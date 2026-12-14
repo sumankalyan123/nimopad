@@ -166,6 +166,48 @@ struct DiffTests {
     }
 }
 
+@Suite("Myers diff with a work limit")
+struct MyersDiffTests {
+    /// Small random sequences: the diff must be minimal (same size as Swift's own) and
+    /// consistent (what's left unchanged is the same on both sides).
+    @Test("Minimal and consistent on 2,000 random cases")
+    func randomCases() throws {
+        var generator = SystemRandomNumberGenerator()
+        for _ in 0..<2_000 {
+            let a = (0..<Int.random(in: 0...30, using: &generator)).map { _ in Int.random(in: 0...5, using: &generator) }
+            var b = a
+            for _ in 0..<Int.random(in: 0...8, using: &generator) {
+                switch Int.random(in: 0...2, using: &generator) {
+                case 0 where !b.isEmpty: b.remove(at: Int.random(in: 0..<b.count, using: &generator))
+                case 1: b.insert(Int.random(in: 0...5, using: &generator), at: Int.random(in: 0...b.count, using: &generator))
+                default: if !b.isEmpty { b[Int.random(in: 0..<b.count, using: &generator)] = Int.random(in: 0...5, using: &generator) }
+                }
+            }
+            let (removed, inserted) = try MyersDiff.run(a, b, stepLimit: .max)
+            let kept = a.enumerated().filter { !removed[$0.offset] }.map(\.element)
+            let keptB = b.enumerated().filter { !inserted[$0.offset] }.map(\.element)
+            #expect(kept == keptB, "unchanged lines line up: \(a) → \(b)")
+            let edits = removed.filter { $0 }.count + inserted.filter { $0 }.count
+            #expect(edits == b.difference(from: a).count, "minimal: \(a) → \(b)")
+        }
+    }
+
+    @Test("Reordered lines can't slip past the limit")
+    func reorderedHitsTheLimit() {
+        let lines = (0..<5_000).map { "line \($0)" }
+        let shuffled = lines.reversed().joined(separator: "\n")
+        #expect(LineDiff.compare(lines.joined(separator: "\n"), shuffled, workLimit: 1_000_000) == nil)
+        #expect(LineDiff.compare(lines.joined(separator: "\n"), shuffled, workLimit: .max) != nil)
+    }
+
+    @Test("Cancelling stops it")
+    func cancel() {
+        let a = (0..<20_000).map { "a\($0)" }.joined(separator: "\n")
+        let b = (0..<20_000).map { "a\(($0 * 7) % 20_000)" }.joined(separator: "\n")
+        #expect(LineDiff.compare(a, b, workLimit: .max, isCancelled: { true }) == nil)
+    }
+}
+
 @Suite("Multiple cursors")
 struct MultiCursorTests {
     @Test("Normalize sorts, removes duplicates and merges overlaps")

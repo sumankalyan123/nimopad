@@ -12,6 +12,9 @@ enum DiskChanges {
     private static var pendingCheck: Task<Void, Never>?
     /// Tests answer instead of the dialog: return true to load the files from disk.
     static var answerForTests: (([TextDocument]) -> Bool)?
+    /// A missing file is checked again after this long before its tab is marked deleted
+    /// (some apps save by deleting and writing the file again).
+    static var missingFileGrace: Duration = .seconds(1)
 
     /// Checks soon (macOS can report one change several times).
     static func scheduleCheck() {
@@ -26,19 +29,37 @@ enum DiskChanges {
     static func check(_ documents: [TextDocument]? = nil) {
         guard !isAsking else { return }
         var edited: [TextDocument] = []
-        for document in documents ?? WorkspaceWindowController.shared.tabs where document.changedOnDiskDate != nil {
-            if document.isDocumentEdited {
-                edited.append(document)
-            } else {
-                try? document.reloadFromDisk()
+        var missing: [TextDocument] = []
+        for document in documents ?? WorkspaceWindowController.shared.tabs where document.fileURL != nil {
+            if document.isMissingOnDisk {
+                missing.append(document)
+            } else if document.isLargeFile {
+                if document.largeFileChangedOnDisk { document.reopenTab() }     // read-only: just read it again
+            } else if document.changedOnDiskDate != nil {
+                if document.isDocumentEdited {
+                    edited.append(document)
+                } else {
+                    try? document.reloadFromDisk()
+                }
             }
         }
+        if !missing.isEmpty { confirmMissing(missing) }
         guard !edited.isEmpty else { return }
         if let answer = answerForTests {
             resolve(edited, loadFromDisk: answer(edited))
             return
         }
         ask(edited)
+    }
+
+    /// Still gone after a moment: the tab keeps its text as "name (deleted)".
+    private static func confirmMissing(_ documents: [TextDocument]) {
+        Task { @MainActor in
+            if missingFileGrace > .zero { try? await Task.sleep(for: missingFileGrace) }
+            for document in documents where document.isMissingOnDisk && WorkspaceWindowController.shared.tabs.contains(where: { $0 === document }) {
+                document.markDeletedOnDisk()
+            }
+        }
     }
 
     private static func ask(_ documents: [TextDocument]) {

@@ -327,7 +327,14 @@ final class SessionManager {
                     document.restoreUnsavedText(snapshot)
                     // The edits were made on this version of the file. If the file changed
                     // since (git pull, another editor…), DiskChanges asks before anything is lost.
-                    if let base = tab.diskModificationDate { document.fileModificationDate = base }
+                    if let base = tab.diskModificationDate {
+                        document.fileModificationDate = base
+                    } else if let written = store.snapshotModificationDate(for: tab.id),
+                              let disk = document.fileModificationDate, disk > written {
+                        // A session from before 0.1.3 has no date: the file changed after the
+                        // unsaved text was last written, so treat it as changed meanwhile.
+                        document.fileModificationDate = written
+                    }
                 }
                 document.restoreSelection(location: tab.selectionLocation, length: tab.selectionLength)
                 return document
@@ -341,6 +348,7 @@ final class SessionManager {
         document.sessionID = tab.id
         document.restoredTitle = tab.isUntitled ? tab.title : "\(tab.title) (file missing)"
         document.lineEnding = tab.lineEnding
+        document.restoreEncoding(tab.encoding, hasBOM: tab.hasBOM)   // as chosen for it (Format ▸ Convert…)
         if let snapshot { document.restoreUnsavedText(snapshot) }
         NSDocumentController.shared.addDocument(document)
         document.makeWindowControllers()

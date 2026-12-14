@@ -556,9 +556,27 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         let result = search.replacingMatches(in: decoded.text, with: template)
         guard result.count > 0,
               let data = try? TextCodec.encode(result.text, as: decoded.encoding, includeBOM: decoded.hasBOM),
-              (try? data.write(to: url)) != nil else { return nil }       // in place: keeps permissions
+              (try? Self.safelyReplaceContents(of: url, with: data)) != nil else { return nil }
         lastDirectWrites.append((url, original, data))
         return result.count
+    }
+
+    /// Writes `data` to a temporary file next to `url` (with the file's permissions), then
+    /// swaps it in. If anything fails — disk full, a locked file — the original is untouched.
+    static func safelyReplaceContents(of url: URL, with data: Data) throws {
+        let fileManager = FileManager.default
+        let temporary = url.deletingLastPathComponent()
+            .appendingPathComponent(".nimopad-\(UUID().uuidString).tmp")
+        do {
+            try data.write(to: temporary, options: .withoutOverwriting)
+            if let permissions = try? fileManager.attributesOfItem(atPath: url.path)[.posixPermissions] {
+                try? fileManager.setAttributes([.posixPermissions: permissions], ofItemAtPath: temporary.path)
+            }
+            _ = try fileManager.replaceItemAt(url, withItemAt: temporary)
+        } catch {
+            try? fileManager.removeItem(at: temporary)
+            throw error
+        }
     }
 
     /// Puts back the files the last Replace All changed on disk (not ones changed again since).
@@ -566,7 +584,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         var restored = 0, kept = 0
         for write in lastDirectWrites {
             guard (try? Data(contentsOf: write.url)) == write.written else { kept += 1; continue }
-            if (try? write.original.write(to: write.url)) != nil { restored += 1 }
+            if (try? Self.safelyReplaceContents(of: write.url, with: write.original)) != nil { restored += 1 }
         }
         lastDirectWrites = []
         undoReplaceButton.isHidden = true

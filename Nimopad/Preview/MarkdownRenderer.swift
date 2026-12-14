@@ -6,6 +6,8 @@ import Foundation
 /// no network, no third-party code. This type only applies Nimopad's styling.
 @MainActor
 enum MarkdownRenderer {
+    static let clickableSchemes: Set<String> = ["http", "https", "mailto"]
+
     struct Style {
         var baseSize: CGFloat = 15
         var text: NSColor = .labelColor
@@ -61,7 +63,11 @@ enum MarkdownRenderer {
 
             var attrs = attributes(for: components, inline: run.inlinePresentationIntent, style: style)
             if let link = run.link {
-                attrs[.link] = link
+                // Only web and email links open; a document can't make a click launch other
+                // apps' link schemes or open local files.
+                if let scheme = link.scheme?.lowercased(), Self.clickableSchemes.contains(scheme) {
+                    attrs[.link] = link
+                }
                 attrs[.foregroundColor] = style.accent
             }
             if let image = run.imageURL {

@@ -55,7 +55,8 @@ rm -f "$NOTES"
 git fetch -q --tags origin 2>/dev/null || true
 
 # --- 2. The website (gh-pages branch) ------------------------------------------------------
-WORK="${TMPDIR:-/tmp}nimopad-publish"
+TEMP_ROOT="${TMPDIR:-/tmp}"
+WORK="${TEMP_ROOT%/}/nimopad-publish"
 rm -rf "$WORK"
 URL="https://github.com/$OWNER/$REPO.git"
 if git ls-remote --exit-code --heads "$URL" gh-pages >/dev/null 2>&1; then

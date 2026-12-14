@@ -163,6 +163,11 @@ public final class SessionStore: Sendable {
         try? FileManager.default.removeItem(at: snapshotURL(id))
     }
 
+    /// When the tab's unsaved text was last written.
+    public func snapshotModificationDate(for id: UUID) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: snapshotURL(id).path))?[.modificationDate] as? Date
+    }
+
     public func snapshotExists(_ id: UUID) -> Bool {
         FileManager.default.fileExists(atPath: snapshotURL(id).path)
     }

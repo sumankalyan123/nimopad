@@ -62,27 +62,31 @@ public enum LineDiff {
         public init(ignoreWhitespace: Bool = false) { self.ignoreWhitespace = ignoreWhitespace }
     }
 
-    /// How much work a comparison may take. The diff's time grows with the square of the
-    /// number of differing lines (measured: 20k vs 20k unrelated lines ≈ 5.5 s; 3,000 scattered
-    /// changes in 150k lines ≈ 0.4 s). At this limit it's about 3–4 s; beyond, minutes.
-    public static let defaultWorkLimit = 1_000_000_000
+    /// How much work a comparison may take, in steps of the diff (one step ≈ comparing two
+    /// lines; about 175 million a second in a release build). At this limit it gives up after
+    /// under 2 s, whatever the texts look like (unrelated, shuffled, reversed…). Meant for
+    /// the background.
+    public static let defaultWorkLimit = 300_000_000
+    /// For a comparison done while you wait: under 0.1 s.
+    public static let interactiveWorkLimit = 15_000_000
 
     public static func compare(_ left: String, _ right: String, options: Options = Options()) -> DiffResult {
         compare(left, right, options: options, workLimit: .max)!
     }
 
-    /// Like `compare`, but returns nil instead of starting a comparison that would take
-    /// minutes (two long texts that are mostly different).
+    /// Like `compare`, but returns nil instead of going past `workLimit` steps (texts too
+    /// different to compare) or when `isCancelled` says so.
     public static func compare(_ left: String, _ right: String, options: Options = Options(),
-                               workLimit: Int) -> DiffResult? {
+                               workLimit: Int, isCancelled: @escaping () -> Bool = { false }) -> DiffResult? {
         let a = lines(of: left), b = lines(of: right)
-        guard let (removed, inserted) = changedLines(a, b, options: options, workLimit: workLimit) else { return nil }
+        guard let (removed, inserted) = changedLines(a, b, options: options, workLimit: workLimit,
+                                                     isCancelled: isCancelled) else { return nil }
         return result(a, b, removed: removed, inserted: inserted)
     }
 
     /// Which line numbers were removed from `a` and inserted in `b`.
-    private static func changedLines(_ a: [String], _ b: [String], options: Options,
-                                     workLimit: Int) -> (Set<Int>, Set<Int>)? {
+    private static func changedLines(_ a: [String], _ b: [String], options: Options, workLimit: Int,
+                                     isCancelled: @escaping () -> Bool) -> (Set<Int>, Set<Int>)? {
         // Lines become numbers (equal lines, equal numbers): comparing Ints is far quicker.
         var ids: [String: Int] = [:]
         func id(_ line: String) -> Int {
@@ -92,29 +96,21 @@ public enum LineDiff {
             return ids.count - 1
         }
         let x = a.map(id), y = b.map(id)
-        // Lines that match at the start and the end aren't part of the problem.
-        var prefix = 0
-        while prefix < x.count, prefix < y.count, x[prefix] == y[prefix] { prefix += 1 }
-        var suffix = 0
-        while suffix < x.count - prefix, suffix < y.count - prefix,
-              x[x.count - 1 - suffix] == y[y.count - 1 - suffix] { suffix += 1 }
-        let middleA = Array(x[prefix..<(x.count - suffix)]), middleB = Array(y[prefix..<(y.count - suffix)])
 
-        // At least this many lines differ: those without a partner on the other side.
+        // A quick "no": at least this many lines differ (those without a partner on the other
+        // side), and the diff needs about half that number squared steps to find them.
         var balance: [Int: Int] = [:]
-        for line in middleA { balance[line, default: 0] += 1 }
-        for line in middleB { balance[line, default: 0] -= 1 }
-        let differing = balance.values.reduce(0) { $0 + abs($1) }
-        let (work, overflow) = differing.multipliedReportingOverflow(by: differing)
-        if overflow || work > workLimit { return nil }
+        for line in x { balance[line, default: 0] += 1 }
+        for line in y { balance[line, default: 0] -= 1 }
+        let unmatched = balance.values.reduce(0) { $0 + abs($1) }
+        let (minimum, overflow) = unmatched.multipliedReportingOverflow(by: unmatched)
+        if overflow || minimum / 2 > workLimit { return nil }
 
+        guard let (removedFlags, insertedFlags) = try? MyersDiff.run(x, y, stepLimit: workLimit,
+                                                                     isCancelled: isCancelled) else { return nil }
         var removed = Set<Int>(), inserted = Set<Int>()
-        for change in middleB.difference(from: middleA) {
-            switch change {
-            case .remove(let offset, _, _): removed.insert(offset + prefix)
-            case .insert(let offset, _, _): inserted.insert(offset + prefix)
-            }
-        }
+        for (index, flag) in removedFlags.enumerated() where flag { removed.insert(index) }
+        for (index, flag) in insertedFlags.enumerated() where flag { inserted.insert(index) }
         return (removed, inserted)
     }
 

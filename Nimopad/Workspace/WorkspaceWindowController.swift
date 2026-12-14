@@ -225,6 +225,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         guard let window else { return }
         guard let document = activeDocument else {
             window.title = "Nimopad"
+            window.subtitle = ""
             window.representedURL = nil
             return
         }
