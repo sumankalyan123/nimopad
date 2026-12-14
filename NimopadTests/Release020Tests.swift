@@ -661,18 +661,18 @@ final class Release020Tests: XCTestCase {
     // MARK: Shortcuts
 
     func testShortcutsActions() async throws {
-        var newNote = NewNoteIntent()
+        let newNote = NewNoteIntent()
         newNote.text = "from Shortcuts"
         _ = try await newNote.perform()
         let note = try XCTUnwrap(workspace.activeDocument)
         XCTAssertEqual(note.textStorage.string, "from Shortcuts")
 
-        var add = AddToNoteIntent()
+        let add = AddToNoteIntent()
         add.text = "more"
         _ = try await add.perform()
         XCTAssertEqual(note.textStorage.string, "from Shortcuts\nmore\n")
 
-        var read = FrontTabTextIntent()
+        let read = FrontTabTextIntent()
         read.selectionOnly = false
         let all = try await read.perform()
         XCTAssertEqual(all.value, "from Shortcuts\nmore\n")

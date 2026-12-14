@@ -8,6 +8,17 @@ final class ToggleButton: NSButton {
 
     override var state: NSControl.StateValue { didSet { refresh() } }
 
+    // NSButton starts with the title "Button": clear it, or an icon-only toggle that refreshes
+    // during init would keep it as its coloured title.
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        title = ""
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+    }
+
     // Clicks and the keyboard change the state through the cell, then send the action.
     override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
         refresh()
