@@ -33,6 +33,8 @@ enum DiskChanges {
         for document in documents ?? WorkspaceWindowController.shared.tabs where document.fileURL != nil {
             if document.isMissingOnDisk {
                 missing.append(document)
+            } else if document.isImage {
+                if document.imageChangedOnDisk { document.reopenTab() }   // edited in another app: show it again
             } else if document.isLargeFile {
                 if document.largeFileChangedOnDisk {
                     // Only added to (a log): read the new lines in place. Anything else: read it again.
@@ -66,7 +68,7 @@ enum DiskChanges {
         Task { @MainActor in
             if missingFileGrace > .zero { try? await Task.sleep(for: missingFileGrace) }
             for document in documents where document.isMissingOnDisk && WorkspaceWindowController.shared.tabs.contains(where: { $0 === document }) {
-                if document.isLargeFile { document.close() } else { document.markDeletedOnDisk() }
+                if !document.isTextTab { document.close() } else { document.markDeletedOnDisk() }
             }
         }
     }

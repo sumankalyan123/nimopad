@@ -47,7 +47,7 @@ struct FrontTabTextIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        guard let document = WorkspaceWindowController.shared.activeDocument, !document.isLargeFile else { return .result(value: "") }
+        guard let document = WorkspaceWindowController.shared.activeDocument, document.isTextTab else { return .result(value: "") }
         let text = document.textStorage.string as NSString
         if selectionOnly, let range = document.editor?.textView.selectedRange(), range.length > 0 {
             return .result(value: text.substring(with: range))

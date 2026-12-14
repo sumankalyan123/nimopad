@@ -367,7 +367,7 @@ final class SessionManager {
                     document.restoreUnsavedText(snapshot)
                     // Unsaved format changes too (Convert to Encoding, Byte Order Mark, Line
                     // Endings): the file on disk still has the old ones.
-                    if !document.isLargeFile {
+                    if document.isTextTab {
                         document.lineEnding = tab.lineEnding
                         document.restoreEncoding(tab.encoding, hasBOM: tab.hasBOM)
                         if let invalid = tab.hasInvalidBytes { document.restoreInvalidBytes(invalid) }

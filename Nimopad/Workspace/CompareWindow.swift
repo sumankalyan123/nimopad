@@ -211,7 +211,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
     func compareActiveTab() {
         let workspace = WorkspaceWindowController.shared
         guard let active = workspace.activeDocument else { NSSound.beep(); return }
-        let other = workspace.tabs.first { $0 !== active && !$0.isLargeFile }
+        let other = workspace.tabs.first { $0 !== active && $0.isTextTab }
         if let other {
             compare(.tab(other.sessionID), with: .tab(active.sessionID))
         } else if active.fileURL != nil {
@@ -240,7 +240,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
     func text(of source: Source) -> String? {
         switch source {
         case .tab(let id):
-            guard let document = document(id), !document.isLargeFile else { return nil }
+            guard let document = document(id), document.isTextTab else { return nil }
             return document.textStorage.string
         case .file(let url):
             return readFile(url)
@@ -276,10 +276,10 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         for (popUp, selected) in [(leftPopUp, left), (rightPopUp, right)] {
             popUp.removeAllItems()
             var sources: [Source] = []
-            for tab in WorkspaceWindowController.shared.tabs where !tab.isLargeFile { sources.append(.tab(tab.sessionID)) }
+            for tab in WorkspaceWindowController.shared.tabs where tab.isTextTab { sources.append(.tab(tab.sessionID)) }
             for url in extraFiles { sources.append(.file(url)) }
             sources.append(.clipboard)
-            for tab in WorkspaceWindowController.shared.tabs where tab.fileURL != nil && !tab.isLargeFile {
+            for tab in WorkspaceWindowController.shared.tabs where tab.fileURL != nil && tab.isTextTab {
                 sources.append(.savedVersion(tab.sessionID))
             }
             if let selected, !sources.contains(selected) { sources.insert(selected, at: 0) }
@@ -467,7 +467,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     /// The tab behind a side, if its text can be changed here.
     private func editableTab(_ source: Source?) -> TextDocument? {
-        guard case .tab(let id)? = source, let document = document(id), !document.isLargeFile, document.editor != nil else { return nil }
+        guard case .tab(let id)? = source, let document = document(id), document.isTextTab, document.editor != nil else { return nil }
         return document
     }
 

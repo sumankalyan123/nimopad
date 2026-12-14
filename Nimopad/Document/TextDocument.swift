@@ -48,6 +48,13 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     var isLargeFile: Bool { largeFile != nil }
     /// The viewer for a large file (nil otherwise).
     var largeViewer: LargeFileViewer? { editor?.largeViewer }
+
+    /// Set for pictures (PNG, JPEG, GIF…): shown read-only by `ImageViewer`; no text.
+    private(set) var image: ImageFile?
+    var isImage: Bool { image != nil }
+    /// The tab's text is in the editor: not a large file or a picture, which are shown
+    /// read-only by their viewers (no editing, versions, comparing or text tools).
+    var isTextTab: Bool { largeFile == nil && image == nil }
     /// Files the user chose to open as normal text despite their size ("Open as Text").
     @MainActor static var openNormallyDespiteSize: Set<URL> = []
     /// Lines this long (in bytes) open in the large-file viewer (measured: a 10 MB line
@@ -118,7 +125,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     /// The file's date on disk when it differs from the version in this tab (another app
     /// changed it), else nil.
     var changedOnDiskDate: Date? {
-        guard !isLargeFile, let url = fileURL, let known = fileModificationDate,
+        guard isTextTab, let url = fileURL, let known = fileModificationDate,
               // Straight from the file system (URL resource values are cached per URL).
               let disk = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
               abs(disk.timeIntervalSince(known)) > 0.000_5 else { return nil }
@@ -152,6 +159,16 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         let date = attributes[.modificationDate] as? Date
         let dateChanged = date.map { disk in fileModificationDate.map { abs(disk.timeIntervalSince($0)) > 0.000_5 } ?? false } ?? false
         return size != largeFile.byteCount || dateChanged
+    }
+
+    /// A picture tab whose file was changed by another app (it's read again).
+    var imageChangedOnDisk: Bool {
+        guard let image, let url = fileURL,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return false }
+        let size = (attributes[.size] as? NSNumber)?.intValue ?? image.byteCount
+        let date = attributes[.modificationDate] as? Date
+        let dateChanged = date.map { disk in fileModificationDate.map { abs(disk.timeIntervalSince($0)) > 0.000_5 } ?? false } ?? false
+        return size != image.byteCount || dateChanged
     }
 
     /// The file was deleted by another app: keep the text, as an unsaved tab named
@@ -201,9 +218,9 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     /// Revert / reload: if the file crossed the large-file size (it grew past it, or shrank
     /// below), the tab reopens in the other viewer.
     override func revert(toContentsOf url: URL, ofType typeName: String) throws {
-        let wasLarge = isLargeFile
+        let wasLarge = isLargeFile, wasImage = isImage
         try super.revert(toContentsOf: url, ofType: typeName)
-        if wasLarge != isLargeFile { reopenTab() }
+        if wasLarge != isLargeFile || wasImage || isImage { reopenTab() }
     }
 
     /// Loads the file again from disk (the cursor stays where it was, as far as possible).
@@ -314,6 +331,11 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                        completionHandler: @escaping (Error?) -> Void) {
+        if isImage {
+            completionHandler(Self.error(String(localized: "“\(displayName ?? "This picture")” is open read-only."),
+                                         String(localized: "Nimopad shows pictures but doesn't edit them.")))
+            return
+        }
         if isLargeFile {
             completionHandler(Self.error(String(localized: "“\(displayName ?? "This file")” is open read-only in large-file mode."),
                                          String(localized: "Click “Open as Text” to load the whole file if you need to edit it.")))
@@ -329,9 +351,9 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         }
     }
 
-    /// Large files are read-only: no Save, Save As, Revert or Print of the (empty) text.
+    /// Large files and pictures are read-only: no Save, Save As, Revert or Print of the (empty) text.
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        if isLargeFile, let action = item.action,
+        if !isTextTab, let action = item.action,
            [#selector(save(_:)), #selector(saveAs(_:)), #selector(revertToSaved(_:)), #selector(printDocument(_:)),
             #selector(saveTo(_:))].contains(action) {
             return false
@@ -351,8 +373,25 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     // MARK: Reading
 
-    /// Big files go to large-file mode; everything else is read whole (below).
+    /// Pictures go to the image viewer, big files to large-file mode; everything else is
+    /// read whole (below).
     override nonisolated func read(from url: URL, ofType typeName: String) throws {
+        // A picture by its name (a .png that is really text falls through and opens as text).
+        if ImageFile.isImageName(url), let picture = ImageFile.load(url) {
+            MainActor.assumeIsolated { image = picture; largeFile = nil }
+            return
+        }
+        MainActor.assumeIsolated { image = nil }
+        do {
+            try readText(from: url, ofType: typeName)
+        } catch {
+            // Not text: it may still be a picture without the usual name ("logo", "photo.dat").
+            guard let picture = ImageFile.load(url) else { throw error }
+            MainActor.assumeIsolated { image = picture; largeFile = nil }
+        }
+    }
+
+    private nonisolated func readText(from url: URL, ofType typeName: String) throws {
         let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
         let (asked, threshold, logsInViewer) = MainActor.assumeIsolated {
             // "Open as Text" asks once for one file; the next open is decided by size again.
@@ -383,7 +422,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
             do {
                 file = try LargeTextFile(url: url)
             } catch LargeFileError.binary {
-                throw Self.error(String(localized: "“\(url.lastPathComponent)” looks like a binary file."), String(localized: "Nimopad opens text files only."))
+                throw Self.error(String(localized: "“\(url.lastPathComponent)” looks like a binary file."), String(localized: "Nimopad opens text files and pictures."))
             } catch LargeFileError.unsupportedEncoding(let encoding) {
                 throw Self.error(String(localized: "“\(url.lastPathComponent)” is too large to open in \(encoding.label)."),
                                  String(localized: "Large-file mode reads UTF-8 and other single-byte encodings."))
@@ -414,7 +453,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
                 decoded = try TextCodec.decode(data)
             } catch TextCodecError.binaryData {
                 throw Self.error(String(localized: "“\(fileURL?.lastPathComponent ?? "This file")” looks like a binary file."),
-                                 String(localized: "Nimopad opens text files only."))
+                                 String(localized: "Nimopad opens text files and pictures."))
             } catch TextCodecError.undecodable(let encoding) {
                 throw Self.error(String(localized: "“\(fileURL?.lastPathComponent ?? "This file")” can't be read as \(encoding.label)."),
                                  String(localized: "The file may be damaged, or its start marks it as \(encoding.label) by mistake."))

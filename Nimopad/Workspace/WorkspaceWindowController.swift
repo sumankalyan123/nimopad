@@ -566,7 +566,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         content.setFindPanelVisible(true)
         var selected: String?
-        if let editor = activeDocument?.editor, activeDocument?.isLargeFile == false {
+        if let editor = activeDocument?.editor, activeDocument?.isTextTab == true {
             let range = editor.textView.selectedRange()
             if range.length > 0, range.length < 200 { selected = (editor.textView.string as NSString).substring(with: range) }
         }
@@ -587,7 +587,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// File ▸ Save All (⌥⌘S): saves every tab that has a file and unsaved changes.
     /// (Untitled tabs stay safe in the session, as always.)
     @objc func saveAllDocuments(_ sender: Any?) {
-        saveInTurn(tabs.filter { $0.isDocumentEdited && $0.fileURL != nil && !$0.isLargeFile })
+        saveInTurn(tabs.filter { $0.isDocumentEdited && $0.fileURL != nil && $0.isTextTab })
     }
 
     /// Saves one after another, so a problem (no permission, changed on disk…) shows one
@@ -649,9 +649,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return activeDocument != nil
         case #selector(togglePrivateTab(_:)):
             item.state = activeDocument?.isPrivate == true ? .on : .off
-            return activeDocument.map { !$0.isLargeFile } ?? false
+            return activeDocument.map { $0.isTextTab } ?? false
         case #selector(showVersionHistory(_:)):
-            return activeDocument.map { !$0.isLargeFile } ?? false
+            return activeDocument.map { $0.isTextTab } ?? false
         case #selector(reopenClosedTab(_:)):
             return !recentlyClosed.isEmpty
         case #selector(closeOtherTabs(_:)), #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)):
@@ -659,9 +659,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         case #selector(saveAllDocuments(_:)):
             return hasUnsavedFiles
         case #selector(compareTabs(_:)), #selector(compareWithClipboard(_:)):
-            return activeDocument.map { !$0.isLargeFile } ?? false
+            return activeDocument.map { $0.isTextTab } ?? false
         case #selector(compareWithSavedVersion(_:)):
-            return activeDocument.map { !$0.isLargeFile && $0.fileURL != nil } ?? false
+            return activeDocument.map { $0.isTextTab && $0.fileURL != nil } ?? false
         case #selector(toggleToolStrip(_:)):
             item.title = ToolStripConfig.isVisible ? String(localized: "Hide Toolbar") : String(localized: "Show Toolbar")
             return true

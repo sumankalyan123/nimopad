@@ -75,7 +75,7 @@ struct StripTool {
             .init(id: "lineNumbers", title: String(localized: "Line Numbers"), symbol: "list.number", help: String(localized: "Line Numbers"), group: "view",
                   kind: .toggle(isOn: { EditorSettings.showLineNumbers }, isEnabled: { true }, run: { EditorSettings.showLineNumbers.toggle() }),
                   isDefault: false),
-            .init(id: "preview", title: String(localized: "Preview"), symbol: "eye", help: String(localized: "Preview: Markdown, a CSV table or a JSON tree (⇧⌘M)"), group: "view",
+            .init(id: "preview", title: String(localized: "Preview"), symbol: "eye", help: String(localized: "Preview: Markdown, a CSV table, a JSON tree or an SVG picture (⇧⌘M)"), group: "view",
                   kind: .toggle(isOn: { workspace()?.activeDocument?.editor?.isShowingPreview == true },
                                 isEnabled: {
                                     let editor = workspace()?.activeDocument?.editor
@@ -509,7 +509,7 @@ final class ToolStripView: NSView {
     func refresh() {
         // Text tools and languages change the text: not for read-only large-file tabs.
         let active = WorkspaceWindowController.sharedIfCreated?.activeDocument
-        let hasEditor = active?.editor != nil && active?.isLargeFile == false
+        let hasEditor = active?.editor != nil && active?.isTextTab == true
         for button in buttons.values {
             switch button.tool.kind {
             case .action(let action):

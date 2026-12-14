@@ -172,7 +172,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
     static func commands() -> [PaletteCommand] {
         let workspace = WorkspaceWindowController.shared
         // A read-only large-file tab: nothing that edits it (text tools, line endings, language).
-        let editable = workspace.activeDocument.map { !$0.isLargeFile } ?? false
+        let editable = workspace.activeDocument.map { $0.isTextTab } ?? false
         var list: [PaletteCommand] = editable ? TextTool.all.map { tool in
             PaletteCommand(title: tool.name, group: tool.group) { workspace.activeDocument?.editor?.apply(tool) }
         } : []
