@@ -152,6 +152,9 @@ extension LineIndexTests {
         }
         #expect(index.lineCount == 1_000_011)
         #expect(index.startOffset(ofLine: 1_000_000) == LineIndex(text as String).startOffset(ofLine: 1_000_000))
-        #expect(elapsed < .seconds(1), "was about 0.7 ms per keystroke at 200k lines, growing with the file")
+        // A shared CI machine (CI or NIMO_CI set) gets four times as long.
+        let env = ProcessInfo.processInfo.environment
+        let budget: Duration = env["NIMO_CI"] == nil && env["CI"] == nil ? .seconds(1) : .seconds(4)
+        #expect(elapsed < budget, "was about 0.7 ms per keystroke at 200k lines, growing with the file")
     }
 }

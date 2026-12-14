@@ -136,7 +136,9 @@ final class EditorWindowTests: XCTestCase {
                 if let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.brightnessComponent < 0.4 { darkPixels += 1 }
             }
         }
-        XCTAssertGreaterThan(darkPixels, 200, "typed text is visibly drawn")
+        // 200 at Retina (2×); a 1× screen, like the CI machine's, has a quarter of the pixels.
+        let scale = Double(rep.pixelsWide) / area.width
+        XCTAssertGreaterThan(Double(darkPixels), 50 * scale * scale, "typed text is visibly drawn")
     }
 
     // MARK: Editing behaviour (test plan T-E02)

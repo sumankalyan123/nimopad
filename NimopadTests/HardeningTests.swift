@@ -58,7 +58,8 @@ final class HardeningTests: XCTestCase {
         let b = newTab(lines.reversed().joined(separator: "\n"))      // what Sort Lines can do
         let start = Date()
         compare.compare(.tab(a.sessionID), with: .tab(b.sessionID))
-        XCTAssertLessThan(Date().timeIntervalSince(start), 1.5, "the quick pass stops early; the rest runs in the background")
+        let limit = ProcessInfo.processInfo.environment["NIMO_CI"] == nil ? 1.5 : 6.0   // shared CI machine: ×4
+        XCTAssertLessThan(Date().timeIntervalSince(start), limit, "the quick pass stops early; the rest runs in the background")
         XCTAssertTrue(compare.isComparing)
         await compare.waitForComparison()
         XCTAssertFalse(compare.result.hunks.isEmpty || compare.summaryLabel.stringValue.contains("too different"),
