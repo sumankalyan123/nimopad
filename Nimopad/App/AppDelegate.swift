@@ -36,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             HistoryManager.shared = HistoryManager(store: HistoryStore(
                 directory: FileManager.default.temporaryDirectory.appendingPathComponent("test-host-history-\(UUID().uuidString)")))
             HistoryManager.shared.isEnabled = false
+            // Tests that need the log viewer for small .log files turn it on themselves.
+            if isRunningTests { EditorSettings.opensLogsInViewerOverride = false }
         }
         let delegate = AppDelegate()
         instance = delegate

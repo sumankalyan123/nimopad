@@ -133,6 +133,18 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     /// A large-file tab whose file changed size or date since it was opened (its memory
     /// map would show stale — or, if the file shrank, unreadable — data).
+    /// The large file on disk is longer than what's been read (and the same file).
+    var largeFileOnlyGrew: Bool {
+        guard let largeFile, let url = fileURL,
+              let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber else { return false }
+        return size.intValue > largeFile.byteCount
+    }
+
+    /// When the file on disk was last changed.
+    var diskModificationDate: Date? {
+        fileURL.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }
+    }
+
     var largeFileChangedOnDisk: Bool {
         guard let largeFile, let url = fileURL,
               let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return false }
@@ -341,10 +353,13 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     /// Big files go to large-file mode; everything else is read whole (below).
     override nonisolated func read(from url: URL, ofType typeName: String) throws {
         let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
-        let (asked, threshold) = MainActor.assumeIsolated {
+        let (asked, threshold, logsInViewer) = MainActor.assumeIsolated {
             // "Open as Text" asks once for one file; the next open is decided by size again.
-            (Self.openNormallyDespiteSize.remove(url.standardizedFileURL) != nil, EditorSettings.largeFileThreshold)
+            (Self.openNormallyDespiteSize.remove(url.standardizedFileURL) != nil, EditorSettings.largeFileThreshold,
+             EditorSettings.opensLogsInViewer)
         }
+        // Logs open in the log viewer (follow, filter, colours) whatever their size.
+        let isLog = logsInViewer && url.pathExtension.lowercased() == "log" && !Self.isMultiByteUnitText(at: url)
         // A line of millions of characters (minified JSON/JS, one-line logs) takes the
         // editor seconds to lay out: those files open in the fast viewer too.
         // (Not UTF-16/32 files: the viewer can't read those, and their bytes aren't lines.)
@@ -352,8 +367,8 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         if !asked, size < threshold, size >= Self.longLineLimit, !Self.isMultiByteUnitText(at: url) {
             longestLine = LargeTextFile.longestLineLength(ofFileAt: url) ?? 0
         }
-        let useLargeMode = !asked && (size >= threshold || longestLine >= Self.longLineLimit)
-        MainActor.assumeIsolated { openedForLongLine = useLargeMode && size < threshold ? longestLine : nil }
+        let useLargeMode = !asked && (size >= threshold || longestLine >= Self.longLineLimit || isLog)
+        MainActor.assumeIsolated { openedForLongLine = useLargeMode && size < threshold && !isLog ? longestLine : nil }
         if useLargeMode {
             Log.largeFiles.info("Large-file mode: \(size) bytes, longest line \(longestLine), threshold \(threshold)")
         }

@@ -16,6 +16,7 @@ final class Release020Tests: XCTestCase {
         workspace.showWindow(nil)
         savedHistory = HistoryManager.shared
         HistoryManager.shared = HistoryManager(store: HistoryStore(directory: folder.appendingPathComponent("History")))
+        EditorSettings.opensLogsInViewerOverride = true
     }
 
     override func tearDown() async throws {
@@ -29,6 +30,8 @@ final class Release020Tests: XCTestCase {
             }
         }
         HistoryManager.shared = savedHistory
+        EditorSettings.opensLogsInViewerOverride = false
+        LargeFileViewer.followedFiles.removeAll()
         try? FileManager.default.removeItem(at: folder)
     }
 
@@ -215,5 +218,117 @@ final class Release020Tests: XCTestCase {
         XCTAssertTrue(compare.useRightButton.isHidden, "the version itself can't be changed")
         compare.useLeftChange(nil)
         XCTAssertEqual(document.textStorage.string, "alpha\n")
+    }
+
+    // MARK: Log viewer
+
+    private func openLog(_ name: String, _ text: String) async throws -> (TextDocument, LargeFileViewer) {
+        try text.write(to: url(name), atomically: true, encoding: .utf8)
+        let document = try XCTUnwrap(workspace.openFile(url(name)))
+        let viewer = try XCTUnwrap(document.largeViewer, ".log files open in the log viewer")
+        await viewer.waitUntilIndexed()
+        return (document, viewer)
+    }
+
+    private func append(_ text: String, to name: String) throws {
+        let handle = try FileHandle(forWritingTo: url(name))
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(text.utf8))
+        try handle.close()
+    }
+
+    func testLogsOpenInTheViewerWithColouredLevels() async throws {
+        let (_, viewer) = try await openLog("app.log", "2026-12-14 10:00:00 INFO start\n2026-12-14 10:00:01 ERROR boom\n")
+        viewer.layoutSubtreeIfNeeded()
+        viewer.textView.display()
+        XCTAssertTrue(viewer.textView.showsLevels)
+        XCTAssertTrue(viewer.infoLabel.stringValue.hasPrefix("Log, read-only"), viewer.infoLabel.stringValue)
+        XCTAssertFalse(viewer.followButton.isHidden)
+    }
+
+    func testFilterShowsOrHidesMatchingLines() async throws {
+        let lines = (0..<100).map { $0 % 10 == 0 ? "ERROR \($0)" : "info \($0)" }
+        let (_, viewer) = try await openLog("filter.log", lines.joined(separator: "\n") + "\n")
+        viewer.filterField.stringValue = "error"
+        viewer.applyFilter(nil)
+        await viewer.waitForFilter()
+        XCTAssertEqual(viewer.textView.rowCount, 10)
+        XCTAssertEqual(viewer.textView.line(forRow: 3), 30)
+        XCTAssertEqual(viewer.filterStatus.stringValue, "10 of 100 lines")
+        viewer.textView.selection = 2...3
+        viewer.textView.copy(nil)
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "ERROR 20\nERROR 30", "copies the lines shown")
+
+        viewer.filterModePopUp.selectItem(at: 1)      // hide them instead
+        viewer.applyFilter(nil)
+        await viewer.waitForFilter()
+        XCTAssertEqual(viewer.textView.rowCount, 90)
+        XCTAssertEqual(viewer.textView.line(forRow: 9), 11)
+
+        viewer.goTo(line: 50)                         // a hidden line: the filter goes away
+        XCTAssertNil(viewer.textView.filter)
+        XCTAssertEqual(viewer.textView.currentLine, 50)
+
+        viewer.filterField.stringValue = ""
+        viewer.applyFilter(nil)
+        XCTAssertEqual(viewer.textView.rowCount, 100)
+    }
+
+    func testFollowShowsNewLinesAndRotationReopens() async throws {
+        let (document, viewer) = try await openLog("follow.log", "line 1\nline 2\n")
+        viewer.isFollowing = true
+        try append("line 3\nERROR line 4\n", to: "follow.log")
+        XCTAssertTrue(viewer.refreshFromDisk())
+        await viewer.waitForGrowth()
+        XCTAssertEqual(viewer.file.lineCount, 4)
+        XCTAssertEqual(viewer.file.line(3), "ERROR line 4")
+        XCTAssertGreaterThanOrEqual(viewer.textView.topLine, viewer.textView.maxTopLine - 1, "follows the end")
+
+        // The filter keeps up with new lines.
+        viewer.filterField.stringValue = "error"
+        viewer.applyFilter(nil)
+        await viewer.waitForFilter()
+        try append("ERROR line 5\nok\n", to: "follow.log")
+        viewer.refreshFromDisk()
+        await viewer.waitForGrowth()
+        XCTAssertEqual(viewer.textView.filter?.matches, [3, 4])
+
+        // Rotated (replaced by a new file): the tab reads it again, and keeps following.
+        try "fresh\n".write(to: url("follow.log"), atomically: true, encoding: .utf8)
+        XCTAssertFalse(viewer.refreshFromDisk())
+        for _ in 0..<40 where workspace.tabs.first(where: { $0.fileURL?.lastPathComponent == "follow.log" }) === document {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let now = try XCTUnwrap(workspace.tabs.first { $0.fileURL?.lastPathComponent == "follow.log" })
+        XCTAssertFalse(now === document)
+        let newViewer = try XCTUnwrap(now.largeViewer)
+        await newViewer.waitUntilIndexed()
+        try await Task.sleep(for: .milliseconds(300))     // the index tick turns following back on
+        XCTAssertTrue(newViewer.isFollowing)
+        newViewer.isFollowing = false
+        XCTAssertTrue(LargeFileViewer.followedFiles.isEmpty)
+    }
+
+    func testJumpToTime() async throws {
+        var calendar = Calendar.current
+        calendar.timeZone = .current
+        let lines = (0..<600).map { String(format: "2026-12-14 %02d:%02d:00 INFO tick", $0 / 60, $0 % 60) }
+        let (_, viewer) = try await openLog("time.log", lines.joined(separator: "\n") + "\n")
+        let target = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 7, minute: 15)))
+        let line = await withCheckedContinuation { (done: CheckedContinuation<Int?, Never>) in
+            viewer.jump(to: target) { done.resume(returning: $0) }
+        }
+        XCTAssertEqual(line, 435)
+        XCTAssertEqual(viewer.textView.currentLine, 435)
+    }
+
+    func testAGrownLargeFileIsReadInPlace() async throws {
+        let (document, viewer) = try await openLog("grow.log", "a\nb\n")
+        try append("c\n", to: "grow.log")
+        DiskChanges.check()
+        await viewer.waitForGrowth()
+        XCTAssertTrue(workspace.tabs.contains { $0 === document }, "not reopened")
+        XCTAssertEqual(viewer.file.lineCount, 3)
+        XCTAssertFalse(document.largeFileChangedOnDisk)
     }
 }

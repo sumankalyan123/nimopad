@@ -53,6 +53,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             viewer.longLine = textDocument?.openedForLongLine
             viewer.onChange = { [weak self] in self?.updateStatus() }
             viewer.onOpenAsText = { [weak self] in self?.openLargeFileAsText() }
+            viewer.onReload = { [weak self] in self?.textDocument?.reopenTab() }
             viewer.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(viewer)
             NSLayoutConstraint.activate([
@@ -342,7 +343,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     func updateStatus() {
         guard let document = textDocument, let statusBar else { return }
         if let viewer = largeViewer {
-            let line = (viewer.textView.selection?.lowerBound ?? viewer.textView.topLine) + 1
+            let line = viewer.textView.currentLine + 1
             statusBar.positionLabel.stringValue = String(localized: "Ln \(line.formatted())")
             statusBar.selectionLabel.stringValue = String(localized: "Read-only")
             let count = viewer.file.lineCount

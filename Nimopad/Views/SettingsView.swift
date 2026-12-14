@@ -7,6 +7,7 @@ import SwiftUI
 struct SettingsView: View {
     @State private var theme = EditorSettings.themeChoice
     @State private var keepsHistory = HistoryManager.isOn
+    @State private var opensLogsInViewer = EditorSettings.opensLogsInViewer
     @State private var confirmClearHistory = false
     @State private var fontName = EditorSettings.fontName
     @State private var fontSize = Double(EditorSettings.fontSize)
@@ -88,10 +89,12 @@ struct SettingsView: View {
                     ForEach([10, 25, 50, 100, 250, 500], id: \.self) { Text("\($0) MB").tag($0) }
                 }
                 .onChange(of: largeFileMB) { _, value in EditorSettings.largeFileThresholdMB = value }
+                Toggle("Open .log files in the log viewer", isOn: $opensLogsInViewer)
+                    .onChange(of: opensLogsInViewer) { _, value in EditorSettings.opensLogsInViewer = value }
             } header: {
-                Text("Large files")
+                Text("Large files and logs")
             } footer: {
-                Text("Big files open instantly in a fast read-only viewer with Find and Go to Line. Click “Open as Text” there to edit one anyway.")
+                Text("Big files open instantly in a fast read-only viewer with Find and Go to Line. Logs also get Follow (new lines as they're written), Filter, Jump to Time and coloured errors and warnings. Click “Open as Text” there to edit one anyway.")
                     .foregroundStyle(.secondary)
             }
 

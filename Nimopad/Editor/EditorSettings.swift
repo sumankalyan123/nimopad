@@ -20,6 +20,7 @@ enum EditorSettings {
         static let theme = "theme"
         static let fontName = "fontName"
         static let largeFileMB = "largeFileThresholdMB"
+        static let opensLogsInViewer = "opensLogsInViewer"
         static let sidebarShowsOpenTabs = "sidebarShowsOpenTabs"
         static let sidebarFollowsActiveFile = "sidebarFollowsActiveFile"
     }
@@ -87,6 +88,13 @@ enum EditorSettings {
         get { max(1, UserDefaults.standard.integer(forKey: Key.largeFileMB)) }
         set { set(max(1, newValue), Key.largeFileMB) }
     }
+    /// .log files open in the log viewer (follow, filter, colours), whatever their size.
+    static var opensLogsInViewer: Bool {
+        get { opensLogsInViewerOverride ?? (UserDefaults.standard.object(forKey: Key.opensLogsInViewer) as? Bool ?? true) }
+        set { set(newValue, Key.opensLogsInViewer) }
+    }
+    /// Tests choose without touching your settings.
+    static var opensLogsInViewerOverride: Bool?
     /// Tests use a tiny limit without touching your settings.
     static var largeFileThresholdOverride: Int?
     static var largeFileThreshold: Int { largeFileThresholdOverride ?? largeFileThresholdMB * 1024 * 1024 }
