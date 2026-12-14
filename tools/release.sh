@@ -65,10 +65,15 @@ if (( ! TEST_BUILD )) && [[ "${NIMO_SKIP_TESTS:-0}" != 1 ]]; then
   say "Running the tests (NimoCore, then the app)…"
   swift test --package-path Packages/NimoCore > "$WORK/tests-core.log" 2>&1 \
     || { grep -E "✘|error:" "$WORK/tests-core.log" | tail -20; fail "Core tests failed (log: $WORK/tests-core.log)"; }
-  xcodebuild test -project Nimopad.xcodeproj -scheme Nimopad -derivedDataPath "$WORK/TestDerivedData" \
+  rm -rf "$WORK/tests-app.xcresult"
+  xcodebuild test -project Nimopad.xcodeproj -scheme Nimopad -destination 'platform=macOS' \
+    -derivedDataPath "$WORK/TestDerivedData" -resultBundlePath "$WORK/tests-app.xcresult" \
     > "$WORK/tests-app.log" 2>&1 \
     || { grep -E " error:|failed \(" "$WORK/tests-app.log" | tail -20; fail "App tests failed (log: $WORK/tests-app.log)"; }
-  say "Tests passed: $(grep -o 'Test run with [0-9]* tests' "$WORK/tests-core.log" | tail -1 | grep -o '[0-9]*') core, $(grep -o 'Executed [0-9]* tests' "$WORK/tests-app.log" | tail -1 | grep -o '[0-9]*') app"
+  # The app run includes the core tests again, so its total is app + core.
+  APP_TOTAL=$(xcrun xcresulttool get test-results summary --path "$WORK/tests-app.xcresult" 2>/dev/null \
+    | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("totalTestCount", "?"))' 2>/dev/null || echo "?")
+  say "Tests passed: $(grep -o 'Test run with [0-9]* tests' "$WORK/tests-core.log" | tail -1 | grep -o '[0-9]*') core; $APP_TOTAL in the app run (app + core)"
 elif (( ! TEST_BUILD )); then
   print -P "%F{yellow}!%f NIMO_SKIP_TESTS=1: tests skipped. Don't publish this build."
 fi

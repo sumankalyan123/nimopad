@@ -51,10 +51,10 @@
   </header>
 
   <div class="download">
-    <a class="button" href="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.5/Nimopad-0.1.5.dmg" data-download="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.5/Nimopad-0.1.5.dmg" download>
-      Download Nimopad <!--version-->0.1.5<!--/version-->
+    <a class="button" href="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.9/Nimopad-0.1.9.dmg" data-download="https://github.com/sumankalyan123/nimopad/releases/download/v0.1.9/Nimopad-0.1.9.dmg" download>
+      Download Nimopad <!--version-->0.1.9<!--/version-->
     </a>
-    <span class="meta">Disk image · <!--size-->3.7 MB<!--/size--> · released <!--date-->2026-12-14<!--/date--></span>
+    <span class="meta">Disk image · <!--size-->3.9 MB<!--/size--> · released <!--date-->2026-12-14<!--/date--></span>
   </div>
   <p class="meta">For macOS <!--min-macos-->15<!--/min-macos--> or later · one app for Apple silicon and Intel Macs</p>
 
@@ -71,7 +71,7 @@
     <h2>Install</h2>
     <div class="card">
       <ol>
-        <li>Open the downloaded <code>Nimopad-<!--version-->0.1.5<!--/version-->.dmg</code>.</li>
+        <li>Open the downloaded <code>Nimopad-<!--version-->0.1.9<!--/version-->.dmg</code>.</li>
         <li>Drag <b>Nimopad</b> onto the <b>Applications</b> folder.</li>
         <li>Open Nimopad from Applications (or Spotlight: <kbd>⌘ Space</kbd>, type “Nimopad”).</li>
       </ol>
@@ -91,28 +91,22 @@
   </section>
 
   <section>
-    <h2>What's new in <!--version-->0.1.5<!--/version--></h2>
-    <div class="card notes"><!--notes--><p>Hardening.</p>
+    <h2>What's new in <!--version-->0.1.9<!--/version--></h2>
+    <div class="card notes"><!--notes--><p>Fast with hundreds of tabs, a find bar with regular expressions, and VoiceOver.</p>
 <ul>
-<li><b>Compare</b> keeps an honest limit: files with the same lines in a different order (such as a file and its sorted copy) can no longer freeze Nimopad. Closing the Compare window stops a comparison that&#x27;s still running.</li>
-<li><b>Replace All</b> across many files writes each file safely. If a write fails (for example, the disk is full), the file is left exactly as it was. File permissions are kept.</li>
-<li>A file <b>deleted by another app</b> keeps its text in the tab, marked &quot;(deleted)&quot;. Saving asks where to put it instead of quietly bringing the file back.</li>
-<li><b>Large files</b> that change on disk are read again.</li>
-<li>After updating from 0.1.1 or earlier, files changed while Nimopad was closed are noticed too.</li>
-<li>Files with <b>one enormous line</b> (minified JSON or JavaScript) open instantly in the read-only viewer instead of freezing the editor. Open as Text is still there if you need to edit.</li>
-<li><b>Format JSON</b> accepts any valid JSON, including very large numbers.</li>
-<li>Links in the Markdown preview open only web and email addresses.</li>
-<li>The editor no longer shows macOS inline word predictions or Writing Tools.</li>
-<li><b>Large files</b> are read without memory-mapping them, so a log that is emptied or rotated while it&#x27;s open can no longer crash Nimopad. ⌘C in a large file no longer crashes it either. A large file that is deleted closes its tab. Text tools and line-ending changes no longer touch read-only large-file tabs.</li>
-<li>Unsaved <b>encoding, byte order mark and line-ending changes</b> to a saved file now survive quitting and reopening Nimopad.</li>
-<li><b>Open as Text</b> keeps the large-file tab if the file can&#x27;t be read, and keeps the tab&#x27;s place.</li>
-<li><b>Close Other Tabs</b>, <b>Close Tabs to the Right</b> and <b>Save All</b> ask about one file at a time. Cancel stops there.</li>
-<li><b>Compare</b> stays quick on very long single lines (minified files). <b>Format JSON</b> refuses JSON nested more than 256 levels deep, which could crash or produce hundreds of megabytes.</li>
-<li>Pasted text takes the document&#x27;s line endings. Typing with a cursor at the start of a selection no longer inserts the character twice.</li>
-<li><b>Find in Files</b>: Return in the Replace field no longer starts Replace All while a search is running. Links to files are searched and stay links when replaced. Undo Replace keeps the originals on disk, not in memory.</li>
-<li>Find in a large file shows matches far along a very long line.</li>
-<li>Open Folder, Find in Files and the Command Palette work when Settings or Compare is the front window.</li>
-<li>Smaller fixes: untitled tabs keep their encoding across launches, folders can be dropped on the Dock icon, a tiny file with a zero byte is no longer read as UTF-16, Base64 Decode accepts line-wrapped input, HTML Unescape handles numeric entities, large-file text near a 256 KB boundary is no longer misread as another encoding, and &quot;Save&quot; no longer has a &quot;…&quot;.</li>
+<li><b>Hundreds of tabs stay fast.</b> Opening 300 files took 41 seconds and now takes under one. Restoring 300 tabs at launch, switching tabs, typing and changing the font size are all quick however many tabs are open. Only the tab you look at is laid out.</li>
+<li><b>Big files:</b> typing near the top of a file with a million lines is as fast as anywhere else, and jumping to the end of a big file no longer pauses while colours catch up.</li>
+<li><b>Find (⌘F) has regular expressions</b>, whole words and match case, shows &quot;3 of 12&quot;, highlights every match, and replaces with <code>$1</code>-style groups. Replace All is one undo step. A very slow pattern (like <code>(a+)+$</code>) can&#x27;t freeze Nimopad: big searches go on in the background and stop after 5 seconds, and Find in Files moves on from a file after 3.</li>
+<li><b>Reopen Closed Tab (⇧⌘T)</b> brings back the last file you closed, where its tab was.</li>
+<li><b>The red close button</b> now closes the window and keeps Nimopad running, like other Mac apps. Click the Dock icon, or choose Window ▸ Nimopad (⌘0), to bring it back with every tab. ⌘Q quits.</li>
+<li><b>Replace All across many files</b> works in the background, with progress and a Stop button.</li>
+<li><b>VoiceOver</b> can now reach every tab (press to switch, an action to close), the toolbar, the find bar, the status bar and the large-file viewer. Every button has a name.</li>
+<li><b>The toolbar</b> shows the everyday buttons, now with Undo and Redo. A new Customize button at its right end (also View ▸ Customize Toolbar…) lists every button to show or hide.</li>
+<li>The large-file viewer has a sideways scroll bar.</li>
+<li>Coming back to Nimopad no longer pauses to re-read folders on a slow drive, and Compare doesn&#x27;t re-read files that haven&#x27;t changed.</li>
+<li>Nimopad writes problems to the Mac&#x27;s own log (Console), with file names hidden, so a reported problem can be traced. It collects nothing and sends nothing.</li>
+<li>Smaller fixes: Compare counts line breaks in classic Mac files, Undo Replace copies are cleaned up when Nimopad quits, the About window stops its animation when closed, and Find in Files releases folders it no longer needs, and thousands of extra cursors no longer slow down drawing.</li>
+<li>New: Help ▸ Acknowledgements, a privacy page on the website, and interface text ready for translation.</li>
 </ul><!--/notes--></div>
   </section>
 
