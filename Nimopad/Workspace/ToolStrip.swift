@@ -75,11 +75,11 @@ struct StripTool {
             .init(id: "lineNumbers", title: String(localized: "Line Numbers"), symbol: "list.number", help: String(localized: "Line Numbers"), group: "view",
                   kind: .toggle(isOn: { EditorSettings.showLineNumbers }, isEnabled: { true }, run: { EditorSettings.showLineNumbers.toggle() }),
                   isDefault: false),
-            .init(id: "preview", title: String(localized: "Markdown Preview"), symbol: "eye", help: String(localized: "Markdown Preview (⇧⌘M)"), group: "view",
+            .init(id: "preview", title: String(localized: "Preview"), symbol: "eye", help: String(localized: "Preview: Markdown, a CSV table or a JSON tree (⇧⌘M)"), group: "view",
                   kind: .toggle(isOn: { workspace()?.activeDocument?.editor?.isShowingPreview == true },
                                 isEnabled: {
-                                    let document = workspace()?.activeDocument
-                                    return document?.language.family == .markdown || document?.editor?.isShowingPreview == true
+                                    let editor = workspace()?.activeDocument?.editor
+                                    return editor?.previewKind != nil || editor?.isShowingPreview == true
                                 },
                                 run: { workspace()?.activeDocument?.editor?.toggleMarkdownPreview(nil) }),
                   isDefault: true),

@@ -551,4 +551,57 @@ final class Release020Tests: XCTestCase {
         XCTAssertEqual(panel.previewReplacement(for: match), "sum")
         XCTAssertEqual(SavedSearches.recent.first?.query, "total", "Find in Files searches are remembered")
     }
+
+    // MARK: CSV and JSON views
+
+    func testCSVOpensAsATableWithColouredColumns() async throws {
+        try "name;city;age\nAda;London;36\n\"Lin; Q\";Paris;41\n".write(to: url("people.csv"), atomically: true, encoding: .utf8)
+        let document = try XCTUnwrap(workspace.openFile(url("people.csv")))
+        XCTAssertEqual(document.language, .csv)
+        let editor = try XCTUnwrap(document.editor)
+        XCTAssertEqual(editor.previewKind, .table)
+        editor.toggleMarkdownPreview(nil)
+        XCTAssertTrue(editor.isShowingPreview)
+        XCTAssertTrue(editor.preview.isHidden, "not the Markdown preview")
+        let table = editor.dataPreview
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in table.render(document.textStorage.string) { done.resume() } }
+        XCTAssertEqual(table.tableView.numberOfRows, 2)
+        XCTAssertEqual(table.tableView.tableColumns.map(\.title), ["name", "city", "age"])
+        XCTAssertEqual(table.summaryLabel.stringValue, "2 rows × 3 columns")
+        let cell = table.tableView(table.tableView, viewFor: table.tableView.tableColumns[0], row: 1) as? NSTextField
+        XCTAssertEqual(cell?.stringValue, "Lin; Q")
+        table.headerCheckbox.performClick(nil)
+        XCTAssertEqual(table.tableView.numberOfRows, 3, "the first row is data now")
+        let item = NSMenuItem(title: "", action: #selector(EditorViewController.toggleMarkdownPreview(_:)), keyEquivalent: "")
+        XCTAssertTrue(editor.validateMenuItem(item))
+        XCTAssertEqual(item.title, "Table Preview")
+        editor.toggleMarkdownPreview(nil)
+        XCTAssertFalse(editor.isShowingPreview)
+        XCTAssertTrue(table.isHidden)
+    }
+
+    func testJSONTreeWithPaths() async throws {
+        try #"{"users": [{"name": "Ada", "tags": ["x"]}], "count": 1}"#.write(to: url("data.json"), atomically: true, encoding: .utf8)
+        let document = try XCTUnwrap(workspace.openFile(url("data.json")))
+        let editor = try XCTUnwrap(document.editor)
+        XCTAssertEqual(editor.previewKind, .tree)
+        editor.toggleMarkdownPreview(nil)
+        let tree = editor.dataPreview
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in tree.render(document.textStorage.string) { done.resume() } }
+        let outline = tree.outlineView
+        XCTAssertEqual(tree.summaryLabel.stringValue, "{2 keys}")
+        outline.expandItem(nil, expandChildren: true)
+        let paths = (0..<outline.numberOfRows).compactMap { (outline.item(atRow: $0) as? JSONNode)?.path }
+        XCTAssertEqual(paths, [".", ".users", ".users[0]", ".users[0].name", ".users[0].tags", ".users[0].tags[0]", ".count"])
+        outline.selectRowIndexes([3], byExtendingSelection: false)
+        tree.copyPath(nil)
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), ".users[0].name")
+        tree.copyValue(nil)
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "Ada")
+
+        try XCTUnwrap(document.editor).textView.insertText("{oops", replacementRange: NSRange(location: 0, length: 0))
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in tree.render(document.textStorage.string) { done.resume() } }
+        XCTAssertEqual(tree.summaryLabel.stringValue, "Not valid JSON yet")
+        XCTAssertEqual(outline.numberOfRows, 0)
+    }
 }

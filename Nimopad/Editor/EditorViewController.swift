@@ -13,8 +13,31 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     /// Made the first time it's needed (most tabs never show a preview).
     private(set) lazy var preview = MarkdownPreviewView()
     private weak var textDocument: TextDocument?
-    /// The Markdown preview is visible beside the text.
+    /// The preview (Markdown, CSV table or JSON tree) is visible beside the text.
     private(set) var isShowingPreview = false
+    private var panes: NSStackView?
+    private var dataPreviewStorage: DataPreviewView?
+    /// The table / tree preview for CSV and JSON, made the first time it's needed.
+    var dataPreview: DataPreviewView {
+        if let dataPreviewStorage { return dataPreviewStorage }
+        let view = DataPreviewView()
+        view.isHidden = true
+        _ = self.view
+        panes?.addArrangedSubview(view)
+        dataPreviewStorage = view
+        return view
+    }
+
+    enum PreviewKind { case markdown, table, tree }
+    /// What View ▸ Preview shows for this tab's language (nil: none).
+    var previewKind: PreviewKind? {
+        switch textDocument?.language.family {
+        case .markdown?: .markdown
+        case .csv?: .table
+        case .json?: .tree
+        default: nil
+        }
+    }
     /// The status bar to keep up to date (set by the workspace for the active editor only).
     weak var statusBar: StatusBarView? { didSet { if statusBar != nil { configureStatusMenus(); updateStatus() } } }
     /// The tab (tests, and macros that run document commands).
@@ -71,6 +94,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         }
         // Editor on the left, optional Markdown preview on the right (hidden views take no space).
         let panes = NSStackView(views: [scrollView, preview])
+        self.panes = panes
         panes.orientation = .horizontal
         panes.distribution = .fillEqually
         panes.spacing = 0
@@ -187,7 +211,15 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         gutter.theme = theme
         highlighter.theme = theme
         preview.apply(theme: theme)
-        if isShowingPreview { preview.render(textView.string) }
+        if isShowingPreview { renderPreview() }
+    }
+
+    /// Draws the preview that's showing again, from the current text.
+    private func renderPreview() {
+        switch previewKind ?? .markdown {
+        case .markdown: preview.render(textView.string)
+        case .table, .tree: dataPreview.render(textView.string)
+        }
     }
 
     private func applyWrap(_ wrap: Bool) {
@@ -214,7 +246,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     @objc private func scrollDidChange() {
         gutter.needsDisplay = true
         highlighter.setNeedsHighlight()
-        if isShowingPreview {
+        if isShowingPreview, (previewKind ?? .markdown) == .markdown {
             let height = textView.frame.height - scrollView.contentSize.height
             if height > 0 { preview.scrollFraction = scrollView.contentView.bounds.origin.y / height }
         }
@@ -227,21 +259,26 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     }
 
     func setPreviewVisible(_ visible: Bool) {
-        isShowingPreview = visible
-        preview.isHidden = !visible
-        WorkspaceWindowController.shared.content.toolStrip.refresh()
-        if visible {
-            preview.apply(theme: theme)
-            preview.render(textView.string)
+        let kind = visible ? (previewKind ?? .markdown) : nil      // asked for directly: Markdown
+        isShowingPreview = kind != nil
+        preview.isHidden = kind != .markdown
+        if kind == .table || kind == .tree {
+            dataPreview.setMode(kind == .table ? .table : .tree)
+            dataPreview.isHidden = false
+        } else {
+            dataPreviewStorage?.isHidden = true
         }
+        WorkspaceWindowController.shared.content.toolStrip.refresh()
+        if kind == .markdown { preview.apply(theme: theme) }
+        if kind != nil { renderPreview() }
         if EditorSettings.wrapLines { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.applyWrap(true) } } }
     }
 
     @objc private func documentStateDidChange() {
         if let document = textDocument, highlighter.language != document.language {
             highlighter.language = document.language
-            // The preview only makes sense for Markdown.
-            if isShowingPreview && document.language.family != .markdown { setPreviewVisible(false) }
+            // A preview only for Markdown, CSV and JSON (and the right one for the language).
+            if isShowingPreview { setPreviewVisible(previewKind != nil) }
         }
         updateStatus()
     }
@@ -252,7 +289,13 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     }
 
     func textDidChange(_ notification: Notification) {
-        if isShowingPreview { preview.setNeedsRender { [weak self] in self?.textView.string ?? "" } }
+        if isShowingPreview {
+            if (previewKind ?? .markdown) == .markdown {
+                preview.setNeedsRender { [weak self] in self?.textView.string ?? "" }
+            } else {
+                dataPreview.setNeedsRender { [weak self] in self?.textView.string ?? "" }
+            }
+        }
         gutter.updateThickness()
         gutter.needsDisplay = true
         updateStatus()
@@ -773,7 +816,12 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             else { item.state = document.languageIsManual && Language.all[item.tag] == document.language ? .on : .off }
         case #selector(toggleMarkdownPreview(_:)):
             item.state = isShowingPreview ? .on : .off
-            return document.language.family == .markdown || isShowingPreview
+            switch previewKind {
+            case .table?: item.title = String(localized: "Table Preview")
+            case .tree?: item.title = String(localized: "JSON Tree")
+            default: item.title = String(localized: "Markdown Preview")
+            }
+            return previewKind != nil || isShowingPreview
         case #selector(toggleWordWrap(_:)):
             item.state = EditorSettings.wrapLines ? .on : .off
         case #selector(toggleInvisibles(_:)):

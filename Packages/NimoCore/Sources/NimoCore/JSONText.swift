@@ -5,7 +5,7 @@ import Foundation
 /// (`JSONSerialization` reorders keys, rewrites numbers — `19.90` → `19.899999999999999` —
 /// and drops duplicate keys.)
 enum JSONText {
-    indirect enum Value: Equatable {
+    indirect enum Value: Equatable, Sendable {
         /// Members in order; `key` is the key's text as written, quotes included.
         case object([Member])
         case array([Value])
@@ -13,7 +13,7 @@ enum JSONText {
         case scalar(String)
     }
 
-    struct Member: Equatable {
+    struct Member: Equatable, Sendable {
         var key: String
         var value: Value
     }
