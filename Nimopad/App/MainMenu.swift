@@ -54,6 +54,7 @@ enum MainMenu {
         menu.addItem(item(String(localized: "System Requirements"), #selector(AppDelegate.showSystemRequirements(_:))))
         menu.addItem(.separator())
         menu.addItem(item(String(localized: "Nimopad Website"), #selector(AppDelegate.openWebsite(_:))))
+        menu.addItem(item(String(localized: "Install Command Line Tool…"), #selector(AppDelegate.installCommandLineTool(_:))))
         menu.addItem(item(String(localized: "Acknowledgements"), #selector(AppDelegate.showAcknowledgements(_:))))
         return menu
     }

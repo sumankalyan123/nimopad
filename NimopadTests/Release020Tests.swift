@@ -604,4 +604,56 @@ final class Release020Tests: XCTestCase {
         XCTAssertEqual(tree.summaryLabel.stringValue, "Not valid JSON yet")
         XCTAssertEqual(outline.numberOfRows, 0)
     }
+
+    // MARK: The nimo command
+
+    func testNimoLinksGoToALineAndWaitForTheTab() async throws {
+        let file = url("main.swift")
+        try (1...50).map { "line \($0)" }.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        let bridge = CommandLineBridge.shared
+        let path = file.path.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
+        // The line can arrive before the file is open: it's applied when the tab opens.
+        XCTAssertTrue(bridge.handle(URL(string: "nimopad://goto?path=\(path)&line=20&column=3")!))
+        (NSApp.delegate as? AppDelegate)?.application(NSApp, open: [file])
+        let document = try XCTUnwrap(workspace.tabs.first { $0.fileURL?.lastPathComponent == "main.swift" })
+        for _ in 0..<20 where document.editor?.textView.selectedRange().location == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        let index = document.lineIndex
+        let selection = try XCTUnwrap(document.editor?.textView.selectedRange())
+        XCTAssertEqual(index.lineNumber(at: selection.location), 20)
+        XCTAssertEqual(selection.location - index.startOffset(ofLine: 20), 2, "column 3")
+
+        // --wait: a notification named after the token when the tab closes.
+        let token = "test-\(UUID().uuidString)"
+        let closed = expectation(description: "told nimo")
+        let observer = DistributedNotificationCenter.default().addObserver(forName: Notification.Name("app.nimopad.closed.\(token)"),
+                                                                           object: nil, queue: .main) { _ in closed.fulfill() }
+        defer { DistributedNotificationCenter.default().removeObserver(observer) }
+        (NSApp.delegate as? AppDelegate)?.application(NSApp, open: [URL(string: "nimopad://wait?path=\(path)&token=\(token)")!])
+        XCTAssertEqual(bridge.waitingTokens(for: file.path), [token])
+        document.close()
+        await fulfillment(of: [closed], timeout: 5)
+        XCTAssertTrue(bridge.waitingTokens(for: file.path).isEmpty)
+    }
+
+    func testNimoPipedTextBecomesANote() throws {
+        let name = "app.nimopad.cli.\(UUID().uuidString)"
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name(name))
+        pasteboard.clearContents()
+        pasteboard.setString("piped output\n", forType: .string)
+        defer { pasteboard.releaseGlobally() }
+        CommandLineBridge.shared.handle(URL(string: "nimopad://note?pasteboard=\(name)")!)
+        XCTAssertEqual(workspace.activeDocument?.textStorage.string, "piped output\n")
+        // Other pasteboards are ignored (a web page can't make Nimopad read them).
+        let count = workspace.tabs.count
+        CommandLineBridge.shared.handle(URL(string: "nimopad://note?pasteboard=general")!)
+        XCTAssertEqual(workspace.tabs.count, count)
+        XCTAssertFalse(CommandLineBridge.shared.handle(URL(string: "https://example.com")!))
+    }
+
+    func testTheCommandIsInsideTheAppAndRegistered() throws {
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: CommandLineBridge.toolPath), CommandLineBridge.toolPath)
+        let types = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]])
+        XCTAssertTrue(types.contains { ($0["CFBundleURLSchemes"] as? [String])?.contains("nimopad") == true })
+        XCTAssertTrue(CommandLineBridge.installCommand.contains("/usr/local/bin/nimo"))
+    }
 }

@@ -131,6 +131,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                 old.close()
                 reloadTabs()
                 HistoryManager.shared.documentOpened(document)
+        CommandLineBridge.shared.documentOpened(document)
                 return
             }
             previewDocument = nil
@@ -143,6 +144,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if preview { previewDocument = document }
         reloadTabs()
         HistoryManager.shared.documentOpened(document)
+        CommandLineBridge.shared.documentOpened(document)
     }
 
     // MARK: Reopen Closed Tab (⇧⌘T)

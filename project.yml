@@ -53,6 +53,12 @@ targets:
     dependencies:
       - package: NimoCore
       - package: Sparkle
+      # The `nimo` Terminal command, inside the app (Contents/MacOS/nimo).
+      - target: nimo
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
     entitlements:
       path: Nimopad/Resources/Nimopad.entitlements
       properties:
@@ -80,6 +86,10 @@ targets:
         SUEnableSystemProfiling: false
         SUScheduledCheckInterval: 86400
         NimoReleasesPage: https://sumankalyan123.github.io/nimopad/
+        # nimopad:// links from the `nimo` command (go to a line, wait for a tab, new note).
+        CFBundleURLTypes:
+          - CFBundleURLName: app.nimopad.command-line
+            CFBundleURLSchemes: [nimopad]
         LSApplicationCategoryType: public.app-category.developer-tools
         # Right-click ▸ Services in any app: capture selected text into a note.
         NSServices:
@@ -130,6 +140,19 @@ targets:
           # settings, so it never touches the Nimopad you installed and use every day.
           PRODUCT_BUNDLE_IDENTIFIER: app.nimopad.Nimopad.debug
           NIMO_DISPLAY_NAME: Nimopad Dev
+
+  # `nimo`: opens files in Nimopad from Terminal (Tools/nimo/main.swift). Not sandboxed: it
+  # runs as you, in Terminal, and hands files to Nimopad the normal way.
+  nimo:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Tools/nimo
+    settings:
+      base:
+        PRODUCT_NAME: nimo
+        PRODUCT_BUNDLE_IDENTIFIER: app.nimopad.nimo
+        SKIP_INSTALL: YES
 
   NimopadTests:
     type: bundle.unit-test

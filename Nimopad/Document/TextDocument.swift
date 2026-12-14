@@ -258,6 +258,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         SessionManager.shared.documentWillClose(self)
         HistoryManager.shared.documentWillClose(self)
         WorkspaceWindowController.shared.remove(self)
+        if !WorkspaceWindowController.shared.isTerminating { CommandLineBridge.shared.documentClosed(self) }
         super.close()
     }
 

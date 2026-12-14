@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // Undo Replace is only offered until Nimopad quits: its copies can go.
         if !Self.isRunningTests { FindInFilesPanel.removeLeftoverUndoFolders() }
+        CommandLineBridge.shared.finishAll()     // any `nimo --wait` returns
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -107,7 +108,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Files and folders from Finder, the Dock, or `open` on the command line.
     func application(_ application: NSApplication, open urls: [URL]) {
-        WorkspaceWindowController.shared.open(urls)
+        // nimopad:// links come from the `nimo` command; everything else is files and folders.
+        let files = urls.filter { !CommandLineBridge.shared.handle($0) }
+        if !files.isEmpty { WorkspaceWindowController.shared.open(files) }
+    }
+
+    /// Help ▸ Install Command Line Tool…
+    @objc func installCommandLineTool(_ sender: Any?) {
+        CommandLineBridge.showInstallInstructions()
     }
 
     /// Clicking the Dock icon brings the workspace back.
