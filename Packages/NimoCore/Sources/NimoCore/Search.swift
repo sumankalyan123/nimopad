@@ -335,3 +335,29 @@ public enum FileSearcher {
         return result.count > 0 ? (result.text, result.count) : nil
     }
 }
+
+/// A search kept for later (saved by name, or one of the recent ones): what to find, what to
+/// put instead, and the options.
+public struct SavedSearch: Codable, Sendable, Equatable {
+    public var name: String
+    public var query: String
+    public var replacement: String
+    public var options: SearchOptions
+
+    public init(name: String = "", query: String, replacement: String = "", options: SearchOptions = SearchOptions()) {
+        self.name = name
+        self.query = query
+        self.replacement = replacement
+        self.options = options
+    }
+
+    /// A recent-searches list with `search` first: no duplicates (same query, replacement
+    /// and options), at most `limit`.
+    public static func recents(_ list: [SavedSearch], adding search: SavedSearch, limit: Int = 15) -> [SavedSearch] {
+        guard !search.query.isEmpty else { return list }
+        var unnamed = search
+        unnamed.name = ""
+        return Array(([unnamed] + list.filter { $0.query != unnamed.query || $0.replacement != unnamed.replacement || $0.options != unnamed.options })
+            .prefix(limit))
+    }
+}

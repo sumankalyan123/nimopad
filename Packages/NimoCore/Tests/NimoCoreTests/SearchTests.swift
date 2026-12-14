@@ -402,3 +402,23 @@ struct FolderScannerTests {
         #expect(files.first?.path.hasPrefix(link.path) == true)
     }
 }
+
+@Suite("Saved and recent searches")
+struct SavedSearchTests {
+    @Test("Recent searches: newest first, no duplicates, limited")
+    func recents() throws {
+        var list: [SavedSearch] = []
+        list = SavedSearch.recents(list, adding: SavedSearch(query: "a"))
+        list = SavedSearch.recents(list, adding: SavedSearch(query: "b", replacement: "c"))
+        list = SavedSearch.recents(list, adding: SavedSearch(query: "a"))
+        #expect(list.map(\.query) == ["a", "b"])
+        list = SavedSearch.recents(list, adding: SavedSearch(query: "a", options: SearchOptions(regex: true)))
+        #expect(list.count == 3, "other options: another search")
+        list = SavedSearch.recents(list, adding: SavedSearch(query: ""))
+        #expect(list.count == 3, "empty searches aren't kept")
+        for n in 0..<30 { list = SavedSearch.recents(list, adding: SavedSearch(query: "q\(n)")) }
+        #expect(list.count == 15 && list.first?.query == "q29")
+        let data = try JSONEncoder().encode(list)
+        #expect(try JSONDecoder().decode([SavedSearch].self, from: data) == list)
+    }
+}

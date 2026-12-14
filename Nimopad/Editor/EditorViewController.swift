@@ -489,6 +489,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         bar.textView = textView
         bar.replaceAllText = { [weak self] text, name in self?.replaceAllText(with: text, actionName: name) }
         bar.onClose = { [weak self] in self?.closeFindBar() }
+        bar.lineIndex = { [weak self] in self?.textDocument?.lineIndex }
         bar.isHidden = true
         bar.setContentHuggingPriority(.required, for: .vertical)
         _ = view

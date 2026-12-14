@@ -172,7 +172,9 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             label.font = .systemFont(ofSize: 11)
             label.textColor = .secondaryLabelColor
         }
-        let row1 = NSStackView(views: [findField, caseButton, wordButton, regexButton, inLabel, scopePopUp, filesLabel, filesField, findButton, closeButton])
+        let savedButton = SavedSearches.button(
+            current: { [weak self] in self?.currentSearch }, apply: { [weak self] in self?.apply($0) }, window: { [weak self] in self?.window })
+        let row1 = NSStackView(views: [savedButton, findField, caseButton, wordButton, regexButton, inLabel, scopePopUp, filesLabel, filesField, findButton, closeButton])
         let row2 = NSStackView(views: [replaceField, replaceAllButton, undoReplaceButton, spinner, statusLabel])
         for row in [row1, row2] {
             row.orientation = .horizontal
@@ -369,6 +371,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
             return
         }
         lastSearch = search
+        SavedSearches.used(currentSearch)
         lastDirectWrites = []                 // Undo Replace is for the last Replace All only
         undoReplaceButton.isHidden = true
         let filter = FileNameFilter(filesField.stringValue)
@@ -750,6 +753,37 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat { item is ResultGroup ? 24 : 20 }
 
+    // MARK: Saved searches and the live replacement preview
+
+    /// What's in the fields now.
+    var currentSearch: SavedSearch {
+        SavedSearch(query: findField.stringValue, replacement: replaceField.stringValue, options: options)
+    }
+
+    /// Puts a saved or recent search into the fields and searches.
+    func apply(_ search: SavedSearch) {
+        findField.stringValue = search.query
+        replaceField.stringValue = search.replacement
+        caseButton.state = search.options.caseSensitive ? .on : .off
+        wordButton.state = search.options.wholeWord ? .on : .off
+        regexButton.state = search.options.regex ? .on : .off
+        startSearch()
+    }
+
+    /// Typing in Replace shows each result's replacement right away.
+    func controlTextDidChange(_ notification: Notification) {
+        guard notification.object as? NSTextField === replaceField else { return }
+        let visible = outlineView.rows(in: outlineView.visibleRect)
+        guard visible.length > 0 else { return }
+        outlineView.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<NSMaxRange(visible)), columnIndexes: [0])
+    }
+
+    /// The replacement for a result line's match (nil when Replace is empty).
+    func previewReplacement(for match: TextMatch) -> String? {
+        guard !replaceField.stringValue.isEmpty, let search = lastSearch else { return nil }
+        return search.replacement(for: match.rangeInLine, in: match.lineText, template: replaceField.stringValue)
+    }
+
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         // Rows are reused as the list scrolls (a search can have thousands of results).
         let theme = Theme.current(for: effectiveAppearance)
@@ -785,8 +819,17 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         let shift = prefix.filter { $0 == "\t" }.count
         let highlight = NSRange(location: line.match.rangeInLine.location + shift, length: line.match.rangeInLine.length)
         if NSMaxRange(highlight) <= body.length {
-            body.addAttributes([.backgroundColor: theme.accent.withAlphaComponent(theme.isDark ? 0.35 : 0.22),
-                                .foregroundColor: NSColor.labelColor], range: highlight)
+            if let replacement = previewReplacement(for: line.match) {
+                // Live preview: the match struck through, its replacement after it.
+                body.addAttributes([.backgroundColor: NSColor.systemRed.withAlphaComponent(0.22), .strikethroughStyle: 1,
+                                    .foregroundColor: NSColor.labelColor], range: highlight)
+                body.insert(NSAttributedString(string: replacement, attributes: [
+                    .font: font, .foregroundColor: NSColor.labelColor,
+                    .backgroundColor: NSColor.systemGreen.withAlphaComponent(0.25)]), at: NSMaxRange(highlight))
+            } else {
+                body.addAttributes([.backgroundColor: theme.accent.withAlphaComponent(theme.isDark ? 0.35 : 0.22),
+                                    .foregroundColor: NSColor.labelColor], range: highlight)
+            }
         }
         text.append(body)
         cell.textField?.attributedStringValue = text

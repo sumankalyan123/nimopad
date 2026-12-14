@@ -18,6 +18,14 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
     private let doneButton = NSButton(title: String(localized: "Done"), target: nil, action: nil)
     let replaceButton = NSButton(title: String(localized: "Replace"), target: nil, action: nil)
     let replaceAllButton = NSButton(title: String(localized: "All"), target: nil, action: nil)
+    let previewButton = NSButton(title: String(localized: "Preview…"), target: nil, action: nil)
+    /// Saved and recent searches (the bookmark menu).
+    private(set) lazy var savedButton = SavedSearches.button(
+        current: { [weak self] in self?.currentSearch }, apply: { [weak self] in self?.apply($0) }, window: { [weak self] in self?.window })
+    /// The tab's line numbers (for the replacement preview).
+    var lineIndex: (() -> LineIndex?)?
+    /// The open replacement preview.
+    private(set) var previewSheet: ReplacePreviewSheet?
     private let replaceRow: NSStackView
 
     /// The text view searched.
@@ -126,8 +134,12 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         countLabel.setAccessibilityLabel(String(localized: "Matches"))
 
-        let findRow = NSStackView(views: [findField, caseButton, wordButton, regexButton, countLabel, previousButton, nextButton, doneButton])
-        for view in [replaceField, replaceButton, replaceAllButton] { replaceRow.addArrangedSubview(view) }
+        previewButton.bezelStyle = .accessoryBarAction
+        previewButton.target = self
+        previewButton.action = #selector(previewReplacements(_:))
+        previewButton.toolTip = String(localized: "See every replacement before it's made, and choose which to make")
+        let findRow = NSStackView(views: [savedButton, findField, caseButton, wordButton, regexButton, countLabel, previousButton, nextButton, doneButton])
+        for view in [replaceField, replaceButton, replaceAllButton, previewButton] { replaceRow.addArrangedSubview(view) }
         for row in [findRow, replaceRow] {
             row.orientation = .horizontal
             row.spacing = 6
@@ -336,6 +348,7 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
         nextButton.isEnabled = hasMatches
         replaceAllButton.isEnabled = hasMatches
         replaceButton.isEnabled = hasMatches
+        previewButton.isEnabled = hasMatches
     }
 
     private func reveal(_ range: NSRange, indicate: Bool) {
@@ -354,6 +367,7 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
     /// ⌘G / ⇧⌘G (also with the bar closed: the last search).
     func move(forward: Bool) {
         MacroRecorder.shared.recordFind(self, forward: forward)
+        SavedSearches.used(currentSearch)
         if pendingSearch != nil || matches.isEmpty || isSearching {
             searchNow(select: false) { [weak self] in self?.moveNow(forward: forward) }
         } else {
@@ -393,6 +407,7 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
 
     @objc func replaceAll(_ sender: Any?) {
         guard let textView, let search, !isSearching else { NSSound.beep(); return }
+        SavedSearches.used(currentSearch)
         let text = textView.string, template = replaceField.stringValue
         let quick = search.replacingMatches(in: text, with: template, shouldStop: TextSearch.deadline(after: Self.quickTime))
         guard quick.stopped else { applyReplaceAll(quick.text, count: quick.count); return }
@@ -427,6 +442,43 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
         replaceAllText?(text, String(localized: "Replace All"))
         searchNow(select: false)
         countLabel.stringValue = String(localized: "Replaced \(count.formatted())")
+    }
+
+    // MARK: Saved searches and preview
+
+    /// What's in the fields now.
+    var currentSearch: SavedSearch {
+        SavedSearch(query: findField.stringValue, replacement: replaceField.stringValue, options: options)
+    }
+
+    /// Puts a saved or recent search into the fields and searches.
+    func apply(_ search: SavedSearch) {
+        findField.stringValue = search.query
+        replaceField.stringValue = search.replacement
+        caseButton.state = search.options.caseSensitive ? .on : .off
+        wordButton.state = search.options.wholeWord ? .on : .off
+        regexButton.state = search.options.regex ? .on : .off
+        Self.options = search.options
+        Self.sharedQuery = search.query
+        if !search.replacement.isEmpty { showsReplace = true }
+        searchNow(select: true)
+    }
+
+    /// Replace ▸ Preview…: every change listed before it's made.
+    @objc func previewReplacements(_ sender: Any?) {
+        if pendingSearch != nil { searchNow(select: false) }
+        guard let textView, let search, !matches.isEmpty, !isSearching else { NSSound.beep(); return }
+        SavedSearches.used(currentSearch)
+        let index = lineIndex?() ?? LineIndex(textView.string)
+        guard let sheet = ReplacePreviewSheet(textView: textView, search: search, matches: matches,
+                                              template: replaceField.stringValue, lineIndex: index),
+              let sheetWindow = sheet.window else { return }
+        sheet.onReplaced = { [weak self] count in
+            self?.searchNow(select: false)
+            self?.countLabel.stringValue = String(localized: "Replaced \(count.formatted())")
+        }
+        previewSheet = sheet
+        if let window { window.beginSheet(sheetWindow) { [weak self] _ in self?.previewSheet = nil } } else { sheet.showWindow(nil) }
     }
 
     // MARK: Closing and keys

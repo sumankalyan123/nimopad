@@ -467,4 +467,88 @@ final class Release020Tests: XCTestCase {
         editor.insertNumbers(start: 8, step: 1, width: 2)
         XCTAssertEqual(editor.textView.string, "08a\n09b\n10c\n")
     }
+
+    // MARK: A better Replace
+
+    private func findBar(for document: TextDocument, _ query: String, regex: Bool = false) throws -> FindBar {
+        let editor = try XCTUnwrap(document.editor)
+        editor.performFind(.showReplaceInterface)
+        let bar = editor.findBar
+        bar.findField.stringValue = query
+        bar.regexButton.state = regex ? .on : .off
+        bar.caseButton.state = .off
+        bar.wordButton.state = .off
+        bar.searchNow(select: false)
+        return bar
+    }
+
+    func testReplacePreviewListsChangesAndReplacesOnlyTheChecked() throws {
+        let document = newTab("v1 = 1\nv2 = 2\nv3 = 3\n")
+        let bar = try findBar(for: document, #"v(\d)"#, regex: true)
+        bar.replaceField.stringValue = "value$1"
+        XCTAssertTrue(bar.previewButton.isEnabled)
+        bar.previewReplacements(nil)
+        let sheet = try XCTUnwrap(bar.previewSheet)
+        XCTAssertEqual(sheet.changes.count, 3)
+        XCTAssertEqual(sheet.changes.map(\.line), [1, 2, 3])
+        XCTAssertEqual(sheet.changes[1].before.string, "v2 = 2")
+        XCTAssertEqual(sheet.changes[1].after.string, "value2 = 2")
+        sheet.setChecked(false, at: 1)
+        XCTAssertEqual(sheet.summaryLabel.stringValue, "2 of 3 checked")
+        let undo = try XCTUnwrap(document.undoManager)
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = true }
+        undo.beginUndoGrouping()
+        sheet.replaceChecked(nil)
+        undo.endUndoGrouping()
+        XCTAssertEqual(document.textStorage.string, "value1 = 1\nv2 = 2\nvalue3 = 3\n")
+        XCTAssertEqual(bar.matches.count, 1, "searched again")
+        undo.undo()
+        XCTAssertEqual(document.textStorage.string, "v1 = 1\nv2 = 2\nv3 = 3\n", "one undo step")
+    }
+
+    func testSavedAndRecentSearches() throws {
+        let savedBefore = SavedSearches.saved, recentBefore = SavedSearches.recent
+        defer { SavedSearches.saved = savedBefore; SavedSearches.recent = recentBefore }
+        SavedSearches.saved = []
+        SavedSearches.recent = []
+        let document = newTab("TODO one\nFIXME two\n")
+        let bar = try findBar(for: document, "TODO|FIXME", regex: true)
+        bar.replaceField.stringValue = "NOTE"
+        bar.findNext(nil)
+        XCTAssertEqual(SavedSearches.recent.first, SavedSearch(query: "TODO|FIXME", replacement: "NOTE", options: SearchOptions(regex: true)))
+
+        SavedSearches.save(bar.currentSearch, as: "Tasks")
+        bar.findField.stringValue = "something else"
+        bar.regexButton.state = .off
+        bar.apply(try XCTUnwrap(SavedSearches.saved.first))
+        XCTAssertEqual(bar.findField.stringValue, "TODO|FIXME")
+        XCTAssertEqual(bar.regexButton.state, .on)
+        XCTAssertEqual(bar.matches.count, 2)
+
+        let menu = SavedSearches.menu(current: { bar.currentSearch }, apply: { bar.apply($0) }, window: { nil })
+        let titles = menu.items.map(\.title)
+        XCTAssertTrue(titles.contains("Save Search…"))
+        XCTAssertTrue(titles.contains("Tasks"))
+        XCTAssertTrue(titles.contains("Delete Saved Search"))
+        XCTAssertTrue(titles.contains { $0.hasPrefix("TODO|FIXME → NOTE") }, "recent: \(titles)")
+        SavedSearches.delete(named: "Tasks")
+        XCTAssertTrue(SavedSearches.saved.isEmpty)
+    }
+
+    func testFindInFilesShowsReplacementsWhileTyping() async throws {
+        try "let total = 1\n".write(to: url("a.swift"), atomically: true, encoding: .utf8)
+        let panel = workspace.content.findPanel
+        workspace.openFolder(folder)
+        defer { for folder in workspace.folders { workspace.closeFolder(folder) }; workspace.hideFindInFiles() }
+        workspace.showFindInFiles(nil)
+        panel.replaceField.stringValue = ""          // the panel is shared: earlier tests may have filled it
+        panel.findField.stringValue = "total"
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in panel.startSearch { done.resume() } }
+        let match = try XCTUnwrap(panel.groups.first?.matches.first?.match)
+        XCTAssertNil(panel.previewReplacement(for: match), "no preview while Replace is empty")
+        panel.replaceField.stringValue = "sum"
+        XCTAssertEqual(panel.previewReplacement(for: match), "sum")
+        XCTAssertEqual(SavedSearches.recent.first?.query, "total", "Find in Files searches are remembered")
+    }
 }
