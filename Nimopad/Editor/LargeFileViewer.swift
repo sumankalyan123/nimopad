@@ -133,7 +133,7 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         theme.tabBarBackground.setFill()
         dirtyRect.intersection(bounds).fill()
         theme.separator.setFill()
-        NSRect(x: 0, y: bounds.height - 36, width: bounds.width, height: 1).fill()
+        NSRect(x: 0, y: 35, width: bounds.width, height: 1).fill()   // under the 36 pt banner (flipped view)
     }
 
     override var isFlipped: Bool { true }
@@ -194,8 +194,8 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         let total = max(file.lineCount, 1)
         let rows = textView.visibleRows
         scroller.knobProportion = CGFloat(min(1, Double(rows) / Double(total)))
-        let maxTop = max(total - rows, 1)
-        scroller.doubleValue = Double(textView.topLine) / Double(maxTop)
+        let maxTop = textView.maxTopLine
+        scroller.doubleValue = maxTop > 0 ? min(1, Double(textView.topLine) / Double(maxTop)) : 0
         scroller.isHidden = total <= rows
     }
 
@@ -205,8 +205,7 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
         case .decrementPage: textView.scroll(toLine: textView.topLine - rows)
         case .incrementPage: textView.scroll(toLine: textView.topLine + rows)
         default:
-            let maxTop = max(file.lineCount - rows, 0)
-            textView.scroll(toLine: Int((sender.doubleValue * Double(maxTop)).rounded()))
+            textView.scroll(toLine: Int((sender.doubleValue * Double(textView.maxTopLine)).rounded()))
         }
     }
 
@@ -305,7 +304,23 @@ final class LargeFileTextView: NSView {
     /// Selected lines (0-based).
     var selection: ClosedRange<Int>? { didSet { needsDisplay = true } }
     /// The current Find match.
-    var highlight: (hit: LargeTextFile.Hit, range: NSRange?)? { didSet { needsDisplay = true } }
+    var highlight: (hit: LargeTextFile.Hit, range: NSRange?)? {
+        didSet { highlightedLine = Self.lineText(for: highlight, in: file, maxLength: maxLineLength); needsDisplay = true }
+    }
+    /// What's drawn for the match's line, and where the match is in it.
+    private var highlightedLine: (text: String, range: NSRange)?
+
+    /// Lines are drawn up to `maxLength` characters; a match further along a long line shows
+    /// the line from shortly before the match instead ("… text"), so it can be seen.
+    static func lineText(for highlight: (hit: LargeTextFile.Hit, range: NSRange?)?, in file: LargeTextFile,
+                         maxLength: Int) -> (text: String, range: NSRange)? {
+        guard let highlight, let range = highlight.range else { return nil }
+        if NSMaxRange(range) <= maxLength {
+            return (file.line(highlight.hit.line, maxLength: maxLength), range)
+        }
+        guard let window = file.text(around: highlight.hit, contextBefore: 200, maxLength: maxLength) else { return nil }
+        return ("… " + window.text, NSRange(location: window.match.location + 2, length: window.match.length))
+    }
     var onScroll: (() -> Void)?
 
     var font: NSFont { EditorSettings.editorFont }
@@ -335,9 +350,11 @@ final class LargeFileTextView: NSView {
         return CGFloat(digits) * (font.maximumAdvancement.width) * 0.75 + 24
     }
 
+    /// The last line can scroll up to the top row but one (as far as the scroller goes too).
+    var maxTopLine: Int { max(file.lineCount - visibleRows + 1, 0) }
+
     func scroll(toLine line: Int) {
-        let maxTop = max(file.lineCount - visibleRows + 1, 0)
-        let newTop = min(max(0, line), maxTop)
+        let newTop = min(max(0, line), maxTopLine)
         guard newTop != topLine else { return }
         topLine = newTop
         needsDisplay = true
@@ -346,7 +363,7 @@ final class LargeFileTextView: NSView {
 
     /// Scrolls sideways so the Find match is visible.
     func revealHighlight() {
-        guard let range = highlight?.range else { return }
+        guard let range = highlightedLine?.range else { return }
         let advance = font.maximumAdvancement.width * 0.6
         let x = CGFloat(range.location) * advance
         let width = bounds.width - gutterWidth - 30
@@ -386,10 +403,12 @@ final class LargeFileTextView: NSView {
             let numberSize = number.size()
             number.draw(at: NSPoint(x: gutter - 12 - numberSize.width, y: y + (height - numberSize.height) / 2))
 
-            let text = file.line(line, maxLength: maxLineLength).replacingOccurrences(of: "\t", with: "    ")
+            let isMatchLine = highlight?.hit.line == line && highlightedLine != nil
+            let raw = (isMatchLine ? highlightedLine?.text : nil) ?? file.line(line, maxLength: maxLineLength)
+            let text = raw.replacingOccurrences(of: "\t", with: "    ")
             let attributed = NSMutableAttributedString(string: text, attributes: textAttributes)
-            if let highlight, highlight.hit.line == line, let range = highlight.range {
-                let raw = file.line(line, maxLength: maxLineLength) as NSString
+            if isMatchLine, let range = highlightedLine?.range {
+                let raw = raw as NSString
                 let tabsBefore = raw.substring(to: min(range.location, raw.length)).filter { $0 == "\t" }.count
                 let shifted = NSRange(location: range.location + tabsBefore * 3, length: range.length)
                 if NSMaxRange(shifted) <= attributed.length {
@@ -470,7 +489,7 @@ final class LargeFileTextView: NSView {
     /// ⌘C: copies the selected lines (up to 100,000 of them).
     @objc func copy(_ sender: Any?) {
         guard let selection else { NSSound.beep(); return }
-        let upper = min(selection.upperBound, selection.lowerBound + 100_000)
+        let upper = min(selection.upperBound, selection.lowerBound + 99_999)
         let text = (selection.lowerBound...upper).map { file.line($0, maxLength: .max) }.joined(separator: "\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

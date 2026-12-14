@@ -21,7 +21,18 @@ enum JSONText {
     struct ParseError: Error {
         /// Byte offset of the problem.
         var offset: Int
+        /// Nested deeper than `maxDepth` (valid JSON, but too deep to handle safely).
+        var tooDeep = false
     }
+
+    /// The pretty-printed text would be larger than the budget (deep nesting multiplies the
+    /// indentation: 20 KB of brackets can become hundreds of megabytes).
+    struct OutputTooLarge: Error {}
+
+    /// Deeper than this is refused: each level is a few stack frames, and real data rarely
+    /// goes past a few dozen. 256 fits even a 512 KB secondary thread in a debug build
+    /// (about 1 KB a level there; 500 levels overflowed it).
+    static let maxDepth = 256
 
     // MARK: Reading
 
@@ -45,7 +56,8 @@ enum JSONText {
         }
 
         mutating func value(depth: Int) throws -> Value {
-            guard depth < 10_000, index < bytes.count else { throw ParseError(offset: index) }
+            guard depth < JSONText.maxDepth else { throw ParseError(offset: index, tooDeep: true) }
+            guard index < bytes.count else { throw ParseError(offset: index) }
             switch bytes[index] {
             case UInt8(ascii: "{"): return try object(depth: depth)
             case UInt8(ascii: "["): return try array(depth: depth)
@@ -171,16 +183,19 @@ enum JSONText {
 
     /// Two-space indented ("key": value), or minified. `sortKeys` orders each object's
     /// members by key (stable, so duplicate keys keep their order).
-    static func write(_ value: Value, pretty: Bool, sortKeys: Bool) -> String {
+    /// Throws `OutputTooLarge` once the text passes `limit` UTF-8 bytes.
+    static func write(_ value: Value, pretty: Bool, sortKeys: Bool, limit: Int = .max) throws -> String {
         var out = ""
-        write(value, pretty: pretty, sortKeys: sortKeys, depth: 0, into: &out)
+        try write(value, pretty: pretty, sortKeys: sortKeys, depth: 0, limit: limit, into: &out)
         return out
     }
 
-    private static func write(_ value: Value, pretty: Bool, sortKeys: Bool, depth: Int, into out: inout String) {
-        func newline(_ level: Int) {
+    private static func write(_ value: Value, pretty: Bool, sortKeys: Bool, depth: Int, limit: Int,
+                              into out: inout String) throws {
+        func newline(_ level: Int) throws {
             guard pretty else { return }
             out += "\n" + String(repeating: "  ", count: level)
+            if out.utf8.count > limit { throw OutputTooLarge() }
         }
         switch value {
         case .scalar(let text):
@@ -190,10 +205,10 @@ enum JSONText {
             out += "["
             for (index, item) in items.enumerated() {
                 if index > 0 { out += "," }
-                newline(depth + 1)
-                write(item, pretty: pretty, sortKeys: sortKeys, depth: depth + 1, into: &out)
+                try newline(depth + 1)
+                try write(item, pretty: pretty, sortKeys: sortKeys, depth: depth + 1, limit: limit, into: &out)
             }
-            newline(depth)
+            try newline(depth)
             out += "]"
         case .object(let members):
             guard !members.isEmpty else { out += "{}"; return }
@@ -205,11 +220,11 @@ enum JSONText {
             out += "{"
             for (index, member) in ordered.enumerated() {
                 if index > 0 { out += "," }
-                newline(depth + 1)
+                try newline(depth + 1)
                 out += member.key + (pretty ? ": " : ":")
-                write(member.value, pretty: pretty, sortKeys: sortKeys, depth: depth + 1, into: &out)
+                try write(member.value, pretty: pretty, sortKeys: sortKeys, depth: depth + 1, limit: limit, into: &out)
             }
-            newline(depth)
+            try newline(depth)
             out += "}"
         }
     }

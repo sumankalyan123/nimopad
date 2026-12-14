@@ -112,6 +112,19 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         reloadTabs()
     }
 
+    /// Puts `new` in `old`'s place (same position and pin), then closes `old`.
+    func replaceTab(_ old: TextDocument, with new: TextDocument) {
+        new.isPinned = old.isPinned
+        NSDocumentController.shared.addDocument(new)
+        new.makeWindowControllers()
+        if let newIndex = tabs.firstIndex(where: { $0 === new }), let oldIndex = tabs.firstIndex(where: { $0 === old }) {
+            tabs.remove(at: newIndex)
+            tabs.insert(new, at: min(oldIndex, tabs.count))
+        }
+        old.close()
+        show(new)
+    }
+
     /// Shows the window with the welcome screen (no tabs open).
     func showWelcome() {
         showWindow(nil)
@@ -170,12 +183,39 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     func closeOthers(than keep: TextDocument) {
-        for document in tabs where document !== keep && !document.isPinned { close(document) }
+        closeInTurn(tabs.filter { $0 !== keep && !$0.isPinned })
     }
 
     func closeToTheRight(of document: TextDocument) {
         guard let index = tabs.firstIndex(where: { $0 === document }) else { return }
-        for other in tabs[(index + 1)...] where !other.isPinned { close(other) }
+        closeInTurn(tabs[(index + 1)...].filter { !$0.isPinned })
+    }
+
+    /// Closes tabs one after another: an edited one asks first, and the next waits for the
+    /// answer (one sheet at a time). Cancel stops there and keeps the rest open.
+    private func closeInTurn(_ documents: [TextDocument]) {
+        guard let document = documents.first else { return }
+        let rest = Array(documents.dropFirst())
+        guard tabs.contains(where: { $0 === document }) else { closeInTurn(rest); return }
+        let continuation = Continuation { [weak self] closed in
+            if closed { self?.closeInTurn(rest) }
+        }
+        document.canClose(withDelegate: self, shouldClose: #selector(document(_:shouldCloseInTurn:contextInfo:)),
+                          contextInfo: Unmanaged.passRetained(continuation).toOpaque())
+    }
+
+    @objc private func document(_ document: NSDocument, shouldCloseInTurn shouldClose: Bool,
+                                contextInfo: UnsafeMutableRawPointer?) {
+        if shouldClose { document.close() }
+        guard let contextInfo else { return }
+        let continuation = Unmanaged<Continuation>.fromOpaque(contextInfo).takeRetainedValue()
+        DispatchQueue.main.async { continuation.run(shouldClose) }   // after this sheet is gone
+    }
+
+    /// A callback passed through AppKit's `contextInfo` pointer.
+    private final class Continuation {
+        let run: (Bool) -> Void
+        init(_ run: @escaping (Bool) -> Void) { self.run = run }
     }
 
     func togglePin(_ document: TextDocument) {
@@ -413,9 +453,23 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// File ▸ Save All (⌥⌘S): saves every tab that has a file and unsaved changes.
     /// (Untitled tabs stay safe in the session, as always.)
     @objc func saveAllDocuments(_ sender: Any?) {
-        for document in tabs where document.isDocumentEdited && document.fileURL != nil && !document.isLargeFile {
-            document.save(nil)
-        }
+        saveInTurn(tabs.filter { $0.isDocumentEdited && $0.fileURL != nil && !$0.isLargeFile })
+    }
+
+    /// Saves one after another, so a problem (no permission, changed on disk…) shows one
+    /// sheet at a time. A file that fails doesn't stop the others.
+    private func saveInTurn(_ documents: [TextDocument]) {
+        guard let document = documents.first else { return }
+        let rest = Array(documents.dropFirst())
+        let continuation = Continuation { [weak self] _ in self?.saveInTurn(rest) }
+        document.save(withDelegate: self, didSave: #selector(document(_:didSaveInTurn:contextInfo:)),
+                      contextInfo: Unmanaged.passRetained(continuation).toOpaque())
+    }
+
+    @objc private func document(_ document: NSDocument, didSaveInTurn didSave: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        guard let contextInfo else { return }
+        let continuation = Unmanaged<Continuation>.fromOpaque(contextInfo).takeRetainedValue()
+        DispatchQueue.main.async { continuation.run(didSave) }
     }
 
     var hasUnsavedFiles: Bool { tabs.contains { $0.isDocumentEdited && $0.fileURL != nil } }

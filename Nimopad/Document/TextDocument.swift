@@ -126,10 +126,10 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     var largeFileChangedOnDisk: Bool {
         guard let largeFile, let url = fileURL,
               let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return false }
-        let size = (attributes[.size] as? NSNumber)?.intValue ?? largeFile.data.count
+        let size = (attributes[.size] as? NSNumber)?.intValue ?? largeFile.byteCount
         let date = attributes[.modificationDate] as? Date
         let dateChanged = date.map { disk in fileModificationDate.map { abs(disk.timeIntervalSince($0)) > 0.000_5 } ?? false } ?? false
-        return size != largeFile.data.count || dateChanged
+        return size != largeFile.byteCount || dateChanged
     }
 
     /// The file was deleted by another app: keep the text, as an unsaved tab named
@@ -144,16 +144,35 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         WorkspaceWindowController.shared.documentStateDidChange(self)
     }
 
-    /// Closes the tab and opens its file again (keeping it pinned) — to switch between the
-    /// editor and the large-file viewer, or to read a changed large file again.
-    func reopenTab() {
-        guard let url = fileURL else { return }
-        let workspace = WorkspaceWindowController.shared
-        let wasPinned = isPinned
-        DispatchQueue.main.async { [self] in
-            close()
-            if let reopened = workspace.openFile(url, preview: false), wasPinned { workspace.togglePin(reopened) }
+    /// Reads the file again into a new document that takes this tab's place (same position,
+    /// pin and sandbox access) — to switch between the editor and the large-file viewer, or
+    /// to read a changed large file again. The file is read first: if that fails (moved,
+    /// no permission, not text after all), this tab stays as it is.
+    /// Done on the next turn of the run loop (it may be called in the middle of a revert).
+    func reopenTab(asText: Bool = false, reportErrors: Bool = false) {
+        DispatchQueue.main.async { [self] in reopenTabNow(asText: asText, reportErrors: reportErrors) }
+    }
+
+    /// The same, right away. Returns the new document, or nil if the file couldn't be read.
+    @discardableResult
+    func reopenTabNow(asText: Bool = false, reportErrors: Bool = false) -> TextDocument? {
+        guard let url = fileURL else { return nil }
+        let key = url.standardizedFileURL
+        if asText { Self.openNormallyDespiteSize.insert(key) }
+        defer { Self.openNormallyDespiteSize.remove(key) }   // also when reading failed early
+        let replacement: TextDocument
+        do {
+            guard let made = try NSDocumentController.shared.makeDocument(withContentsOf: url, ofType: Self.typeName)
+                    as? TextDocument else { return nil }
+            replacement = made
+        } catch {
+            if reportErrors { presentError(error) }
+            return nil
         }
+        replacement.securityScopedURL = securityScopedURL   // a restored file's access goes with it
+        securityScopedURL = nil
+        WorkspaceWindowController.shared.replaceTab(self, with: replacement)
+        return replacement
     }
 
     /// Revert / reload: if the file crossed the large-file size (it grew past it, or shrank
@@ -186,6 +205,12 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         self.encoding = encoding
         self.hasBOM = hasBOM
         notifyStateChange()
+    }
+
+    /// From the session: whether Save is still blocked by bytes that weren't valid (the
+    /// user may have converted the text already, before quitting).
+    func restoreInvalidBytes(_ invalid: Bool) {
+        hadInvalidBytes = invalid
     }
 
     func restoreSelection(location: Int, length: Int) {
@@ -290,10 +315,10 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         }
         // A line of millions of characters (minified JSON/JS, one-line logs) takes the
         // editor seconds to lay out: those files open in the fast viewer too.
+        // (Not UTF-16/32 files: the viewer can't read those, and their bytes aren't lines.)
         var longestLine = 0
-        if !asked, size < threshold, size >= Self.longLineLimit,
-           let data = try? Data(contentsOf: url, options: .alwaysMapped) {
-            longestLine = LargeTextFile.longestLineLength(in: data)
+        if !asked, size < threshold, size >= Self.longLineLimit, !Self.isMultiByteUnitText(at: url) {
+            longestLine = LargeTextFile.longestLineLength(ofFileAt: url) ?? 0
         }
         let useLargeMode = !asked && (size >= threshold || longestLine >= Self.longLineLimit)
         MainActor.assumeIsolated { openedForLongLine = useLargeMode && size < threshold ? longestLine : nil }
@@ -315,11 +340,20 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
             largeFile = file
             encoding = file.encoding
             hasBOM = file.contentStart > 0
-            let sample = file.data.prefix(64 * 1024)
+            let sample = file.bytes(in: 0..<min(file.byteCount, 64 * 1024))
             let head = String(decoding: sample, as: UTF8.self)
             lineEnding = LineEnding.detect(in: head) ?? .lf
             language = Language.detect(fileName: url.lastPathComponent, content: String(head.prefix(4_000)))
         }
+    }
+
+    /// The file looks like UTF-16 or UTF-32 (judging by its first 64 KB).
+    nonisolated static func isMultiByteUnitText(at url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: 64 * 1024), !head.isEmpty else { return false }
+        if let encoding = TextCodec.encodingFromBOM(head) { return encoding.isMultiByteUnit }
+        return (try? TextCodec.decode(TextCodec.droppingIncompleteUTF8Tail(head)))?.encoding.isMultiByteUnit ?? false
     }
 
     override nonisolated func read(from data: Data, ofType typeName: String) throws {

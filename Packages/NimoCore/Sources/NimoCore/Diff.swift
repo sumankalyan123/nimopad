@@ -81,7 +81,7 @@ public enum LineDiff {
         let a = lines(of: left), b = lines(of: right)
         guard let (removed, inserted) = changedLines(a, b, options: options, workLimit: workLimit,
                                                      isCancelled: isCancelled) else { return nil }
-        return result(a, b, removed: removed, inserted: inserted)
+        return result(a, b, removed: removed, inserted: inserted, isCancelled: isCancelled)
     }
 
     /// Which line numbers were removed from `a` and inserted in `b`.
@@ -114,7 +114,9 @@ public enum LineDiff {
         return (removed, inserted)
     }
 
-    private static func result(_ a: [String], _ b: [String], removed: Set<Int>, inserted: Set<Int>) -> DiffResult {
+    private static func result(_ a: [String], _ b: [String], removed: Set<Int>, inserted: Set<Int>,
+                               isCancelled: @escaping () -> Bool) -> DiffResult {
+        var wordBudget = wordDiffBudget   // shared by all changed lines
 
         var rows: [DiffRow] = []
         rows.reserveCapacity(max(a.count, b.count))
@@ -133,7 +135,7 @@ public enum LineDiff {
             // Pair removed and inserted lines as "changed" rows, the rest stay one-sided.
             let paired = min(gone.count, new.count)
             for k in 0..<paired {
-                let (l, r) = wordChanges(a[gone[k]], b[new[k]])
+                let (l, r) = wordChanges(a[gone[k]], b[new[k]], budget: &wordBudget, isCancelled: isCancelled)
                 rows.append(DiffRow(kind: .changed, left: gone[k], right: new[k], leftChanges: l, rightChanges: r))
             }
             for k in paired..<gone.count { rows.append(DiffRow(kind: .removed, left: gone[k], right: nil)) }
@@ -171,18 +173,54 @@ public enum LineDiff {
 
     // MARK: Word diff
 
+    /// Steps of word diff for all the changed lines of one comparison together (about 0.1 s).
+    /// Past it — or for lines longer than `maxWordDiffLength` — a changed line is marked
+    /// from its first to its last differing character instead (instant, but coarser).
+    static let wordDiffBudget = 20_000_000
+    static let maxWordDiffLength = 50_000
+
     /// The parts of two similar lines that differ, as UTF-16 ranges in each line.
     public static func wordChanges(_ left: String, _ right: String) -> (left: [NSRange], right: [NSRange]) {
-        let a = tokens(left), b = tokens(right)
-        let difference = b.map(\.text).difference(from: a.map(\.text))
-        var l: [NSRange] = [], r: [NSRange] = []
-        for change in difference {
-            switch change {
-            case .remove(let offset, _, _): l.append(a[offset].range)
-            case .insert(let offset, _, _): r.append(b[offset].range)
+        var budget = wordDiffBudget
+        return wordChanges(left, right, budget: &budget, isCancelled: { false })
+    }
+
+    static func wordChanges(_ left: String, _ right: String, budget: inout Int,
+                            isCancelled: @escaping () -> Bool) -> (left: [NSRange], right: [NSRange]) {
+        let leftText = left as NSString, rightText = right as NSString
+        if budget > 0, leftText.length <= maxWordDiffLength, rightText.length <= maxWordDiffLength {
+            let a = tokens(left), b = tokens(right)
+            var ids: [String: Int] = [:]
+            func id(_ text: String) -> Int {
+                if let known = ids[text] { return known }
+                ids[text] = ids.count
+                return ids.count - 1
             }
+            let x = a.map { id($0.text) }, y = b.map { id($0.text) }
+            var used = 0
+            if let (removed, inserted) = try? MyersDiff.run(x, y, stepLimit: budget, stepsUsed: &used,
+                                                            isCancelled: isCancelled) {
+                budget -= used
+                let l = removed.indices.filter { removed[$0] }.map { a[$0].range }
+                let r = inserted.indices.filter { inserted[$0] }.map { b[$0].range }
+                return (merge(l), merge(r))
+            }
+            budget = 0
         }
-        return (merge(l), merge(r))
+        return changedSpan(leftText, rightText)
+    }
+
+    /// What lies between the common start and the common end of two lines.
+    static func changedSpan(_ left: NSString, _ right: NSString) -> (left: [NSRange], right: [NSRange]) {
+        let shorter = min(left.length, right.length)
+        var prefix = 0
+        while prefix < shorter, left.character(at: prefix) == right.character(at: prefix) { prefix += 1 }
+        var suffix = 0
+        while suffix < shorter - prefix,
+              left.character(at: left.length - 1 - suffix) == right.character(at: right.length - 1 - suffix) { suffix += 1 }
+        let l = NSRange(location: prefix, length: left.length - suffix - prefix)
+        let r = NSRange(location: prefix, length: right.length - suffix - prefix)
+        return (l.length > 0 ? [l] : [], r.length > 0 ? [r] : [])
     }
 
     struct Token { let text: String; let range: NSRange }

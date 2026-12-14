@@ -172,9 +172,11 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     static func commands() -> [PaletteCommand] {
         let workspace = WorkspaceWindowController.shared
-        var list: [PaletteCommand] = TextTool.all.map { tool in
+        // A read-only large-file tab: nothing that edits it (text tools, line endings, language).
+        let editable = workspace.activeDocument.map { !$0.isLargeFile } ?? false
+        var list: [PaletteCommand] = editable ? TextTool.all.map { tool in
             PaletteCommand(title: tool.name, group: tool.group) { workspace.activeDocument?.editor?.apply(tool) }
-        }
+        } : []
         func app(_ title: String, _ group: String = "Nimopad", _ run: @escaping @MainActor () -> Void) {
             list.append(PaletteCommand(title: title, group: group, run: run))
         }
@@ -184,9 +186,11 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         app("Save", "File") { workspace.activeDocument?.save(nil) }
         app("Save All", "File") { workspace.saveAllDocuments(nil) }
         app("Find in Files…", "Edit") { workspace.showFindInFiles(nil) }
-        app("Compare…", "Tools") { workspace.compareTabs(nil) }
-        app("Compare with Clipboard", "Tools") { workspace.compareWithClipboard(nil) }
-        app("Compare with Saved Version", "Tools") { workspace.compareWithSavedVersion(nil) }
+        if editable {   // (the menu disables these for large files too)
+            app("Compare…", "Tools") { workspace.compareTabs(nil) }
+            app("Compare with Clipboard", "Tools") { workspace.compareWithClipboard(nil) }
+            app("Compare with Saved Version", "Tools") { workspace.compareWithSavedVersion(nil) }
+        }
         app("Add Next Occurrence (Multiple Cursors)", "Edit") { workspace.activeDocument?.editor?.textView.selectNextOccurrence(nil) }
         app("Select All Occurrences", "Edit") { workspace.activeDocument?.editor?.textView.selectAllOccurrences(nil) }
         app("Go to Line…", "Edit") { workspace.activeDocument?.editor?.goToLine(nil) }
@@ -194,14 +198,14 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         app("Close Other Tabs", "Tabs") { workspace.closeOtherTabs(nil) }
         app("Toggle Sidebar", "View") { workspace.toggleWorkspaceSidebar(nil) }
         app("Filter Files in Sidebar", "View") { workspace.focusSidebarFilter(nil) }
-        app("Toggle Markdown Preview", "View") { workspace.activeDocument?.editor?.toggleMarkdownPreview(nil) }
+        if editable { app("Toggle Markdown Preview", "View") { workspace.activeDocument?.editor?.toggleMarkdownPreview(nil) } }
         app("Toggle Word Wrap", "View") { EditorSettings.wrapLines.toggle() }
         app("Toggle Invisible Characters", "View") { EditorSettings.showInvisibles.toggle() }
         app("Toggle Line Numbers", "View") { EditorSettings.showLineNumbers.toggle() }
         for choice in ThemeChoice.allCases {
             app("Theme: \(choice.label)", "Appearance") { EditorSettings.themeChoice = choice }
         }
-        for ending in LineEnding.allCases {
+        for ending in LineEnding.allCases where editable {
             app("Line Endings: \(ending.label)", "Format") {
                 guard let editor = workspace.activeDocument?.editor else { return }
                 let item = NSMenuItem()
@@ -209,7 +213,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 editor.setLineEnding(item)
             }
         }
-        for language in Language.all {
+        for language in Language.all where editable {
             app("Language: \(language.name)", "Language") { workspace.activeDocument?.setLanguage(language) }
         }
         app("Settings…", "Nimopad") { SettingsWindowController.shared.showWindow(nil) }

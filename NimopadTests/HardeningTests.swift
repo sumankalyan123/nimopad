@@ -135,7 +135,7 @@ final class HardeningTests: XCTestCase {
         try await settle()
         let now = try XCTUnwrap(workspace.tabs.first { $0.fileURL?.lastPathComponent == "big.log" })
         XCTAssertFalse(now === document, "reopened")
-        XCTAssertEqual(now.largeFile?.data.count, 4_400)
+        XCTAssertEqual(now.largeFile?.byteCount, 4_400)
     }
 
     // MARK: Sessions

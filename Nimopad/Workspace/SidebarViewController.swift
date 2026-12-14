@@ -848,8 +848,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     @discardableResult
     func rename(_ node: FileNode, to newName: String) throws -> FileNode {
         guard let parent = node.parent else { throw FileActionError(message: "Rename the folder in Finder, then open it again.") }
-        if let problem = FileNaming.problem(with: newName) { throw FileActionError(message: problem) }
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let problem = FileNaming.problem(with: name) { throw FileActionError(message: problem) }
         guard name != node.name else { return node }
         let old = node.url
         let new = parent.url.appendingPathComponent(name)
@@ -970,10 +970,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     private func fileWasTrashed(under document: TextDocument) {
         guard document.isDocumentEdited else { workspace?.close(document, force: true); return }
-        let name = document.fileURL?.lastPathComponent
-        document.fileURL = nil
-        document.restoredTitle = name
-        workspace?.documentStateDidChange(document)
+        document.markDeletedOnDisk()   // keeps the text as "name (deleted)", like a file deleted elsewhere
     }
 
     // MARK: Drag and drop

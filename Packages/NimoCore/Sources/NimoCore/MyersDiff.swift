@@ -20,7 +20,15 @@ struct MyersDiff {
     /// Compares `a` with `b`; throws `GaveUp` past the step limit or when cancelled.
     static func run(_ a: [Int], _ b: [Int], stepLimit: Int, isCancelled: @escaping () -> Bool = { false })
         throws -> (removed: [Bool], inserted: [Bool]) {
+        var steps = 0
+        return try run(a, b, stepLimit: stepLimit, stepsUsed: &steps, isCancelled: isCancelled)
+    }
+
+    /// The same, also telling how many steps it took (to share one budget between runs).
+    static func run(_ a: [Int], _ b: [Int], stepLimit: Int, stepsUsed: inout Int,
+                    isCancelled: @escaping () -> Bool = { false }) throws -> (removed: [Bool], inserted: [Bool]) {
         var diff = MyersDiff(a: a, b: b, stepLimit: stepLimit, isCancelled: isCancelled)
+        defer { stepsUsed = diff.steps }
         try diff.compare(0, a.count, 0, b.count)
         return (diff.removed, diff.inserted)
     }

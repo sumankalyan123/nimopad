@@ -52,17 +52,30 @@ enum DiskChanges {
         ask(edited)
     }
 
-    /// Still gone after a moment: the tab keeps its text as "name (deleted)".
+    /// Still gone after a moment: the tab keeps its text as "name (deleted)". A large-file
+    /// tab has no text of its own to keep (it shows the file read-only): it closes.
     private static func confirmMissing(_ documents: [TextDocument]) {
         Task { @MainActor in
             if missingFileGrace > .zero { try? await Task.sleep(for: missingFileGrace) }
             for document in documents where document.isMissingOnDisk && WorkspaceWindowController.shared.tabs.contains(where: { $0 === document }) {
-                document.markDeletedOnDisk()
+                if document.isLargeFile { document.close() } else { document.markDeletedOnDisk() }
             }
         }
     }
 
     private static func ask(_ documents: [TextDocument]) {
+        // Another sheet is up (at launch: the "couldn't reopen" report): ask once it's gone,
+        // rather than as a second, app-modal alert on top of it.
+        if let window = WorkspaceWindowController.shared.window, window.isVisible, window.attachedSheet != nil {
+            let waiter = SheetWaiter()
+            waiter.token = NotificationCenter.default.addObserver(forName: NSWindow.didEndSheetNotification,
+                                                                  object: window, queue: .main) { _ in
+                if let token = waiter.token { NotificationCenter.default.removeObserver(token) }
+                waiter.token = nil
+                MainActor.assumeIsolated { DispatchQueue.main.async { check(documents) } }
+            }
+            return
+        }
         let alert = NSAlert()
         alert.alertStyle = .warning
         let names = documents.map { "“\($0.displayName ?? "Untitled")”" }
@@ -85,6 +98,8 @@ enum DiskChanges {
             handle(alert.runModal())
         }
     }
+
+    private final class SheetWaiter: @unchecked Sendable { var token: NSObjectProtocol? }
 
     private static func resolve(_ documents: [TextDocument], loadFromDisk: Bool) {
         for document in documents {

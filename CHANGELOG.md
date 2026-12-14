@@ -18,7 +18,16 @@ Hardening.
 - **Format JSON** accepts any valid JSON, including very large numbers.
 - Links in the Markdown preview open only web and email addresses.
 - The editor no longer shows macOS inline word predictions or Writing Tools.
-- Smaller fixes: untitled tabs keep their encoding across launches, folders can be dropped on the Dock icon, a tiny file with a zero byte is no longer read as UTF-16, and "Save" no longer has a "…".
+- **Large files** are read without memory-mapping them, so a log that is emptied or rotated while it's open can no longer crash Nimopad. ⌘C in a large file no longer crashes it either. A large file that is deleted closes its tab. Text tools and line-ending changes no longer touch read-only large-file tabs.
+- Unsaved **encoding, byte order mark and line-ending changes** to a saved file now survive quitting and reopening Nimopad.
+- **Open as Text** keeps the large-file tab if the file can't be read, and keeps the tab's place.
+- **Close Other Tabs**, **Close Tabs to the Right** and **Save All** ask about one file at a time. Cancel stops there.
+- **Compare** stays quick on very long single lines (minified files). **Format JSON** refuses JSON nested more than 256 levels deep, which could crash or produce hundreds of megabytes.
+- Pasted text takes the document's line endings. Typing with a cursor at the start of a selection no longer inserts the character twice.
+- **Find in Files**: Return in the Replace field no longer starts Replace All while a search is running. Links to files are searched and stay links when replaced. Undo Replace keeps the originals on disk, not in memory.
+- Find in a large file shows matches far along a very long line.
+- Open Folder, Find in Files and the Command Palette work when Settings or Compare is the front window.
+- Smaller fixes: untitled tabs keep their encoding across launches, folders can be dropped on the Dock icon, a tiny file with a zero byte is no longer read as UTF-16, Base64 Decode accepts line-wrapped input, HTML Unescape handles numeric entities, large-file text near a 256 KB boundary is no longer misread as another encoding, and "Save" no longer has a "…".
 
 ## 0.1.4 — 2026-12-13
 

@@ -32,6 +32,21 @@ public enum TextCodec {
 
     // MARK: Decoding
 
+    /// `data` without a UTF-8 character cut off at its end (for samples taken from the start
+    /// of a big file: a half character there isn't a sign that the file isn't UTF-8).
+    public static func droppingIncompleteUTF8Tail(_ data: Data) -> Data {
+        // Walk back over continuation bytes (10xxxxxx) to the lead byte of the last character.
+        var index = data.endIndex
+        var continuation = 0
+        while index > data.startIndex, continuation < 3, data[index - 1] & 0xC0 == 0x80 {
+            index -= 1; continuation += 1
+        }
+        guard index > data.startIndex else { return data }
+        let lead = data[index - 1]
+        let needed = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0
+        return needed > continuation && lead >= 0xC0 ? Data(data[data.startIndex..<(index - 1)]) : data
+    }
+
     /// Detects the encoding of `data` and decodes it.
     ///
     /// Order: byte-order mark → UTF-16 without BOM → strict UTF-8 → mostly-UTF-8 with a few
@@ -110,7 +125,7 @@ public enum TextCodec {
 
     // MARK: Detection helpers
 
-    static func encodingFromBOM(_ data: Data) -> TextEncoding? {
+    public static func encodingFromBOM(_ data: Data) -> TextEncoding? {
         // UTF-32 LE must be checked before UTF-16 LE (same first two bytes).
         for encoding in [TextEncoding.utf32LE, .utf32BE, .utf8, .utf16LE, .utf16BE]
         where data.starts(with: encoding.byteOrderMark) {
