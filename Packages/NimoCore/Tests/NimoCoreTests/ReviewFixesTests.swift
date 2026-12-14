@@ -166,7 +166,7 @@ struct ReviewFixesTests {
         let clock = ContinuousClock()
         var changes: (left: [NSRange], right: [NSRange]) = ([], [])
         let elapsed = clock.measure { changes = LineDiff.wordChanges(left, right) }
-        #expect(elapsed < .seconds(2))
+        #expect(elapsed < budget(.seconds(2)))
         #expect(!changes.left.isEmpty && !changes.right.isEmpty)
 
         let result = LineDiff.compare(left, right, workLimit: LineDiff.interactiveWorkLimit)

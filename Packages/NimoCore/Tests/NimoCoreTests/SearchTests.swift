@@ -14,7 +14,7 @@ struct SearchTests {
             result = search.ranges(in: text, shouldStop: TextSearch.deadline(after: .milliseconds(200)))
         }
         #expect(result.stopped)
-        #expect(elapsed < .seconds(2))
+        #expect(elapsed < budget(.seconds(2)))
         let replaced = search.replacingMatches(in: text, with: "x", shouldStop: TextSearch.deadline(after: .milliseconds(200)))
         #expect(replaced.stopped && replaced.count == 0 && replaced.text == text, "nothing is changed")
         let fast = try TextSearch(query: "a+b", options: SearchOptions(regex: true))

@@ -217,6 +217,6 @@ struct LexerTests {
         let elapsed = clock.measure {
             _ = cache.state(atLine: 49_999, lexer: Lexer(language: .javascript), text: text, lines: lines)
         }
-        #expect(elapsed < .seconds(2), "took \(elapsed)")
+        #expect(elapsed < budget(.seconds(2)), "took \(elapsed)")
     }
 }
