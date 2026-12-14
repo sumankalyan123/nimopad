@@ -51,8 +51,8 @@
   </header>
 
   <div class="download">
-    <a class="button" href="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.0/Nimopad-0.2.0.dmg" data-download="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.0/Nimopad-0.2.0.dmg" download>
-      Download Nimopad <!--version-->0.2.0<!--/version-->
+    <a class="button" href="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.1/Nimopad-0.2.1.dmg" data-download="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.1/Nimopad-0.2.1.dmg" download>
+      Download Nimopad <!--version-->0.2.1<!--/version-->
     </a>
     <span class="meta">Disk image · <!--size-->4.6 MB<!--/size--> · released <!--date-->2026-12-14<!--/date--></span>
   </div>
@@ -71,7 +71,7 @@
     <h2>Install</h2>
     <div class="card">
       <ol>
-        <li>Open the downloaded <code>Nimopad-<!--version-->0.2.0<!--/version-->.dmg</code>.</li>
+        <li>Open the downloaded <code>Nimopad-<!--version-->0.2.1<!--/version-->.dmg</code>.</li>
         <li>Drag <b>Nimopad</b> onto the <b>Applications</b> folder.</li>
         <li>Open Nimopad from Applications (or Spotlight: <kbd>⌘ Space</kbd>, type “Nimopad”).</li>
       </ol>
@@ -91,19 +91,18 @@
   </section>
 
   <section>
-    <h2>What's new in <!--version-->0.2.0<!--/version--></h2>
-    <div class="card notes"><!--notes--><p>Version history, a log viewer, quick notes from anywhere, macros, and more.</p>
+    <h2>What's new in <!--version-->0.2.1<!--/version--></h2>
+    <div class="card notes"><!--notes--><p>A design pass: the 0.2 features look and feel finished.</p>
 <ul>
-<li><b>Version history.</b> Nimopad keeps a copy of each file when you open it, each time you save, and every few minutes while you edit, on your Mac, for up to 90 days. File ▸ Version History (⌥⌘Y) shows them: compare one with the current text, restore it (⌘Z undoes that), or open it as a tab. In Compare, <b>Use Left Change / Use Right Change</b> takes back just one change.</li>
-<li><b>Private tabs.</b> A tab that seems to hold a password or key offers to become private: Nimopad then never writes its text to disk and keeps no versions of it. File ▸ Private Tab does it by hand. <code>.env</code> files and private keys are never copied into the history.</li>
-<li><b>The log viewer.</b> <code>.log</code> files (and very large files) open in a fast viewer with <b>Follow</b> (new lines appear as they&#x27;re written, like <code>tail -f</code>), <b>Filter</b> (show or hide the lines that match, also with regular expressions), coloured errors and warnings, and <b>Jump to Time</b>.</li>
-<li><b>Quick capture.</b> ⌃⌥N in any app opens a new note in Nimopad; ⌃⌥⇧N a note with what&#x27;s on the clipboard. Right-click selected text ▸ Services ▸ New Nimopad Note with Selection, or Add to Nimopad Note.</li>
-<li><b>Macros.</b> Edit ▸ Macros: record (⌃⇧R) and play (⌃⇧P) typing, editing keys, Find Next and menu commands; run them many times or to the end of the file; save them by name.</li>
-<li><b>Column editing.</b> Edit ▸ Multiple Cursors ▸ Insert Number Sequence puts 1, 2, 3… (or any start, step and padding) at every cursor. ⌥-drag makes a column of cursors.</li>
-<li><b>A better Replace.</b> Preview… lists every replacement before it&#x27;s made, and you choose which. Find in Files shows the replacements as you type. Save searches by name, and pick recent ones, from the bookmark menu.</li>
-<li><b>CSV and JSON.</b> CSV and TSV columns each get their own colour, and Preview (⇧⌘M) shows them as a table. JSON&#x27;s Preview is a tree you can fold, with Copy Path (<code>.items[3].name</code>) and Copy Value.</li>
-<li><b>The <code>nimo</code> command</b> for Terminal: <code>nimo file.txt</code>, <code>nimo app.swift:120</code>, <code>ls | nimo</code>, and <code>nimo --wait</code> for git (<code>git config --global core.editor &quot;nimo --wait&quot;</code>). Help ▸ Install Command Line Tool… shows how.</li>
-<li><b>Shortcuts actions:</b> New Nimopad Note, Add to Nimopad Note, Get Text of Front Nimopad Tab, Open in Nimopad.</li>
+<li><b>Text no longer hides under the line numbers.</b> In some tabs (JSON, after changing the font size) the start of each line sat under the line numbers, and wrapped lines ran past the right edge. Both are fixed.</li>
+<li><b>Options show when they&#x27;re on.</b> Match Case, Whole Words, Regular Expression and Follow turn the accent colour when on; Follow reads &quot;Following&quot;.</li>
+<li><b>Panels fade in</b> (the find bar, Find in Files, previews and notices) instead of popping up. Reduce Motion turns this off.</li>
+<li><b>Settings has four tabs:</b> General, Files, Features and Updates.</li>
+<li><b>Previews:</b> the CSV table has cleaner rows and right-aligned number columns. The JSON tree starts at the top-level keys. Markdown code blocks get a full-width panel.</li>
+<li><b>Replace Preview</b> says what will be replaced with what, and its rows line up.</li>
+<li><b>Private tabs</b> show a lock in the sidebar and &quot;Private&quot; in the status bar. The password notice is one tidy line.</li>
+<li><b>Version History</b> says how old a version is and whether it matches the tab now.</li>
+<li>The start screen&#x27;s tips cover the new features. The command palette has a rounded selection. Long folder names end in &quot;…&quot;.</li>
 </ul><!--/notes--></div>
   </section>
 
