@@ -6,6 +6,22 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.3.3</title>
+      <pubDate>Tue, 15 Dec 2026 07:27:42 GMT</pubDate>
+      <sparkle:version>116</sparkle:version>
+      <sparkle:shortVersionString>0.3.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<ul>
+<li><b>Choose what a click in the sidebar does</b> (Settings ▸ Files ▸ Tabs):</li>
+<li><b>Shows a preview; double-click keeps it.</b> As before, and still the default. The preview tab&#x27;s name is in italics, and the next file you click replaces it.</li>
+<li><b>Opens it in a new tab.</b> Every file you click stays open.</li>
+<li><b>Selects it; double-click opens it.</b> Single clicks only select, as in Notepad++.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.3.3/Nimopad-0.3.3.dmg" type="application/octet-stream" sparkle:edSignature="G8iKZO60mYBC3j3Iagi6avcRY/z9akM4Mq7Dnog+KEJ51lWROt4H4FjEDPqUiqC60i50cbfCDa7QxeAhvUpXBQ==" length="5081645" />
+    </item>
+    <item>
       <title>Nimopad 0.3.2</title>
       <pubDate>Tue, 15 Dec 2026 05:54:29 GMT</pubDate>
       <sparkle:version>112</sparkle:version>
