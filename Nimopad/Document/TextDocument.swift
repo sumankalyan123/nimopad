@@ -135,7 +135,37 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
     /// The file this tab shows is gone from disk (deleted or moved away by another app).
     var isMissingOnDisk: Bool {
         guard let url = fileURL else { return false }
-        return !FileManager.default.fileExists(atPath: url.path)
+        // Moved to the Trash in Finder (the document follows it there): as good as deleted.
+        return !FileManager.default.fileExists(atPath: url.path) || Self.isInTrash(url)
+    }
+
+    nonisolated static func isInTrash(_ url: URL) -> Bool {
+        url.pathComponents.contains(".Trash") || url.pathComponents.contains(".Trashes")
+    }
+
+    /// Where the file is now, if something moved it without telling us (Terminal `mv`, git,
+    /// a script): its bookmark still finds it. Nil when it's really gone, or in the Trash.
+    func movedLocation() -> URL? {
+        guard let old = fileURL, let data = cachedBookmark?.data else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI],
+                                 relativeTo: nil, bookmarkDataIsStale: &stale),
+              url.standardizedFileURL.path != old.standardizedFileURL.path,
+              FileManager.default.fileExists(atPath: url.path), !Self.isInTrash(url) else { return nil }
+        return url
+    }
+
+    /// The tab follows its file to where it was moved: text, unsaved edits and undo stay.
+    func followMove(to url: URL) {
+        let accessing = url.startAccessingSecurityScopedResource()
+        securityScopedURL?.stopAccessingSecurityScopedResource()
+        securityScopedURL = accessing ? url : nil
+        Log.files.notice("Followed a moved file to \(url.path, privacy: .private)")
+        fileURL = url
+        cachedBookmark = nil
+        _ = sessionBookmark()
+        WorkspaceWindowController.shared.documentStateDidChange(self)
+        SessionManager.shared.stateDidChange()
     }
 
     /// A large-file tab whose file changed size or date since it was opened (its memory
@@ -240,6 +270,13 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         Task { @MainActor in DiskChanges.scheduleCheck() }
     }
 
+    /// Moved or renamed in Finder: AppKit already follows it (the tab's title changes with
+    /// it). Into the Trash counts as deleted, which the check notices.
+    override nonisolated func presentedItemDidMove(to newURL: URL) {
+        super.presentedItemDidMove(to: newURL)
+        if Self.isInTrash(newURL) { Task { @MainActor in DiskChanges.scheduleCheck() } }
+    }
+
     /// The encoding a restored untitled tab had (it has no file to detect it from).
     func restoreEncoding(_ encoding: TextEncoding, hasBOM: Bool) {
         self.encoding = encoding
@@ -283,6 +320,8 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     override func makeWindowControllers() {
         if editor == nil { editor = EditorViewController(document: self) }
+        // Remember where the file is, so the tab can find it if it's moved behind our back.
+        if fileURL != nil { _ = sessionBookmark() }
         WorkspaceWindowController.shared.add(self)
     }
 

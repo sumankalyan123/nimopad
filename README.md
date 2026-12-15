@@ -23,7 +23,7 @@ Native macOS app (Swift 6, AppKit + SwiftUI), downloaded from its own website wi
 - **Preview** beside the editor (⇧⌘M): Markdown, CSV/TSV as a table (columns coloured in the editor), JSON as a tree with Copy Path
 - **`nimo` command** — `nimo file:line`, `cmd | nimo`, `nimo --wait` for git (Help ▸ Install Command Line Tool…)
 - **Shortcuts actions** — new note, add to note, front tab's text, open files
-- **Command palette** (⇧⌘P) and **Tools** menu: format/minify JSON, sort/dedupe lines, case conversion, Base64/URL/HTML, hashes, timestamps — all offline
+- **Command palette** (⌘K, or ⇧⌘P) and **Tools** menu: format/minify JSON, sort/dedupe lines, case conversion, Base64/URL/HTML, hashes, timestamps — all offline
 - Encodings (UTF-8/16/32, Windows, Japanese, Chinese…), line endings, indentation detect & convert
 - Line numbers, current-line highlight, invisibles, word wrap (⌥⌘Z), auto-indent, auto-closing brackets, Go to Line (⌘L), Print (⌘P)
 - **Paper** (light) and **Ink** (dark) themes, Settings window (⌘,)

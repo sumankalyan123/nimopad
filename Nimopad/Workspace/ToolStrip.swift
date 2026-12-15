@@ -118,7 +118,7 @@ struct StripTool {
             tools.append(.init(id: "tool." + id, title: tool.name, symbol: symbol, help: tool.name, group: "tools",
                                kind: .textTool(id), isDefault: false))
         }
-        tools.append(.init(id: "palette", title: String(localized: "Command Palette"), symbol: "command", help: String(localized: "Command Palette (⇧⌘P)"), group: "end",
+        tools.append(.init(id: "palette", title: String(localized: "Command Palette"), symbol: "command", help: String(localized: "Command Palette (⌘K)"), group: "end",
                            kind: .action(#selector(WorkspaceWindowController.showCommandPalette(_:))), isDefault: true))
         return tools
     }()

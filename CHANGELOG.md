@@ -5,6 +5,12 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.3.1 — 2026-12-15
+
+- **`⌘K` opens the command palette.** `⇧⌘P` still works too.
+- **Format and Minify XML** (Tools ▸ XML, or the command palette). Only the spacing between tags changes; attributes, comments, CDATA and text mixed in with tags stay exactly as written. Broken XML is refused with the line that's wrong.
+- **Files moved behind Nimopad's back are followed.** If a file is moved or renamed in Terminal, by git or by another app, its tab now goes with it and keeps any unsaved changes. Before, the tab was marked deleted. A file moved to the Trash still counts as deleted.
+
 ## 0.3.0 — 2026-12-15
 
 Two tabs side by side.

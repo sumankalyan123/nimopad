@@ -145,3 +145,61 @@ struct TextToolsTests {
     }
 
 }
+
+@Suite("XML formatting")
+struct XMLFormattingTests {
+    private func run(_ id: String, _ text: String) throws -> String {
+        try TextTool.with(id: id)!.transform(text)
+    }
+
+    @Test("Format XML indents tags and keeps everything else as written")
+    func formats() throws {
+        let input = #"<?xml version="1.0"?><!-- people --><people><person id='1' name="Ada &amp; co"><name>Ada</name><tags/></person><note><![CDATA[a < b]]></note></people>"#
+        let expected = """
+        <?xml version="1.0"?>
+        <!-- people -->
+        <people>
+          <person id='1' name="Ada &amp; co">
+            <name>Ada</name>
+            <tags/>
+          </person>
+          <note><![CDATA[a < b]]></note>
+        </people>
+        """
+        #expect(try run("xml.format", input) == expected)
+        // Formatting again changes nothing; minifying takes the indentation back out.
+        #expect(try run("xml.format", expected) == expected)
+        #expect(try run("xml.minify", expected) == #"<?xml version="1.0"?><!-- people --><people><person id='1' name="Ada &amp; co"><name>Ada</name><tags/></person><note><![CDATA[a < b]]></note></people>"#)
+    }
+
+    @Test("Text mixed in with tags, and xml:space=preserve, are left alone")
+    func keepsMixedContent() throws {
+        let input = "<doc><p>Hello <b>you</b>,  there</p><pre xml:space=\"preserve\">  <x/>\n  kept</pre></doc>"
+        #expect(try run("xml.format", input) == "<doc>\n  <p>Hello <b>you</b>,  there</p>\n  <pre xml:space=\"preserve\">  <x/>\n  kept</pre>\n</doc>")
+    }
+
+    @Test("A '>' inside an attribute value, a DOCTYPE with a subset, and a fragment")
+    func trickyBits() throws {
+        let input = "<!DOCTYPE a [<!ENTITY e \"x\">]><a b=\"1 > 0\"><c/></a><a2/>"
+        #expect(try run("xml.format", input) == "<!DOCTYPE a [<!ENTITY e \"x\">]>\n<a b=\"1 > 0\">\n  <c/>\n</a>\n<a2/>")
+    }
+
+    @Test("Broken XML is refused with the line it's on")
+    func refusesBrokenXML() {
+        #expect(throws: TextToolError("This isn't valid XML (line 3): </b> doesn't match <c>.")) {
+            try run("xml.format", "<a>\n<b>\n<c></b>\n</a>")
+        }
+        #expect(throws: TextToolError("This isn't valid XML (line 2): <b> is never closed.")) {
+            try run("xml.format", "<a>\n<b>")
+        }
+        #expect(throws: TextToolError("This isn't valid XML (line 1): </x> has no opening tag.")) {
+            try run("xml.format", "</x>")
+        }
+        #expect(throws: TextToolError("There is no XML to format.")) { try run("xml.minify", "  \n") }
+    }
+
+    @Test("A trailing line break stays")
+    func trailingBreak() throws {
+        #expect(try run("xml.format", "<a><b/></a>\n") == "<a>\n  <b/>\n</a>\n")
+    }
+}

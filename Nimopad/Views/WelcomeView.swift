@@ -58,7 +58,7 @@ struct WelcomeView: View {
                 if showsFolders {
                     ActionRow(symbol: "folder", title: String(localized: "Open Folder…"), shortcut: "⇧⌘O", action: onOpenFolder)
                 }
-                ActionRow(symbol: "command", title: String(localized: "Command Palette"), shortcut: "⇧⌘P", action: onCommandPalette)
+                ActionRow(symbol: "command", title: String(localized: "Command Palette"), shortcut: "⌘K", action: onCommandPalette)
             }
             .padding(.top, 6)
         }
