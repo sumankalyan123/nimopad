@@ -51,10 +51,10 @@
   </header>
 
   <div class="download">
-    <a class="button" href="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.2/Nimopad-0.2.2.dmg" data-download="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.2/Nimopad-0.2.2.dmg" download>
-      Download Nimopad <!--version-->0.2.2<!--/version-->
+    <a class="button" href="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.3/Nimopad-0.2.3.dmg" data-download="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.3/Nimopad-0.2.3.dmg" download>
+      Download Nimopad <!--version-->0.2.3<!--/version-->
     </a>
-    <span class="meta">Disk image · <!--size-->4.7 MB<!--/size--> · released <!--date-->2026-12-14<!--/date--></span>
+    <span class="meta">Disk image · <!--size-->5.8 MB<!--/size--> · released <!--date-->2026-12-15<!--/date--></span>
   </div>
   <p class="meta">For macOS <!--min-macos-->15<!--/min-macos--> or later · one app for Apple silicon and Intel Macs</p>
 
@@ -71,7 +71,7 @@
     <h2>Install</h2>
     <div class="card">
       <ol>
-        <li>Open the downloaded <code>Nimopad-<!--version-->0.2.2<!--/version-->.dmg</code>.</li>
+        <li>Open the downloaded <code>Nimopad-<!--version-->0.2.3<!--/version-->.dmg</code>.</li>
         <li>Drag <b>Nimopad</b> onto the <b>Applications</b> folder.</li>
         <li>Open Nimopad from Applications (or Spotlight: <kbd>⌘ Space</kbd>, type “Nimopad”).</li>
       </ol>
@@ -91,14 +91,15 @@
   </section>
 
   <section>
-    <h2>What's new in <!--version-->0.2.2<!--/version--></h2>
-    <div class="card notes"><!--notes--><p>Nimopad opens pictures.</p>
+    <h2>What's new in <!--version-->0.2.3<!--/version--></h2>
+    <div class="card notes"><!--notes--><p>A smarter &quot;Filter files&quot; box in the sidebar.</p>
 <ul>
-<li><b>Pictures open in a tab:</b> PNG, JPEG, GIF (animated too), HEIC, WebP, TIFF, BMP, ICO and more, from File ▸ Open, the sidebar or Finder&#x27;s Open With. They&#x27;re read-only: Nimopad shows pictures but doesn&#x27;t edit them.</li>
-<li><b>Zoom</b> with ⌘+ and ⌘−, pinch on the trackpad, or the zoom menu. A picture first fits the window (small ones stay at their real size); ⌘0 shows it at actual size. Zoomed in, pixels stay sharp.</li>
-<li>The bar above the picture says what it is (format, size in pixels, file size). A checkerboard shows through see-through parts. Right-click to copy the picture or show it in Finder.</li>
-<li><b>SVG files</b> open as code, with the picture beside it: View ▸ SVG Preview (⇧⌘M) redraws it as you type.</li>
-<li>A picture changed by another app is shown again.</li>
+<li><b>Several words</b> narrow the list together, in any order: <code>tests image</code> finds ImageViewerTests.swift. A folder&#x27;s name counts too.</li>
+<li><b>Wildcards and file types:</b> <code>*.swift</code>, <code>Release0??Tests*</code>, <code>.md</code>.</li>
+<li><b>Starts and ends with:</b> <code>^Image</code>, <code>Tests.swift$</code>. Put words in &quot;quotes&quot; to match them exactly.</li>
+<li><b>Regular expressions:</b> <code>/Release\d+/</code> (on the path when it has a <code>/</code>).</li>
+<li><b>Leave files out</b> with <code>!</code>: <code>.md !docs/</code>, <code>release !test</code>.</li>
+<li>Exact matches rank above scattered letters. When nothing matches, the sidebar says why or suggests what to try. Hover over the box for the full list.</li>
 </ul><!--/notes--></div>
   </section>
 
