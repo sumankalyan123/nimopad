@@ -201,6 +201,7 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         outlineView.target = self
         outlineView.action = #selector(resultClicked(_:))
         outlineView.doubleAction = #selector(resultClicked(_:))
+        outlineView.contextMenuForItem = { [weak self] item in self?.contextMenu(for: item) }
         outlineView.setAccessibilityLabel(String(localized: "Search results"))
         let scroll = NSScrollView()
         scroll.documentView = outlineView
@@ -483,6 +484,46 @@ final class FindInFilesPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDele
         if timedOut > 0 {
             statusLabel.stringValue += " · " + String(localized: "\(timedOut.formatted()) file\(timedOut == 1 ? "" : "s") took too long to search (try a simpler pattern)")
         }
+    }
+
+    // MARK: Right-click
+
+    /// Open, copy the line or the path, show in Finder, or leave the file out of the search.
+    func contextMenu(for item: Any) -> NSMenu? {
+        let line = item as? ResultLine
+        guard let group = line?.group ?? item as? ResultGroup else { return nil }
+        let menu = NSMenu()
+        menu.addItem(ClosureMenuItem(title: String(localized: "Open")) { [weak self] in
+            if let target = line ?? group.matches.first { self?.open(target) }
+        })
+        if let line {
+            menu.addItem(ClosureMenuItem(title: String(localized: "Copy Line")) {
+                EditorViewController.copyToPasteboard(line.match.lineText.trimmingCharacters(in: .whitespaces))
+            })
+        }
+        guard group.url.scheme != Self.untitledScheme else { return menu }   // an unsaved tab: no file
+        let url = group.url
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: String(localized: "Copy Path")) { EditorViewController.copyToPasteboard(url.path) })
+        menu.addItem(ClosureMenuItem(title: String(localized: "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([url]) })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: String(localized: "Leave Out “\(url.lastPathComponent)”")) { [weak self] in
+            self?.leaveOut(url.lastPathComponent)
+        })
+        let type = url.pathExtension
+        if !type.isEmpty {
+            menu.addItem(ClosureMenuItem(title: String(localized: "Leave Out All .\(type) Files")) { [weak self] in self?.leaveOut("*.\(type)") })
+        }
+        return menu
+    }
+
+    /// Adds `!pattern` to the file types box and searches again.
+    func leaveOut(_ pattern: String) {
+        let current = filesField.stringValue.trimmingCharacters(in: .whitespaces)
+        let exclusion = "!" + pattern
+        guard !FileNameFilter(current).exclude.contains(pattern) else { return }
+        filesField.stringValue = current.isEmpty ? exclusion : current + ", " + exclusion
+        startSearch()
     }
 
     // MARK: Opening a result
@@ -878,6 +919,16 @@ final class FindResultCell: NSTableCellView {
 
 /// Return opens the selected result.
 final class FindResultsOutlineView: NSOutlineView {
+    /// The right-click menu for a result (a file or a line), set by the panel.
+    var contextMenuForItem: ((Any) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        guard row >= 0, let item = item(atRow: row) else { return nil }
+        if !selectedRowIndexes.contains(row) { selectRowIndexes([row], byExtendingSelection: false) }
+        return contextMenuForItem?(item)
+    }
+
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 76, selectedRow >= 0, let action = doubleAction {
             NSApp.sendAction(action, to: target, from: nil)

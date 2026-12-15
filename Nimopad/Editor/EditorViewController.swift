@@ -12,7 +12,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     private let gutter: LineNumberGutter
     /// Made the first time it's needed (most tabs never show a preview).
     private(set) lazy var preview = MarkdownPreviewView()
-    private weak var textDocument: TextDocument?
+    private(set) weak var textDocument: TextDocument?
     /// The preview (Markdown, CSV table or JSON tree) is visible beside the text.
     private(set) var isShowingPreview = false
     private var panes: NSStackView?
@@ -199,6 +199,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         textView.usesFindBar = false
         textView.isIncrementalSearchingEnabled = false
         textView.onFindAction = { [weak self] action in self?.performFind(action) }
+        textView.contextMenuItems = { [weak self] index in self?.contextMenuItems(at: index) ?? ([], []) }
+        textView.offersSpelling = { [weak document] in [.plain, .markdown].contains(document?.language.family) }
         textView.textContainerInset = NSSize(width: 14, height: 12)
         textView.drawsBackground = true
         // A text/code editor must never "fix" what you type.

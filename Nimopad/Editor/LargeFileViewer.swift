@@ -117,6 +117,7 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
 
         textView.translatesAutoresizingMaskIntoConstraints = false
         textView.onScroll = { [weak self] in self?.updateScroller(); self?.onChange?() }
+        textView.contextMenuForLine = { [weak self] line in self?.contextMenu(forLine: line) }
         scroller.translatesAutoresizingMaskIntoConstraints = false
         scroller.scrollerStyle = .overlay
         scroller.knobStyle = .default
@@ -290,6 +291,38 @@ final class LargeFileViewer: NSView, NSSearchFieldDelegate {
     private var pendingFilter = false
     /// True while a filter is being worked out (tests wait for it).
     var isFiltering: Bool { filterTask != nil }
+
+    // MARK: Right-click
+
+    /// Copy, and show or hide the lines like the one clicked (its numbers, times and ids may
+    /// differ: one "Timeout after 3000ms" finds every timeout).
+    func contextMenu(forLine line: Int) -> NSMenu {
+        let menu = NSMenu()
+        let count = textView.selection.map { $0.count } ?? 1
+        menu.addItem(ClosureMenuItem(title: count > 1 ? String(localized: "Copy \(count.formatted()) Lines") : String(localized: "Copy Line")) {
+            [weak self] in self?.textView.copy(nil)
+        })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: String(localized: "Show Only Lines Like This")) { [weak self] in self?.filter(like: line, hiding: false) })
+        menu.addItem(ClosureMenuItem(title: String(localized: "Hide Lines Like This")) { [weak self] in self?.filter(like: line, hiding: true) })
+        if !filterField.stringValue.isEmpty {
+            menu.addItem(ClosureMenuItem(title: String(localized: "Show All Lines")) { [weak self] in
+                self?.filterField.stringValue = ""
+                self?.applyFilter(nil)
+            })
+        }
+        return menu
+    }
+
+    /// Filters by a pattern made from `line` (shown in the filter box, so it can be edited).
+    func filter(like line: Int, hiding: Bool) {
+        let text = file.line(line, maxLength: 400)
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { NSSound.beep(); return }
+        filterField.stringValue = SimilarLines.pattern(for: text)
+        filterRegexButton.state = .on
+        filterModePopUp.selectItem(at: hiding ? 1 : 0)
+        applyFilter(nil)
+    }
 
     @objc func applyFilter(_ sender: Any?) {
         filterTask?.cancel()
@@ -865,6 +898,18 @@ final class LargeFileTextView: NSView {
         }
         highlight = nil
         onScroll?()
+    }
+
+    /// The right-click menu for a file line (set by the viewer).
+    var contextMenuForLine: ((Int) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard rowCount > 0 else { return nil }
+        window?.makeFirstResponder(self)
+        let row = line(at: convert(event.locationInWindow, from: nil))
+        if !(selection?.contains(row) ?? false) { selection = row...row }
+        guard let line = line(forRow: row) else { return nil }
+        return contextMenuForLine?(line)
     }
 
     override func mouseDragged(with event: NSEvent) {

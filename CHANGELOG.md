@@ -5,6 +5,14 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.2.4 — 2026-12-15
+
+Right-click menus where you need them.
+
+- **In the editor:** right-click a file path such as `src/app.py:42` to open it at that line, or a web link to open or copy it. With text selected, find it in the file or in all files, or select every copy of it. The text tools are in a submenu and work on the selection, or on the whole file when nothing is selected. Also here: Indent, Outdent, Go to Line, the preview for this file type, Copy File Path, Show in Finder and Reveal in Sidebar. Font, Speech and other items meant for documents are gone; Spelling stays in Markdown and plain text.
+- **In the log viewer:** Copy Line, and **Show Only** or **Hide Lines Like This**. "Like this" means the same message even when its numbers, times or ids differ, so one timeout finds them all.
+- **In Find in Files results:** Open, Copy Line, Copy Path, Show in Finder, and **Leave Out** a file or a whole file type from the search.
+
 ## 0.2.3 — 2026-12-15
 
 A smarter "Filter files" box in the sidebar.
