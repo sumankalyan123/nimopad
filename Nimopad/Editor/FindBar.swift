@@ -77,7 +77,30 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
 
     var showsReplace: Bool {
         get { !replaceRow.isHidden }
-        set { replaceRow.isHidden = !newValue }
+        set {
+            replaceRow.isHidden = !newValue
+            replaceToggle.image = NSImage(systemSymbolName: newValue ? "chevron.down" : "chevron.right",
+                                          accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+            let help = newValue ? String(localized: "Hide Replace") : String(localized: "Show Replace (⌥⌘F)")
+            replaceToggle.toolTip = help
+            replaceToggle.setAccessibilityLabel(help)
+        }
+    }
+
+    /// The Replace row was showing last time (⌘F opens the bar the same way).
+    static var prefersReplace: Bool {
+        get { UserDefaults.standard.bool(forKey: "FindShowsReplace") }
+        set { UserDefaults.standard.set(newValue, forKey: "FindShowsReplace") }
+    }
+
+    /// › / ⌄ at the left of the bar: shows or hides the Replace row.
+    let replaceToggle = NSButton()
+
+    @objc func toggleReplace(_ sender: Any?) {
+        showsReplace.toggle()
+        Self.prefersReplace = showsReplace
+        window?.makeFirstResponder(showsReplace ? replaceField : findField)
     }
 
     private static func toggle(_ title: String, help: String) -> NSButton {
@@ -140,8 +163,17 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
         previewButton.target = self
         previewButton.action = #selector(previewReplacements(_:))
         previewButton.toolTip = String(localized: "See every replacement before it's made, and choose which to make")
-        let findRow = NSStackView(views: [savedButton, findField, caseButton, wordButton, regexButton, countLabel, previousButton, nextButton, doneButton])
-        for view in [replaceField, replaceButton, replaceAllButton, previewButton] { replaceRow.addArrangedSubview(view) }
+        replaceToggle.bezelStyle = .accessoryBarAction
+        replaceToggle.isBordered = false
+        replaceToggle.target = self
+        replaceToggle.action = #selector(toggleReplace(_:))
+        replaceToggle.contentTintColor = .secondaryLabelColor
+        replaceToggle.widthAnchor.constraint(equalToConstant: 18).isActive = true
+        let findRow = NSStackView(views: [replaceToggle, savedButton, findField, caseButton, wordButton, regexButton, countLabel, previousButton, nextButton, doneButton])
+        // The Replace field lines up under the Find field.
+        let indent = NSView()
+        indent.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        for view in [indent, replaceField, replaceButton, replaceAllButton, previewButton] { replaceRow.addArrangedSubview(view) }
         for row in [findRow, replaceRow] {
             row.orientation = .horizontal
             row.spacing = 6
@@ -167,6 +199,7 @@ final class FindBar: NSView, NSSearchFieldDelegate, NSTextFieldDelegate {
             column.bottomAnchor.constraint(equalTo: bottomAnchor),
             findRow.trailingAnchor.constraint(equalTo: column.trailingAnchor, constant: -10),
             replaceField.widthAnchor.constraint(equalTo: findField.widthAnchor),
+            replaceField.leadingAnchor.constraint(equalTo: findField.leadingAnchor),
             findField.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
         ])
         findField.setContentHuggingPriority(.defaultLow, for: .horizontal)

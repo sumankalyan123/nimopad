@@ -670,7 +670,13 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             let bar = findBar
             let opening = bar.isHidden
             bar.showFadingIn()
-            if action == .showReplaceInterface { bar.showsReplace = true } else if opening { bar.showsReplace = false }
+            // ⌥⌘F always shows Replace; ⌘F opens the bar the way it was last used.
+            if action == .showReplaceInterface {
+                bar.showsReplace = true
+                FindBar.prefersReplace = true
+            } else if opening {
+                bar.showsReplace = FindBar.prefersReplace
+            }
             // The selection (a word or a short phrase) becomes the search, else the last one.
             if !selection.isEmpty, selection.count < 200, !selection.contains(where: \.isNewline) {
                 bar.findField.stringValue = selection

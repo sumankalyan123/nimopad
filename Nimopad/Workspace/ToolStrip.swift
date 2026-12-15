@@ -59,7 +59,7 @@ struct StripTool {
             .init(id: "paste", title: String(localized: "Paste"), symbol: "doc.on.clipboard", help: String(localized: "Paste (⌘V)"), group: "edit",
                   kind: .action(#selector(NSText.paste(_:))), isDefault: false),
 
-            .init(id: "find", title: String(localized: "Find"), symbol: "magnifyingglass", help: String(localized: "Find and Replace (⌘F)"), group: "find",
+            .init(id: "find", title: String(localized: "Find"), symbol: "magnifyingglass", help: String(localized: "Find (⌘F) · Find and Replace (⌥⌘F)"), group: "find",
                   kind: .action(#selector(EditorViewController.showFindBar(_:))), isDefault: true),
             .init(id: "findInFiles", title: String(localized: "Find in Files"), symbol: "doc.text.magnifyingglass", help: String(localized: "Find in Files (⇧⌘F)"), group: "find",
                   kind: .action(#selector(WorkspaceWindowController.showFindInFiles(_:))), isDefault: true),
