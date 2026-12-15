@@ -13,6 +13,14 @@ final class SidebarEmptyState: NSTableCellView {
     private let caption = NSTextField(labelWithString: String(localized: "or drop a folder here"))
     private let recentTitle = NSTextField(labelWithString: String(localized: "RECENT FOLDERS"))
     private let recentStack = NSStackView()
+    private let tipsTitle = NSTextField(labelWithString: String(localized: "TIPS"))
+    private let tipsStack = NSStackView()
+    /// Things to try once a folder is open (the start screen has the general tips).
+    static let tips: [(keys: String, text: String)] = [
+        ("⌥⌘O", String(localized: "Filter files: *.swift !test")),
+        ("⇧⌘F", String(localized: "Search inside every file")),
+        ("⌃-click", String(localized: "a file for Open with Preview")),
+    ]
 
     /// "Open Folder…" was clicked.
     var onOpenFolder: (() -> Void)?
@@ -28,8 +36,9 @@ final class SidebarEmptyState: NSTableCellView {
 
     /// The row height this needs for `recentCount` recent folders.
     static func height(recentCount: Int) -> CGFloat {
-        // The card (its text may wrap to a third line in a narrow sidebar), then the list.
-        244 + (recentCount > 0 ? 36 + CGFloat(recentCount) * 30 : 0)
+        // The card (its text may wrap to a third line in a narrow sidebar), the recent
+        // folders, then the tips.
+        244 + (recentCount > 0 ? 36 + CGFloat(recentCount) * 30 : 0) + 40 + CGFloat(tips.count) * 26
     }
 
     init(recent: [URL]) {
@@ -88,6 +97,7 @@ final class SidebarEmptyState: NSTableCellView {
             caption.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -22),
         ])
 
+        buildTips(below: recent.isEmpty ? card : nil)
         guard !recent.isEmpty else { return }
         recentTitle.font = .systemFont(ofSize: 10.5, weight: .semibold)
         recentStack.orientation = .vertical
@@ -110,7 +120,28 @@ final class SidebarEmptyState: NSTableCellView {
             recentStack.topAnchor.constraint(equalTo: recentTitle.bottomAnchor, constant: 6),
             recentStack.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             recentStack.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            tipsTitle.topAnchor.constraint(equalTo: recentStack.bottomAnchor, constant: 20),
         ])
+    }
+
+    /// TIPS, under the recent folders (or the card when there are none).
+    private func buildTips(below anchorView: NSView?) {
+        tipsTitle.font = .systemFont(ofSize: 10.5, weight: .semibold)
+        tipsStack.orientation = .vertical
+        tipsStack.alignment = .leading
+        tipsStack.spacing = 8
+        for tip in Self.tips { tipsStack.addArrangedSubview(TipRow(keys: tip.keys, text: tip.text)) }
+        for view in [tipsTitle, tipsStack] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            tipsTitle.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 6),
+            tipsStack.topAnchor.constraint(equalTo: tipsTitle.bottomAnchor, constant: 8),
+            tipsStack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 6),
+            tipsStack.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor),
+        ])
+        if let anchorView { tipsTitle.topAnchor.constraint(equalTo: anchorView.bottomAnchor, constant: 20).isActive = true }
     }
 
     private func applyPalette() {
@@ -121,6 +152,7 @@ final class SidebarEmptyState: NSTableCellView {
         subtitle.textColor = palette.secondary
         caption.textColor = palette.tertiary
         recentTitle.textColor = palette.tertiary
+        tipsTitle.textColor = palette.tertiary
         card.needsDisplay = true
         openButton.needsDisplay = true
     }
@@ -137,6 +169,7 @@ final class SidebarEmptyState: NSTableCellView {
 
     // For tests.
     var openButtonForTesting: AccentPillButton { openButton }
+    var tipRowsForTesting: [TipRow] { tipsStack.arrangedSubviews.compactMap { $0 as? TipRow } }
     var recentRowsForTesting: [RecentFolderRow] { recentStack.arrangedSubviews.compactMap { $0 as? RecentFolderRow } }
     var dropCardForTesting: DropCard { card }
 }
@@ -261,7 +294,7 @@ final class RecentFolderRow: NSView {
         name.stringValue = url.lastPathComponent
         name.font = .systemFont(ofSize: 12, weight: .medium)
         name.lineBreakMode = .byTruncatingTail
-        place.stringValue = Self.shortPath(url.deletingLastPathComponent())
+        place.stringValue = Self.placeName(of: url)
         place.font = .systemFont(ofSize: 11)
         place.lineBreakMode = .byTruncatingMiddle
         place.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -279,13 +312,22 @@ final class RecentFolderRow: NSView {
             place.firstBaselineAnchor.constraint(equalTo: name.firstBaselineAnchor),
             place.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
         ])
-        toolTip = url.path
+        toolTip = Self.shortPath(url)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(String(localized: "Open \(url.lastPathComponent)"))
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
+
+    /// The folder `url` is in, by name ("github"; "~" for the home folder): short enough for
+    /// a list, with the whole path in the tooltip.
+    static func placeName(of url: URL) -> String {
+        let parent = url.deletingLastPathComponent()
+        let short = shortPath(parent)
+        if short == "~" || short == "/" { return short }
+        return parent.lastPathComponent
+    }
 
     /// "~/projects" for a folder in the home folder.
     static func shortPath(_ url: URL) -> String {
@@ -317,4 +359,78 @@ final class RecentFolderRow: NSView {
     override func mouseDown(with event: NSEvent) {}
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func accessibilityPerformPress() -> Bool { onPress?(); return true }
+}
+
+/// A keyboard shortcut in a keycap, then what it does.
+final class TipRow: NSView {
+    private let keycap = KeyCap()
+    let text: NSTextField
+
+    init(keys: String, text: String) {
+        self.text = NSTextField(labelWithString: text)
+        super.init(frame: .zero)
+        keycap.label.stringValue = keys
+        self.text.font = .systemFont(ofSize: 11.5)
+        self.text.lineBreakMode = .byTruncatingTail
+        self.text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for view in [keycap, self.text] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 18),
+            keycap.leadingAnchor.constraint(equalTo: leadingAnchor),
+            keycap.centerYAnchor.constraint(equalTo: centerYAnchor),
+            self.text.leadingAnchor.constraint(equalTo: keycap.trailingAnchor, constant: 8),
+            self.text.centerYAnchor.constraint(equalTo: centerYAnchor),
+            self.text.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel("\(keys): \(text)")
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        text.textColor = SidebarPalette.current(for: effectiveAppearance).secondary
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        text.textColor = SidebarPalette.current(for: effectiveAppearance).secondary
+    }
+}
+
+/// "⌥⌘O" on a small rounded key.
+final class KeyCap: NSView {
+    let label = NSTextField(labelWithString: "")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        label.font = .systemFont(ofSize: 10, weight: .medium)
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            heightAnchor.constraint(equalToConstant: 18),
+            widthAnchor.constraint(equalToConstant: 54),      // one width: the tips line up
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let palette = SidebarPalette.current(for: effectiveAppearance)
+        label.textColor = palette.secondary
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5)
+        (palette.isDark ? NSColor(white: 1, alpha: 0.04) : NSColor(white: 0, alpha: 0.025)).setFill()
+        shape.fill()
+        palette.separator.setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
+    }
 }

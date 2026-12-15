@@ -86,7 +86,7 @@ struct WelcomeView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(url.path)
+                        .help(RecentFolderRow.shortPath(url))   // the full path on hover
                     }
                 }
             }
@@ -121,10 +121,9 @@ struct WelcomeView: View {
         .padding(.bottom, 18)
     }
 
-    /// "~/Documents/notes" (the real home folder: inside the sandbox, the app's own home is
-    /// its container, which never matches).
+    /// Just the folder it's in ("docs"): the whole path shows on hover.
     private static func shortPath(_ url: URL) -> String {
-        RecentFolderRow.shortPath(url.deletingLastPathComponent())
+        RecentFolderRow.placeName(of: url)
     }
 }
 

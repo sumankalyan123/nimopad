@@ -327,7 +327,11 @@ final class SidebarTests: XCTestCase {
         empty.onOpen = { opened += $0 }
         XCTAssertTrue(rows[0].accessibilityPerformPress())
         XCTAssertEqual(opened.map(\.lastPathComponent), [folder.lastPathComponent])
-        XCTAssertEqual(SidebarEmptyState.height(recentCount: 0), 244)
+        XCTAssertEqual(empty.tipRowsForTesting.count, SidebarEmptyState.tips.count, "tips fill the space below")
+        XCTAssertTrue(rows[0].toolTip?.hasSuffix("/" + folder.lastPathComponent) == true, "the whole path on hover")
+        XCTAssertEqual(RecentFolderRow.placeName(of: URL(fileURLWithPath: "/Volumes/Work/projects/api")), "projects", "just the folder it's in")
+        XCTAssertEqual(RecentFolderRow.placeName(of: URL(fileURLWithPath: "/api")), "/")
+        XCTAssertGreaterThan(SidebarEmptyState.height(recentCount: 0), 244, "room for the tips")
         XCTAssertGreaterThan(SidebarEmptyState.height(recentCount: 3), SidebarEmptyState.height(recentCount: 1))
     }
 
