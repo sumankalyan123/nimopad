@@ -169,7 +169,9 @@ final class SessionManager {
         let folderBookmarks = workspace.folders.compactMap(\.bookmark)
         let state = SessionState(tabs: tabs, selectedTabID: workspace.activeDocument?.sessionID,
                                  folderBookmarks: folderBookmarks.isEmpty ? nil : folderBookmarks,
-                                 sidebarWidth: Double(workspace.sidebarWidth))
+                                 sidebarWidth: Double(workspace.sidebarWidth),
+                                 splitTabID: workspace.otherSideDocument?.sessionID,
+                                 selectedTabOnRight: workspace.isActiveOnRight ? true : nil)
         let keep = Set(tabs.filter(\.hasSnapshot).map(\.id))
         let writes = snapshotWrites   // immutable copy for the background queue
         stateWrites += 1
@@ -306,6 +308,9 @@ final class SessionManager {
             workspace.activate(document)
         }
         workspace.endTabUpdates()
+        if let id = state.splitTabID, let other = restored[id] {
+            workspace.restoreSplit(other: other, activeOnRight: state.selectedTabOnRight == true)
+        }
         writeNow(synchronously: false)
         report.restoredCount = restored.count
         Log.session.info("Restored \(restored.count) of \(state.tabs.count) tabs; unavailable \(report.unavailable.count); damaged list \(report.recoveredFromCorruption), from backup \(report.restoredFromBackup)")

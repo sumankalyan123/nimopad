@@ -77,13 +77,19 @@ public struct SessionState: Codable, Sendable, Equatable {
     public var folderBookmarks: [Data]?
     /// Sidebar width in points (nil = default).
     public var sidebarWidth: Double?
+    /// Split view: the tab on the side without the focus (nil = not split).
+    public var splitTabID: UUID?
+    /// Split view: the selected tab is on the right side (nil = left).
+    public var selectedTabOnRight: Bool?
 
     public init(tabs: [SessionTab] = [], selectedTabID: UUID? = nil, folderBookmarks: [Data]? = nil,
-                sidebarWidth: Double? = nil) {
+                sidebarWidth: Double? = nil, splitTabID: UUID? = nil, selectedTabOnRight: Bool? = nil) {
         self.tabs = tabs
         self.selectedTabID = selectedTabID
         self.folderBookmarks = folderBookmarks
         self.sidebarWidth = sidebarWidth
+        self.splitTabID = splitTabID
+        self.selectedTabOnRight = selectedTabOnRight
     }
 }
 

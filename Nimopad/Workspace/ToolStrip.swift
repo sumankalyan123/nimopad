@@ -83,6 +83,11 @@ struct StripTool {
                                 },
                                 run: { workspace()?.activeDocument?.editor?.toggleMarkdownPreview(nil) }),
                   isDefault: true),
+            .init(id: "split", title: String(localized: "Split Editor"), symbol: "rectangle.split.2x1", help: String(localized: "Split Editor: two tabs side by side (⌘\\)"), group: "view",
+                  kind: .toggle(isOn: { workspace()?.isSplit == true },
+                                isEnabled: { workspace()?.activeDocument != nil },
+                                run: { workspace()?.toggleSplitEditor(nil) }),
+                  isDefault: true),
 
             .init(id: "shiftLeft", title: String(localized: "Outdent"), symbol: "decrease.indent", help: String(localized: "Shift Left (⌘[)"), group: "format",
                   kind: .action(#selector(EditorTextView.shiftLeft(_:))), isDefault: false),

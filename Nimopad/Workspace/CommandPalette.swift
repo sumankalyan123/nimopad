@@ -185,6 +185,13 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         app("Save", "File") { workspace.activeDocument?.save(nil) }
         app("Save All", "File") { workspace.saveAllDocuments(nil) }
         app("Find in Files…", "Edit") { workspace.showFindInFiles(nil) }
+        if workspace.activeDocument != nil {
+            app(workspace.isSplit ? "Close Split View" : "Split Editor", "View") { workspace.toggleSplitEditor(nil) }
+        }
+        if workspace.isSplit {
+            app("Focus Other Side", "View") { workspace.focusOtherSide(nil) }
+            app("Swap Sides", "View") { workspace.swapSides() }
+        }
         if editable {   // (the menu disables these for large files too)
             app("Compare…", "Tools") { workspace.compareTabs(nil) }
             app("Compare with Clipboard", "Tools") { workspace.compareWithClipboard(nil) }

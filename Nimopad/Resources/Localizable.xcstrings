@@ -160,6 +160,9 @@
     "A file couldn't be reopened" : {
 
     },
+    "a file for Open with Preview" : {
+
+    },
     "A new note from any app" : {
 
     },
@@ -494,6 +497,9 @@
 
     },
     "Filter Files (⌥⌘O)" : {
+
+    },
+    "Filter files: *.swift !test" : {
 
     },
     "Filter Files…" : {
@@ -1369,6 +1375,9 @@
     "Search in" : {
 
     },
+    "Search inside every file" : {
+
+    },
     "Search results" : {
 
     },
@@ -1613,6 +1622,9 @@
 
     },
     "This version can't be read." : {
+
+    },
+    "TIPS" : {
 
     },
     "To protect the original file, Nimopad won't overwrite it. Choose Format ▸ Reopen with Encoding to pick the right encoding, or Format ▸ Convert to Encoding ▸ UTF-8 to keep the text as shown." : {
