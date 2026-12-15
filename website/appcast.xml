@@ -6,6 +6,22 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.2.5</title>
+      <pubDate>Tue, 15 Dec 2026 02:53:57 GMT</pubDate>
+      <sparkle:version>100</sparkle:version>
+      <sparkle:shortVersionString>0.2.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<ul>
+<li><b>A welcoming sidebar.</b> With no folder open, the sidebar shows a clear <b>Open Folder…</b> button and a drop zone that lights up when you drag a folder over it. Below it are your recent folders, one click away, and a few tips for working with folders.</li>
+<li><b>Nothing shown twice:</b> while the sidebar offers folders, the start screen sticks to files (Recent Files, New Tab, Open File). Hide the sidebar and the start screen offers folders again.</li>
+<li><b>Tidier recent lists:</b> each recent file or folder shows just the folder it&#x27;s in. Hover to see the whole path.</li>
+<li><b>Open with Preview</b> in the sidebar&#x27;s right-click menu for Markdown, CSV, JSON and SVG files. A tab&#x27;s right-click menu can show or hide its preview too.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.5/Nimopad-0.2.5.dmg" type="application/octet-stream" sparkle:edSignature="zHU/mqCo8o5vMX/dY37xjrftZefDlgVdJYx6PS6EV8MXLN3tnwIrshZK5CjtgobR0SR2P3CPkphh0SDgCz1rCQ==" length="4852954" />
+    </item>
+    <item>
       <title>Nimopad 0.2.4</title>
       <pubDate>Tue, 15 Dec 2026 02:33:30 GMT</pubDate>
       <sparkle:version>95</sparkle:version>
