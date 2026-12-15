@@ -5,6 +5,17 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.2.3 — 2026-12-15
+
+A smarter "Filter files" box in the sidebar.
+
+- **Several words** narrow the list together, in any order: `tests image` finds ImageViewerTests.swift. A folder's name counts too.
+- **Wildcards and file types:** `*.swift`, `Release0??Tests*`, `.md`.
+- **Starts and ends with:** `^Image`, `Tests.swift$`. Put words in "quotes" to match them exactly.
+- **Regular expressions:** `/Release\d+/` (on the path when it has a `/`).
+- **Leave files out** with `!`: `.md !docs/`, `release !test`.
+- Exact matches rank above scattered letters. When nothing matches, the sidebar says why or suggests what to try. Hover over the box for the full list.
+
 ## 0.2.2 — 2026-12-14
 
 Nimopad opens pictures.

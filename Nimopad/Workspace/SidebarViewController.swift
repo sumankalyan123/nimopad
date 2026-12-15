@@ -33,6 +33,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     // MARK: Filter state
     /// The filter text (empty = normal tree).
     private(set) var filterQuery = ""
+    /// `filterQuery` understood: words, wildcards, file types, regular expressions, exclusions.
+    private var parsedQuery = FileQuery("")
     var isFiltering: Bool { !filterQuery.isEmpty }
     /// Every file of each open folder, listed once per filter session (in the background).
     private var fileLists: [ObjectIdentifier: [URL]] = [:]
@@ -94,7 +96,13 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.onDelete = { [weak self] in self?.trashSelection() }
 
         filterField.delegate = self
-        filterField.toolTip = String(localized: "Type part of a file name (⌥⌘O). ↓ moves into the list, Return opens the first match.")
+        filterField.toolTip = String(localized: """
+            Type part of a file name (⌥⌘O). ↓ moves into the list, Return opens the first match.
+            Words match together, in any order: tests image
+            *.swift or a?c: wildcards · .md: a file type · docs/: a folder
+            ^Image: name starts with · Tests.swift$: ends with · "two words": exactly
+            /Release\\d+/: a regular expression · !test: leave those files out
+            """)
         filterBox.clearButton.onPress = { [weak self] in
             self?.clearFilter()
             self?.focusFilter()
@@ -461,7 +469,17 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     private var visibleTabs: [TextDocument] {
         let tabs = workspace?.tabs ?? []
         guard isFiltering else { return tabs }
-        return tabs.filter { FuzzyMatch.score(filterQuery, $0.displayName ?? "") != nil }
+        return tabs.filter { parsedQuery.match(path: filterPath(of: $0)) != nil }
+    }
+
+    /// What the filter matches a tab against: its path inside an open folder (so folder
+    /// words count), else its name.
+    private func filterPath(of document: TextDocument) -> String {
+        let name = document.displayName ?? ""
+        guard let url = document.fileURL,
+              let folder = workspace?.folders.first(where: { url.standardizedFileURL.path.hasPrefix($0.url.standardizedFileURL.path + "/") })
+        else { return name }
+        return FolderScanner.relativePath(of: url, in: folder.url)
     }
 
     private func children(of item: Any?) -> [Any] {
@@ -505,7 +523,13 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
         if isHeader(item) { return SidebarMetrics.headerHeight }
-        if let placeholder = item as? SidebarPlaceholder { return placeholder.kind == .noFolder ? 92 : 36 }
+        if let placeholder = item as? SidebarPlaceholder {
+            switch placeholder.kind {
+            case .noFolder: return 92
+            case .noMatches: return 74          // the message and a hint below it
+            default: return 36
+            }
+        }
         return SidebarMetrics.rowHeight
     }
 
@@ -521,7 +545,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 return SidebarMessageCell(text: String(localized: "No folder open"), detail: String(localized: "Drop a folder here, or"),
                                           showsButton: true) { [weak self] in self?.workspace?.openFolderPanel(nil) }
             case .noMatches:
-                return SidebarMessageCell(text: String(localized: "No files match “\(filterQuery)”"), detail: nil, showsButton: false, onButton: nil)
+                let detail = parsedQuery.invalidPattern.map { String(localized: "“\($0)” isn't a valid regular expression yet.") }
+                    ?? String(localized: "Try *.swift, .md, two words in any order, ^start, end$, /regex/ or !word to leave files out.")
+                return SidebarMessageCell(text: String(localized: "No files match “\(filterQuery)”"), detail: detail, showsButton: false, onButton: nil)
             case .searching:
                 return SidebarMessageCell(text: String(localized: "Looking through your folders…"), detail: nil, showsButton: false, onButton: nil)
             }
@@ -546,7 +572,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 : (isActive && outlineView.selectedRow != row ? .current : .normal)
             let name = document.displayName ?? "Untitled"
             cell.configure(name: name, icon: icon, leading: document.isDocumentEdited ? .unsaved : .none, emphasis: emphasis,
-                           highlights: isFiltering ? (FuzzyMatch.matchedOffsets(filterQuery, name) ?? []) : [])
+                           highlights: isFiltering ? (parsedQuery.match(path: filterPath(of: document))?.highlights ?? []) : [])
             if !document.isPinned {
                 cell.onClose = { [weak self, weak document] in
                     guard let document else { return }
@@ -632,6 +658,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         filterBox.refresh()
         let wasFiltering = isFiltering
         filterQuery = trimmed
+        parsedQuery = FileQuery(trimmed)
         guard isFiltering else {
             filterResults = [:]
             fileLists = [:]          // pick up new/deleted files next time
@@ -659,7 +686,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                     }
                 }
             }
-            filterResults[key] = Self.matches(for: trimmed, in: fileLists[key] ?? [], root: folder.url)
+            filterResults[key] = Self.matches(for: parsedQuery, in: fileLists[key] ?? [], root: folder.url)
         }
         outlineView.reloadData()
         outlineView.expandItem(openTabsSection)
@@ -667,15 +694,13 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.refreshHover()
     }
 
-    /// Best matches first: fuzzy on the file name, or on the path when the query has a "/".
-    static func matches(for query: String, in files: [URL], root: URL) -> [FilterMatch] {
-        let byPath = query.contains("/")
+    /// Best matches first (see `FileQuery` for what can be typed).
+    static func matches(for query: FileQuery, in files: [URL], root: URL) -> [FilterMatch] {
         var scored: [(FilterMatch, Int)] = []
         for url in files {
             let relative = FolderScanner.relativePath(of: url, in: root)
-            guard let score = FuzzyMatch.score(query, byPath ? relative : url.lastPathComponent) else { continue }
-            let highlights = byPath ? [] : (FuzzyMatch.matchedOffsets(query, url.lastPathComponent) ?? [])
-            scored.append((FilterMatch(url: url, relativePath: relative, highlights: highlights), score))
+            guard let match = query.match(path: relative) else { continue }
+            scored.append((FilterMatch(url: url, relativePath: relative, highlights: match.highlights), match.score))
         }
         scored.sort { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.relativePath.count < $1.0.relativePath.count }
         return scored.prefix(maxFilterResults).map(\.0)
