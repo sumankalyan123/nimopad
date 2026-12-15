@@ -6,6 +6,25 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.2.3</title>
+      <pubDate>Tue, 15 Dec 2026 02:15:13 GMT</pubDate>
+      <sparkle:version>91</sparkle:version>
+      <sparkle:shortVersionString>0.2.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>A smarter &quot;Filter files&quot; box in the sidebar.</p>
+<ul>
+<li><b>Several words</b> narrow the list together, in any order: <code>tests image</code> finds ImageViewerTests.swift. A folder&#x27;s name counts too.</li>
+<li><b>Wildcards and file types:</b> <code>*.swift</code>, <code>Release0??Tests*</code>, <code>.md</code>.</li>
+<li><b>Starts and ends with:</b> <code>^Image</code>, <code>Tests.swift$</code>. Put words in &quot;quotes&quot; to match them exactly.</li>
+<li><b>Regular expressions:</b> <code>/Release\d+/</code> (on the path when it has a <code>/</code>).</li>
+<li><b>Leave files out</b> with <code>!</code>: <code>.md !docs/</code>, <code>release !test</code>.</li>
+<li>Exact matches rank above scattered letters. When nothing matches, the sidebar says why or suggests what to try. Hover over the box for the full list.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.3/Nimopad-0.2.3.dmg" type="application/octet-stream" sparkle:edSignature="9DfheaKvZyQIv3W8c/IFzWGqvAAyHyGhpsoo/THnpQEWPfmWOiQzsEsk+n4v76OPLqVzeXPIy0D9T8Fq8UzbCA==" length="5811800" />
+    </item>
+    <item>
       <title>Nimopad 0.2.2</title>
       <pubDate>Mon, 14 Dec 2026 18:55:42 GMT</pubDate>
       <sparkle:version>87</sparkle:version>
