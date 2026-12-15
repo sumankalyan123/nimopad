@@ -6,6 +6,19 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.3.4</title>
+      <pubDate>Tue, 15 Dec 2026 10:40:21 GMT</pubDate>
+      <sparkle:version>120</sparkle:version>
+      <sparkle:shortVersionString>0.3.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<ul>
+<li><b>Replace is easy to find.</b> Click the › arrow at the left of the find bar to show the Replace field (or press <code>⌥⌘F</code>). Nimopad remembers your choice, so the next <code>⌘F</code> opens Find with Replace the same way. The Replace field now lines up under the Find field.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.3.4/Nimopad-0.3.4.dmg" type="application/octet-stream" sparkle:edSignature="QLOuBVyWDxhEanSXkzJg5eknBVoTB1veDyXNn0URUg4OkuxsqxlBUlZJ+HovqdMb+nijkhJhtCG7y3Vm/E1ICw==" length="5763419" />
+    </item>
+    <item>
       <title>Nimopad 0.3.3</title>
       <pubDate>Tue, 15 Dec 2026 07:27:42 GMT</pubDate>
       <sparkle:version>116</sparkle:version>
