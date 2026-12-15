@@ -136,6 +136,9 @@ final class SplitViewTests: XCTestCase {
     }
 
     func testAPreviewTabOnTheOtherSideIsReplacedCleanly() throws {
+        let previous = EditorSettings.sidebarClick
+        EditorSettings.sidebarClick = .preview
+        defer { EditorSettings.sidebarClick = previous }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("split-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -676,6 +676,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     @discardableResult
     func openFile(_ url: URL, preview: Bool = false, reportErrors: Bool = true) -> TextDocument? {
+        // Preview tabs only when the setting is on; otherwise a single click opens a tab that stays.
+        let preview = preview && EditorSettings.previewTabs
         if let existing = openDocument(for: url) {
             if !preview { makePermanent(existing) }
             show(existing)

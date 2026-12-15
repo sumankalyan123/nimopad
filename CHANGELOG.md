@@ -5,6 +5,13 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.3.3 — 2026-12-15
+
+- **Choose what a click in the sidebar does** (Settings ▸ Files ▸ Tabs):
+  - **Shows a preview; double-click keeps it.** As before, and still the default. The preview tab's name is in italics, and the next file you click replaces it.
+  - **Opens it in a new tab.** Every file you click stays open.
+  - **Selects it; double-click opens it.** Single clicks only select, as in Notepad++.
+
 ## 0.3.2 — 2026-12-15
 
 Code folding, and richer colours for web pages.

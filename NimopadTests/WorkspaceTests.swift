@@ -113,7 +113,55 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(workspace.sidebar.outlineView.row(forItem: opened.root), 0)
     }
 
-    func testSingleClickOpensPreviewThatTheNextClickReplaces() throws {
+    /// What a click in the sidebar does is a setting (Settings ▸ Files ▸ Tabs).
+    private func withSidebarClick(_ click: EditorSettings.SidebarClick, _ body: () throws -> Void) rethrows {
+        let previous = EditorSettings.sidebarClick
+        EditorSettings.sidebarClick = click
+        defer { EditorSettings.sidebarClick = previous }
+        try body()
+    }
+
+    private func withPreviewTabs(_ body: () throws -> Void) rethrows { try withSidebarClick(.preview, body) }
+
+    func testPreviewTabsAreTheDefault() {
+        let stored = UserDefaults.standard.object(forKey: "sidebarClick")
+        UserDefaults.standard.removeObject(forKey: "sidebarClick")
+        defer { UserDefaults.standard.set(stored, forKey: "sidebarClick") }
+        XCTAssertEqual(EditorSettings.sidebarClick, .preview)
+        XCTAssertTrue(EditorSettings.previewTabs)
+    }
+
+    func testClickOpensATabSettingGivesEveryClickedFileItsOwnTab() throws { try withSidebarClick(.openTab) {
+        let count = workspace.tabs.count
+        workspace.sidebar.openOnSingleClick(url("query.sql"))
+        workspace.sidebar.openOnSingleClick(url("README.md"))
+        XCTAssertEqual(workspace.tabs.count, count + 2, "the second click opened another tab")
+        let first = try XCTUnwrap(workspace.tabs.first { $0.fileURL?.lastPathComponent == "query.sql" })
+        XCTAssertFalse(workspace.isPreview(first))
+        XCTAssertFalse(workspace.content.tabBar.tabViews.first { $0.title == "README.md" }?.isItalic == true, "no italics")
+    } }
+
+    func testDoubleClickSettingOnlySelectsOnASingleClick() throws { try withSidebarClick(.doubleClick) {
+        let count = workspace.tabs.count
+        workspace.sidebar.openOnSingleClick(url("query.sql"))
+        XCTAssertEqual(workspace.tabs.count, count, "a single click doesn't open it")
+        let opened = try XCTUnwrap(workspace.openFile(url("query.sql"), preview: false))   // the double-click
+        XCTAssertFalse(workspace.isPreview(opened))
+    } }
+
+    func testLeavingPreviewTabsKeepsTheOpenPreview() throws {
+        let previous = EditorSettings.sidebarClick
+        defer { EditorSettings.sidebarClick = previous }
+        EditorSettings.sidebarClick = .preview
+        let preview = try XCTUnwrap(workspace.openFile(url("query.sql"), preview: true))
+        XCTAssertTrue(workspace.isPreview(preview))
+        EditorSettings.sidebarClick = .openTab
+        XCTAssertFalse(workspace.isPreview(preview), "it stays as a normal tab")
+        _ = try XCTUnwrap(workspace.openFile(url("README.md"), preview: true))
+        XCTAssertTrue(workspace.tabs.contains { $0 === preview }, "it wasn't replaced")
+    }
+
+    func testSingleClickOpensPreviewThatTheNextClickReplaces() throws { try withPreviewTabs {
         let first = try XCTUnwrap(workspace.openFile(url("query.sql"), preview: true))
         XCTAssertTrue(workspace.isPreview(first))
         XCTAssertTrue(workspace.content.tabBar.tabViews.first { $0.title == "query.sql" }?.isItalic == true)
@@ -122,9 +170,9 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(workspace.tabs.count, count, "the preview tab was replaced, not added")
         XCTAssertFalse(workspace.tabs.contains { $0 === first })
         XCTAssertTrue(workspace.isPreview(second))
-    }
+    } }
 
-    func testDoubleClickOrEditingKeepsThePreview() throws {
+    func testDoubleClickOrEditingKeepsThePreview() throws { try withPreviewTabs {
         let preview = try XCTUnwrap(workspace.openFile(url("query.sql"), preview: true))
         preview.editor!.textView.insertText("-- edit\n", replacementRange: NSRange(location: 0, length: 0))
         XCTAssertFalse(workspace.isPreview(preview), "typing keeps the tab")
@@ -132,7 +180,7 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(workspace.tabs.contains { $0 === preview })
         workspace.openFile(url("README.md"), preview: false)   // double-click
         XCTAssertFalse(workspace.isPreview(next))
-    }
+    } }
 
     func testOpeningAnOpenFileReusesItsTab() throws {
         let a = try XCTUnwrap(workspace.openFile(url("query.sql")))
