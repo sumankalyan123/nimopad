@@ -159,7 +159,12 @@ enum MainMenu {
 
     private static func toolsMenu() -> NSMenu {
         let menu = NSMenu(title: String(localized: "Tools"))
-        menu.addItem(item(String(localized: "Command Palette…"), #selector(WorkspaceWindowController.showCommandPalette(_:)), "p", [.command, .shift]))
+        menu.addItem(item(String(localized: "Command Palette…"), #selector(WorkspaceWindowController.showCommandPalette(_:)), "k"))
+        // ⇧⌘P still opens it (VS Code and Sublime habits), from an item that isn't shown.
+        let classic = item(String(localized: "Command Palette…"), #selector(WorkspaceWindowController.showCommandPalette(_:)), "p", [.command, .shift])
+        classic.isHidden = true
+        classic.allowsKeyEquivalentWhenHidden = true
+        menu.addItem(classic)
         menu.addItem(.separator())
         menu.addItem(item(String(localized: "Compare…"), #selector(WorkspaceWindowController.compareTabs(_:)), "c", [.command, .option]))
         menu.addItem(item(String(localized: "Compare with Clipboard"), #selector(WorkspaceWindowController.compareWithClipboard(_:))))

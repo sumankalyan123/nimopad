@@ -68,6 +68,8 @@ enum DiskChanges {
         Task { @MainActor in
             if missingFileGrace > .zero { try? await Task.sleep(for: missingFileGrace) }
             for document in documents where document.isMissingOnDisk && WorkspaceWindowController.shared.tabs.contains(where: { $0 === document }) {
+                // Moved, not deleted: the tab goes with it.
+                if let moved = document.movedLocation() { document.followMove(to: moved); continue }
                 if !document.isTextTab { document.close() } else { document.markDeletedOnDisk() }
             }
         }

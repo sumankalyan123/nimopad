@@ -126,6 +126,55 @@ final class HardeningTests: XCTestCase {
         XCTAssertEqual(document.textStorage.string, "important\n")
     }
 
+    func testAFileMovedByAnotherAppIsFollowed() async throws {
+        // Like `mv` in Terminal or a git checkout: nothing tells the document; its bookmark finds it.
+        try FileManager.default.createDirectory(at: url("moved"), withIntermediateDirectories: true)
+        try "keep me\n".write(to: url("wander.txt"), atomically: true, encoding: .utf8)
+        let document = try XCTUnwrap(workspace.openFile(url("wander.txt")))
+        document.editor!.textView.insertText("edited ", replacementRange: NSRange(location: 0, length: 0))
+        document.updateChangeCount(.changeDone)   // (typing does this; inserting from code doesn't)
+        try FileManager.default.moveItem(at: url("wander.txt"), to: url("moved/renamed.txt"))
+        DiskChanges.check()
+        try await settle()
+        XCTAssertEqual(document.fileURL?.resolvingSymlinksInPath().path, url("moved/renamed.txt").resolvingSymlinksInPath().path)
+        XCTAssertEqual(document.displayName, "renamed.txt", "the tab shows the new name")
+        XCTAssertTrue(document.isDocumentEdited, "unsaved edits stay")
+        XCTAssertEqual(document.textStorage.string, "edited keep me\n")
+        // Saving writes to where the file is now.
+        try await document.save(to: document.fileURL!, ofType: TextDocument.typeName, for: .saveOperation)
+        XCTAssertEqual(try String(contentsOf: url("moved/renamed.txt"), encoding: .utf8), "edited keep me\n")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url("wander.txt").path), "nothing recreated at the old place")
+    }
+
+    func testAFileMovedInFinderIsFollowedAndOneInTheTrashCountsAsDeleted() async throws {
+        try "finder\n".write(to: url("finder.txt"), atomically: true, encoding: .utf8)
+        let document = try XCTUnwrap(workspace.openFile(url("finder.txt")))
+        // Finder moves files with file coordination, which tells the document.
+        let coordinator = NSFileCoordinator()
+        var error: NSError?
+        let from = url("finder.txt"), to = url("finder-renamed.txt")
+        coordinator.coordinate(writingItemAt: from, options: .forMoving, writingItemAt: to, options: .forReplacing, error: &error) { a, b in
+            coordinator.item(at: a, willMoveTo: b)
+            try? FileManager.default.moveItem(at: a, to: b)
+            coordinator.item(at: a, didMoveTo: b)
+        }
+        XCTAssertNil(error)
+        for _ in 0..<40 where document.fileURL?.lastPathComponent != "finder-renamed.txt" { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(document.fileURL?.lastPathComponent, "finder-renamed.txt")
+        XCTAssertFalse(document.isMissingOnDisk)
+
+        // A file in the Trash: not followed there.
+        let trash = url(".Trash")
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: to, to: trash.appendingPathComponent("finder-renamed.txt"))
+        XCTAssertNil(document.movedLocation(), "the Trash isn't a new home")
+        DiskChanges.check()
+        try await settle()
+        XCTAssertNil(document.fileURL)
+        XCTAssertEqual(document.displayName, "finder-renamed.txt (deleted)")
+        XCTAssertEqual(document.textStorage.string, "finder\n")
+    }
+
     func testAChangedLargeFileIsReadAgain() async throws {
         EditorSettings.largeFileThresholdOverride = 1_000
         try String(repeating: "a log line\n", count: 200).write(to: url("big.log"), atomically: true, encoding: .utf8)

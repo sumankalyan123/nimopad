@@ -30,6 +30,9 @@ extension TextTool {
         TextTool(id: "json.format", name: "Format JSON", group: "JSON") { try TextTools.formatJSON($0, pretty: true) },
         TextTool(id: "json.minify", name: "Minify JSON", group: "JSON") { try TextTools.formatJSON($0, pretty: false) },
         TextTool(id: "json.sortKeys", name: "Sort JSON Keys", group: "JSON") { try TextTools.formatJSON($0, pretty: true, sortKeys: true) },
+        // XML
+        TextTool(id: "xml.format", name: "Format XML", group: "XML") { try TextTools.formatXML($0, pretty: true) },
+        TextTool(id: "xml.minify", name: "Minify XML", group: "XML") { try TextTools.formatXML($0, pretty: false) },
         // Lines
         TextTool(id: "lines.sort", name: "Sort Lines (A → Z)", group: "Lines") { TextTools.mapLines($0) { $0.sorted { $0.localizedStandardCompare($1) == .orderedAscending } } },
         TextTool(id: "lines.sortDesc", name: "Sort Lines (Z → A)", group: "Lines") { TextTools.mapLines($0) { $0.sorted { $0.localizedStandardCompare($1) == .orderedDescending } } },
@@ -96,6 +99,23 @@ public enum TextTools {
             throw TextToolError("This JSON is nested too deeply to indent: the result would be enormous.")
         }
         return result + (text.unicodeScalars.last == "\n" ? "\n" : "")
+    }
+
+    // MARK: XML
+
+    /// Re-indents (or minifies) XML, changing only the white space between tags. Elements
+    /// with text in among their tags, and `xml:space="preserve"` ones, are left as written.
+    public static func formatXML(_ text: String, pretty: Bool) throws -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw TextToolError("There is no XML to format.") }
+        let nodes: [XMLText.Node]
+        do {
+            nodes = try XMLText.parse(trimmed)
+        } catch let error as XMLText.ParseError {
+            let line = lineNumber(atByte: error.offset, in: trimmed)
+            throw TextToolError("This isn't valid XML (line \(line)): \(error.message).")
+        }
+        return XMLText.write(nodes, pretty: pretty) + (text.unicodeScalars.last == "\n" ? "\n" : "")
     }
 
     // MARK: Lines
