@@ -22,7 +22,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private var sidebarCollapseObservation: NSKeyValueObservation?
 
     private(set) var tabs: [TextDocument] = []
+    /// The tab being worked in: the one shown, or in split view the side with the focus.
     private(set) weak var activeDocument: TextDocument?
+    /// Split view: the tab on the side without the focus (nil when not split).
+    private(set) weak var otherSideDocument: TextDocument?
+    /// The tab that was active before the current one (split view puts it beside).
+    private weak var previousActiveDocument: TextDocument?
+    /// Tabs picked with ⌘-click or ⇧-click, besides the active one.
+    private var pickedTabs = Set<ObjectIdentifier>()
+    /// The next tab shown goes to the right side (Split Editor with a single tab).
+    private var openingBeside = false
+    private var firstResponderObservation: NSKeyValueObservation?
     private(set) weak var previewDocument: TextDocument?
     private(set) var folders: [WorkspaceFolder] = []
     /// The next document added becomes the preview tab (set by single-click opens).
@@ -104,6 +114,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         content.onTabBarLayout = { [weak self] bottom, height, inTitleBar in
             self?.sidebar.alignWithTabBar(bottom: bottom, height: height, inTitleBar: inTitleBar)
         }
+        content.editorArea.onDropTab = { [weak self] id, side in
+            guard let self, let document = self.tabs.first(where: { $0.sessionID.uuidString == id }) else { return }
+            self.show(document, onSide: side)
+        }
+        // Clicking into the other side of a split view makes its tab the active one.
+        firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] window, _ in
+            MainActor.assumeIsolated { self?.firstResponderDidChange(window.firstResponder) }
+        }
 
         Self.sharedIfCreated = self
     }
@@ -131,6 +149,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         if preview, let old = previewDocument, old !== document, let index = tabs.firstIndex(where: { $0 === old }) {
             // Replace the old preview tab in place (unless it was edited — then it stays).
             if !old.isDocumentEdited {
+                // (On the other side of a split view, its side goes: the new tab shows where you are.)
+                if old === otherSideDocument { closeSplit() }
                 tabs[index] = document
                 previewDocument = document
                 old.close()
@@ -209,21 +229,39 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     func show(_ document: TextDocument) {
         if !tabs.contains(where: { $0 === document }) { add(document) }
         showWindow(nil)
+        if openingBeside, let active = activeDocument, active !== document, !isBatching {
+            openingBeside = false
+            show(document, onSide: 1)
+            return
+        }
         activate(document)
     }
 
-    func activate(_ document: TextDocument) {
+    /// Shows the tab and gives it the keyboard (`focusEditor` false: the caller already did,
+    /// e.g. a click into the other side of a split view).
+    func activate(_ document: TextDocument, focusEditor: Bool = true) {
         guard tabs.contains(where: { $0 === document }), let editor = document.editor else { return }
         if isBatching { pendingActivation = document; return }
         let previous = activeDocument
-        if activeDocument !== document {
+        if previous !== document {
+            pickedTabs.removeAll()
+            if let previous { previousActiveDocument = previous }
+        }
+        if isSplit, document === otherSideDocument, let previous {
+            // Already showing on the other side: the focus moves there.
+            previous.editor?.statusBar = nil
+            otherSideDocument = previous
+            activeDocument = document
+            content.focus(pane: 1 - content.focusedPane)
+            editor.statusBar = content.statusBar
+        } else if activeDocument !== document {
             activeDocument?.editor?.statusBar = nil
             content.show(editor: editor)
             activeDocument = document
             editor.statusBar = content.statusBar
             editor.didBecomeActive()
         }
-        window?.makeFirstResponder(editor.focusView)
+        if focusEditor { window?.makeFirstResponder(editor.focusView) }
         updateWindowTitle()
         if needsTabReload || isTerminating || previous === document {
             reloadTabs()
@@ -245,19 +283,33 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             if recentlyClosed.count > 30 { recentlyClosed.removeFirst() }
         }
         tabs.remove(at: index)
+        pickedTabs.remove(ObjectIdentifier(document))
         // The tab bar and sidebar still show the closed tab: the next activation must rebuild
         // them, not just restyle two rows (the sidebar would ask for a row that's gone).
         needsTabReload = true
         if previewDocument === document { previewDocument = nil }
         if pendingActivation === document { pendingActivation = nil }
         if isTerminating { return }   // quitting: nothing to redraw
+        if otherSideDocument === document {
+            // The other side's tab closed: back to one side.
+            otherSideDocument = nil
+            if let editor = activeDocument?.editor { content.arrange(left: editor, right: nil, focusedPane: 0) }
+            SessionManager.shared.stateDidChange()
+        }
         if activeDocument === document {
             document.editor?.statusBar = nil
             activeDocument = nil
             if tabs.isEmpty {
                 content.show(editor: nil)   // the welcome screen
+            } else if let other = otherSideDocument, let otherEditor = other.editor, !tabs.contains(where: { $0 !== other }) {
+                // Only the other side's tab is left: it fills the editor.
+                otherSideDocument = nil
+                content.arrange(left: otherEditor, right: nil, focusedPane: 0)
+                activate(other)
             } else {
-                activate(tabs[min(index, tabs.count - 1)])
+                // The neighbour takes its place (not the tab already on the other side).
+                let next = tabs[index...].first { $0 !== otherSideDocument } ?? tabs[..<index].last { $0 !== otherSideDocument }
+                if let next { activate(next) }
             }
         }
         updateWindowTitle()
@@ -384,6 +436,197 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         reloadTabs()
     }
 
+    // MARK: Split view
+
+    /// Two tabs side by side, under the one tab bar.
+    var isSplit: Bool { content.isSplit }
+
+    /// Showing on screen: the active tab, or the other side's.
+    func isOnScreen(_ document: TextDocument) -> Bool {
+        document === activeDocument || document === otherSideDocument
+    }
+
+    /// View ▸ Split Editor (⌘\): the tab you had before (or the next one) opens beside this
+    /// one, with the focus; again closes the split. With a single tab, a new empty tab
+    /// opens beside it.
+    @objc func toggleSplitEditor(_ sender: Any?) {
+        if isSplit { closeSplit(); return }
+        guard let active = activeDocument else { NSSound.beep(); return }
+        if let other = neighbour(of: active) {
+            arrange(left: active, right: other, focusRight: true)
+        } else {
+            openingBeside = true
+            NSDocumentController.shared.newDocument(nil)
+            openingBeside = false
+        }
+    }
+
+    /// Back to one side: the tab with the focus stays.
+    func closeSplit() {
+        guard isSplit, let active = activeDocument else { return }
+        arrange(left: active, right: nil, focusRight: false)
+    }
+
+    /// View ▸ Focus Other Side (⌥⌘\)
+    @objc func focusOtherSide(_ sender: Any?) {
+        if let other = otherSideDocument { activate(other) }
+    }
+
+    /// View ▸ Swap Sides
+    @objc func swapSidesAction(_ sender: Any?) { swapSides() }
+
+    /// The two tabs trade places; the focus stays with the same tab.
+    func swapSides() {
+        guard isSplit, let active = activeDocument, let other = otherSideDocument else { return }
+        if content.focusedPane == 0 {
+            arrange(left: other, right: active, focusRight: true)
+        } else {
+            arrange(left: active, right: other, focusRight: false)
+        }
+    }
+
+    /// The tab menu's Open to the Side / Open on Other Side.
+    func showOnOtherSide(_ document: TextDocument) {
+        show(document, onSide: isSplit ? 1 - content.focusedPane : 1)
+    }
+
+    /// Shows two tabs side by side (two picked tabs ▸ Show Side by Side).
+    func showSideBySide(_ left: TextDocument, _ right: TextDocument) {
+        guard left !== right else { return }
+        arrange(left: left, right: right, focusRight: false)
+    }
+
+    /// Shows a tab on a side (0 left, 1 right) and gives it the focus — a tab dropped on the
+    /// editor, or opened to the side. When not split, the right side opens.
+    func show(_ document: TextDocument, onSide side: Int) {
+        guard tabs.contains(where: { $0 === document }) else { return }
+        guard let active = activeDocument, side == 1 || isSplit else { activate(document); return }
+        var left = isSplit && content.focusedPane == 1 ? otherSideDocument : active
+        var right = isSplit ? (content.focusedPane == 1 ? active : otherSideDocument) : nil
+        if side == 0 {
+            if document === right { right = left }
+            left = document
+        } else {
+            if document === left {
+                // The tab moves right: the one beside it (or the tab you had before) takes the left.
+                left = right ?? neighbour(of: document)
+            }
+            right = document
+        }
+        guard let left else { NSSound.beep(); return }
+        arrange(left: left, right: right, focusRight: side == 1)
+    }
+
+    /// Brings back the split view of the last session.
+    func restoreSplit(other: TextDocument, activeOnRight: Bool) {
+        guard let active = activeDocument, active !== other, tabs.contains(where: { $0 === other }) else { return }
+        if activeOnRight {
+            arrange(left: other, right: active, focusRight: true)
+        } else {
+            arrange(left: active, right: other, focusRight: false)
+        }
+    }
+
+    /// The active tab is on the right side of the split view.
+    var isActiveOnRight: Bool { isSplit && content.focusedPane == 1 }
+
+    /// A tab to show beside `document`: the one you had before, or its neighbour.
+    private func neighbour(of document: TextDocument) -> TextDocument? {
+        if let previous = previousActiveDocument, previous !== document, tabs.contains(where: { $0 === previous }) {
+            return previous
+        }
+        guard let index = tabs.firstIndex(where: { $0 === document }) else { return nil }
+        return index + 1 < tabs.count ? tabs[index + 1] : (index > 0 ? tabs[index - 1] : nil)
+    }
+
+    /// Shows `left` (and `right` beside it, if any) and gives one of them the focus.
+    private func arrange(left: TextDocument, right: TextDocument?, focusRight: Bool) {
+        guard left !== right, let leftEditor = left.editor else { return }
+        if let right, right.editor == nil { return }
+        let focused = focusRight ? (right ?? left) : left
+        let previous = activeDocument
+        if previous !== focused {
+            previous?.editor?.statusBar = nil
+            if let previous { previousActiveDocument = previous }
+            pickedTabs.removeAll()
+        }
+        let wasShowing = [activeDocument, otherSideDocument]
+        content.arrange(left: leftEditor, right: right?.editor, focusedPane: focused === left ? 0 : 1)
+        activeDocument = focused
+        otherSideDocument = right == nil ? nil : (focused === left ? right : left)
+        // Editors that just came on screen catch up on settings, theme and colouring.
+        for document in [left, right].compactMap({ $0 }) where !wasShowing.contains(where: { $0 === document }) {
+            document.editor?.didBecomeActive()
+        }
+        if previous !== focused { focused.editor?.statusBar = content.statusBar }
+        if let editor = focused.editor { window?.makeFirstResponder(editor.focusView) }
+        updateWindowTitle()
+        reloadTabs()
+        SessionManager.shared.stateDidChange()
+    }
+
+    /// The keyboard went to a view on the other side (a click in its text, its find bar…).
+    private func firstResponderDidChange(_ responder: NSResponder?) {
+        guard isSplit, let view = responder as? NSView, let other = otherSideDocument,
+              let side = content.editorArea.pane(containing: view), side != content.focusedPane else { return }
+        activate(other, focusEditor: false)
+    }
+
+    // MARK: Picking several tabs
+
+    /// The picked tabs (with the active one), in tab order; empty when none are picked.
+    var selectedTabs: [TextDocument] {
+        pickedTabs.isEmpty ? [] : tabs.filter { $0 === activeDocument || pickedTabs.contains(ObjectIdentifier($0)) }
+    }
+
+    func isTabSelected(_ document: TextDocument) -> Bool {
+        !pickedTabs.isEmpty && (document === activeDocument || pickedTabs.contains(ObjectIdentifier(document)))
+    }
+
+    /// ⌘-click on a tab: adds it to the picked tabs, or takes it out.
+    func toggleTabSelection(_ document: TextDocument) {
+        guard document !== activeDocument, tabs.contains(where: { $0 === document }) else { return }
+        let id = ObjectIdentifier(document)
+        if pickedTabs.contains(id) { pickedTabs.remove(id) } else { pickedTabs.insert(id) }
+        restyleTabs()
+    }
+
+    /// ⇧-click on a tab: picks every tab from the active one to it.
+    func selectTabs(through document: TextDocument) {
+        guard let active = activeDocument, let from = tabs.firstIndex(where: { $0 === active }),
+              let to = tabs.firstIndex(where: { $0 === document }) else { return }
+        pickedTabs = Set(tabs[min(from, to)...max(from, to)].filter { $0 !== active }.map(ObjectIdentifier.init))
+        restyleTabs()
+    }
+
+    func clearTabSelection() {
+        guard !pickedTabs.isEmpty else { return }
+        pickedTabs.removeAll()
+        restyleTabs()
+    }
+
+    /// Closes the picked tabs (pinned ones only when `force`: ⌘W leaves them, the menu doesn't).
+    func closeSelectedTabs(force: Bool) {
+        let documents = selectedTabs
+        pickedTabs.removeAll()
+        closeMany(force ? documents : documents.filter { !$0.isPinned })
+    }
+
+    /// Closes every unpinned tab except these.
+    func closeAll(except keep: [TextDocument]) {
+        if let active = activeDocument, !keep.contains(where: { $0 === active }), let first = keep.first { activate(first) }
+        closeMany(tabs.filter { tab in !tab.isPinned && !keep.contains { $0 === tab } })
+    }
+
+    /// Pins or unpins several tabs (in their order).
+    func setPinned(_ pinned: Bool, _ documents: [TextDocument]) {
+        for document in documents where document.isPinned != pinned { togglePin(document) }
+    }
+
+    private func restyleTabs() {
+        content.tabBar.updateActive(activeDocument, preview: previewDocument)
+    }
+
     // MARK: Opening files and folders
 
     /// Opens a file as a text tab. A single click in the folder tree passes `preview: true`.
@@ -505,6 +748,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// ⌘W closes the tab. With no tabs it does nothing (it used to close the window, which
     /// quits Nimopad); the window's close button still quits.
     @objc func closeTab(_ sender: Any?) {
+        if selectedTabs.count > 1 { closeSelectedTabs(force: false); return }
         guard let document = activeDocument else { return }
         close(document)
     }
@@ -657,8 +901,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(closeTab(_:)):
-            item.title = String(localized: "Close Tab")
+            let picked = selectedTabs.count
+            item.title = picked > 1 ? String(localized: "Close \(picked) Tabs") : String(localized: "Close Tab")
             return activeDocument != nil
+        case #selector(toggleSplitEditor(_:)):
+            item.title = isSplit ? String(localized: "Close Split View") : String(localized: "Split Editor")
+            return activeDocument != nil
+        case #selector(focusOtherSide(_:)), #selector(swapSidesAction(_:)):
+            return isSplit
         case #selector(togglePinTab(_:)):
             item.title = activeDocument?.isPinned == true ? String(localized: "Unpin Tab") : String(localized: "Pin Tab")
             return activeDocument != nil

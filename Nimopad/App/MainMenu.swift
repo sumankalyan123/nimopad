@@ -197,6 +197,10 @@ enum MainMenu {
         tabsItem.submenu = tabs
         menu.addItem(tabsItem)
         menu.addItem(.separator())
+        menu.addItem(item(String(localized: "Split Editor"), #selector(WorkspaceWindowController.toggleSplitEditor(_:)), "\\"))
+        menu.addItem(item(String(localized: "Focus Other Side"), #selector(WorkspaceWindowController.focusOtherSide(_:)), "\\", [.command, .option]))
+        menu.addItem(item(String(localized: "Swap Sides"), #selector(WorkspaceWindowController.swapSidesAction(_:))))
+        menu.addItem(.separator())
         menu.addItem(item(String(localized: "Markdown Preview"), #selector(EditorViewController.toggleMarkdownPreview(_:)), "m", [.command, .shift]))
         menu.addItem(.separator())
         menu.addItem(item(String(localized: "Word Wrap"), #selector(EditorViewController.toggleWordWrap(_:)), "z", [.command, .option]))   // ⌥⌘Z: plain ⌥Z types Ω

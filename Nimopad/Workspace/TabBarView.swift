@@ -16,9 +16,15 @@ final class WorkspaceContentViewController: NSViewController {
     var isShowingFindPanel: Bool { !findPanel.isHidden }
     let tabBar = TabBarView()
     let statusBar = StatusBarView()
-    private let editorHost = NSView()
+    /// The editor area: one side, or two side by side.
+    let editorArea = EditorAreaView()
+    private var editorHost: NSView { editorArea }
     private let welcome = NSHostingView(rootView: WelcomeView(recent: []))
+    /// The editor on the side that has the focus.
     private(set) weak var visibleEditor: EditorViewController?
+    /// The side with the focus (0 left, 1 right).
+    private(set) var focusedPane = 0
+    var isSplit: Bool { editorArea.isSplit }
     /// The tool strip sits in the title bar row with the tabs below it; when it's hidden
     /// (View ▸ Hide Toolbar) the tabs move up into the title bar row.
     private var toolStripHeight: NSLayoutConstraint!
@@ -161,30 +167,74 @@ final class WorkspaceContentViewController: NSViewController {
         tabBar.needsLayout = true
     }
 
-    /// Swaps the visible editor (nil = no tabs open).
+    /// Shows `editor` on the side that has the focus (nil = no tabs open: the start screen).
     func show(editor: EditorViewController?) {
         _ = view
-        if let current = visibleEditor, current !== editor {
-            current.view.removeFromSuperview()
-            current.removeFromParent()
+        guard let editor else {
+            for pane in editorArea.panes { if let shown = pane.editor { detach(shown, from: pane) } }
+            editorArea.setSplit(false)
+            focusedPane = 0
+            didChangeEditors()
+            return
         }
-        visibleEditor = editor
-        welcome.isHidden = editor != nil
-        statusBar.showsContent = editor != nil
-        updateTabRow()
-        if editor == nil { refreshWelcome() }
-        guard let editor, editor.view.superview !== editorHost else { return }
-        addChild(editor)
-        let editorView = editor.view
-        editorView.translatesAutoresizingMaskIntoConstraints = false
-        editorHost.addSubview(editorView)
-        NSLayoutConstraint.activate([
-            editorView.topAnchor.constraint(equalTo: editorHost.topAnchor),
-            editorView.leadingAnchor.constraint(equalTo: editorHost.leadingAnchor),
-            editorView.trailingAnchor.constraint(equalTo: editorHost.trailingAnchor),
-            editorView.bottomAnchor.constraint(equalTo: editorHost.bottomAnchor),
-        ])
+        place(editor, in: editorArea.panes[focusedPane])
+        didChangeEditors()
         editorHost.layoutSubtreeIfNeeded()
+    }
+
+    /// Shows one editor, or two side by side, and gives one side the focus.
+    func arrange(left: EditorViewController, right: EditorViewController?, focusedPane: Int) {
+        _ = view
+        let staying = [left, right].compactMap { $0 }
+        for pane in editorArea.panes {
+            if let shown = pane.editor, !staying.contains(where: { $0 === shown }) { detach(shown, from: pane) }
+            pane.editor = nil
+        }
+        editorArea.setSplit(right != nil)
+        place(left, in: editorArea.panes[0])
+        if let right { place(right, in: editorArea.panes[1]) }
+        self.focusedPane = right == nil ? 0 : focusedPane
+        didChangeEditors()
+        editorHost.layoutSubtreeIfNeeded()
+    }
+
+    /// Moves the focus to the other side (the editors stay where they are).
+    func focus(pane index: Int) {
+        guard editorArea.isSplit, index != focusedPane else { return }
+        focusedPane = index
+        didChangeEditors()
+    }
+
+    /// The editor shown on a side.
+    func editor(inPane index: Int) -> EditorViewController? {
+        index == 1 && !editorArea.isSplit ? nil : editorArea.panes[index].editor
+    }
+
+    /// Whether the side (0 or 1) is dimmed (tests).
+    func isPaneDimmed(_ index: Int) -> Bool { editorArea.panes[index].isDimmed }
+
+    private func place(_ editor: EditorViewController, in pane: EditorPaneView) {
+        if let current = pane.editor, current !== editor { detach(current, from: pane) }
+        // (From the other side: it moves.)
+        for other in editorArea.panes where other !== pane && other.editor === editor { other.editor = nil }
+        pane.editor = editor
+        if editor.parent !== self { addChild(editor) }
+        if editor.view.superview !== pane { pane.install(editor.view) }
+    }
+
+    private func detach(_ editor: EditorViewController, from pane: EditorPaneView) {
+        if pane.editor === editor { pane.editor = nil }
+        editor.view.removeFromSuperview()
+        editor.removeFromParent()
+    }
+
+    private func didChangeEditors() {
+        visibleEditor = editorArea.panes[focusedPane].editor
+        for (index, pane) in editorArea.panes.enumerated() { pane.isDimmed = editorArea.isSplit && index != focusedPane }
+        welcome.isHidden = visibleEditor != nil
+        statusBar.showsContent = visibleEditor != nil
+        updateTabRow()
+        if visibleEditor == nil { refreshWelcome() }
     }
 
     /// Whether the start screen offers folders (tests).
@@ -393,7 +443,9 @@ final class TabBarView: NSView {
         }
         tabViews = ordered
         for (item, document) in zip(tabViews, tabs) {
-            item.configure(document: document, isActive: document === active, isPreview: document === preview)
+            item.configure(document: document, isActive: document === active, isPreview: document === preview,
+                           isOtherSide: document === workspace?.otherSideDocument,
+                           isSelected: workspace?.isTabSelected(document) ?? false)
         }
         // Animate a tab or two coming in; hundreds at once (a restore) just appear.
         if animate, !added.isEmpty, added.count <= 4 {
@@ -413,11 +465,15 @@ final class TabBarView: NSView {
     /// Only the active tab changed (switching tabs): restyle the two tabs involved instead
     /// of every tab.
     func updateActive(_ active: TextDocument?, preview: TextDocument?) {
+        let otherSide = workspace?.otherSideDocument
         for view in tabViews {
             guard let document = view.document else { continue }
             let shouldBeActive = document === active
-            if view.isActiveTab != shouldBeActive || view.isPreviewTab != (document === preview) {
-                view.configure(document: document, isActive: shouldBeActive, isPreview: document === preview)
+            let selected = workspace?.isTabSelected(document) ?? false
+            if view.isActiveTab != shouldBeActive || view.isPreviewTab != (document === preview)
+                || view.isOtherSideTab != (document === otherSide) || view.isSelectedTab != selected {
+                view.configure(document: document, isActive: shouldBeActive, isPreview: document === preview,
+                               isOtherSide: document === otherSide, isSelected: selected)
             }
         }
         if let active, let view = tabViews.first(where: { $0.document === active }) {
@@ -453,8 +509,14 @@ final class TabItemView: NSView, NSDraggingSource {
     private let closeButton = NSButton()
     private var isActive = false
     private var isPreview = false
+    /// Showing on the side of a split view that doesn't have the focus.
+    private var isOtherSide = false
+    /// Picked with ⌘-click or ⇧-click, with others, for closing or pinning together.
+    private var isSelected = false
     var isActiveTab: Bool { isActive }
     var isPreviewTab: Bool { isPreview }
+    var isOtherSideTab: Bool { isOtherSide }
+    var isSelectedTab: Bool { isSelected }
     private var isHovered = false { didSet { updateCloseButton(); needsDisplay = true } }
     private var mouseDownPoint: NSPoint?
 
@@ -515,24 +577,29 @@ final class TabItemView: NSView, NSDraggingSource {
 
     required init?(coder: NSCoder) { fatalError("Not used") }
 
-    func configure(document: TextDocument, isActive: Bool, isPreview: Bool) {
+    func configure(document: TextDocument, isActive: Bool, isPreview: Bool, isOtherSide: Bool = false, isSelected: Bool = false) {
         self.document = document
         self.isActive = isActive
         self.isPreview = isPreview
+        self.isOtherSide = isOtherSide
+        self.isSelected = isSelected
         let title = document.displayName ?? "Untitled"
         let font = NSFont.systemFont(ofSize: 12, weight: isActive ? .medium : .regular)
         titleField.font = isPreview ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         titleField.stringValue = title
-        titleField.textColor = isActive ? .labelColor : .secondaryLabelColor
+        titleField.textColor = isActive || isOtherSide || isSelected ? .labelColor : .secondaryLabelColor
         let icon = document.isPrivate ? Self.privateImage
             : FileIcon.image(for: document.fileURL ?? URL(fileURLWithPath: "/\(title).\(document.language.extensions.sorted().first ?? "txt")"), size: 11)
         if fileIcon.image !== icon { fileIcon.image = icon }   // (setting an image is slow)
-        fileIcon.alphaValue = isActive ? 1 : 0.75
+        fileIcon.alphaValue = isActive || isOtherSide ? 1 : 0.75
         pinIcon.isHidden = !document.isPinned
         toolTip = document.fileURL?.path ?? title
         setAccessibilityLabel(title + (document.isDocumentEdited ? ", unsaved" : "") + (document.isPinned ? ", pinned" : "")
                               + (document.isPrivate ? ", private" : ""))
         setAccessibilityValue(isActive)
+        if isOtherSide { setAccessibilityHelp(String(localized: "Showing on the other side")) }
+        else if isSelected { setAccessibilityHelp(String(localized: "Selected")) }
+        else { setAccessibilityHelp(nil) }
         updateCloseButton()
         needsDisplay = true
     }
@@ -577,6 +644,20 @@ final class TabItemView: NSView, NSDraggingSource {
             theme.separator.setStroke()
             shape.lineWidth = 1
             shape.stroke()
+        } else if isSelected {
+            // Picked with ⌘-click: tinted with the accent colour.
+            NSColor.controlAccentColor.withAlphaComponent(theme.isDark ? 0.24 : 0.14).setFill()
+            shape.fill()
+            NSColor.controlAccentColor.withAlphaComponent(0.45).setStroke()
+            shape.lineWidth = 1
+            shape.stroke()
+        } else if isOtherSide {
+            // Showing on the other side: the same pill, flat and fainter.
+            theme.activeTabBackground.withAlphaComponent(isHovered ? 0.85 : 0.6).setFill()
+            shape.fill()
+            theme.separator.setStroke()
+            shape.lineWidth = 1
+            shape.stroke()
         } else if isHovered {
             NSColor.labelColor.withAlphaComponent(theme.isDark ? 0.08 : 0.05).setFill()
             shape.fill()
@@ -588,9 +669,13 @@ final class TabItemView: NSView, NSDraggingSource {
 
     override func mouseDown(with event: NSEvent) {
         mouseDownPoint = event.locationInWindow
-        guard let document else { return }
-        bar?.workspace?.activate(document)
-        if event.clickCount == 2 { bar?.workspace?.makePermanent(document) }
+        guard let document, let workspace = bar?.workspace else { return }
+        // ⌘-click picks tabs one by one, ⇧-click a run of them (the active tab stays).
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if modifiers.contains(.command) { workspace.toggleTabSelection(document); return }
+        if modifiers.contains(.shift) { workspace.selectTabs(through: document); return }
+        workspace.activate(document)
+        if event.clickCount == 2 { workspace.makePermanent(document) }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -624,6 +709,13 @@ final class TabItemView: NSView, NSDraggingSource {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let document, let workspace = bar?.workspace else { return nil }
+        // Right-click on one of several picked tabs: a menu for all of them. On any other
+        // tab, the picks are dropped (as in Finder).
+        let picked = workspace.selectedTabs
+        if picked.count > 1, picked.contains(where: { $0 === document }) {
+            return TabMenu.menu(forSelection: picked, workspace: workspace)
+        }
+        workspace.clearTabSelection()
         return TabMenu.menu(for: document, workspace: workspace)
     }
 }
@@ -661,6 +753,19 @@ enum TabMenu {
             }
             menu.addItem(.separator())
         }
+        // Split view: this tab beside the one you're working in.
+        if workspace.isSplit {
+            if workspace.isOnScreen(document) {
+                add(String(localized: "Swap Sides")) { workspace.swapSides() }
+            } else {
+                add(String(localized: "Open on Other Side")) { workspace.showOnOtherSide(document) }
+            }
+            add(String(localized: "Close Split View")) { workspace.closeSplit() }
+            menu.addItem(.separator())
+        } else if workspace.tabs.count > 1 {
+            add(String(localized: "Open to the Side")) { workspace.showOnOtherSide(document) }
+            menu.addItem(.separator())
+        }
         add("Close Tab") { workspace.close(document, force: true) }
         add("Close Other Tabs") { workspace.closeOthers(than: document) }
         add("Close Tabs to the Right") { workspace.closeToTheRight(of: document) }
@@ -673,6 +778,41 @@ enum TabMenu {
                 NSPasteboard.general.setString(url.path, forType: .string)
             }
         }
+        return menu
+    }
+
+    /// The menu for several tabs picked with ⌘-click or ⇧-click.
+    static func menu(forSelection documents: [TextDocument], workspace: WorkspaceWindowController) -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ handler: @escaping () -> Void) {
+            menu.addItem(ClosureMenuItem(title: title, handler: handler))
+        }
+        let count = documents.count
+        if count == 2 {
+            add(String(localized: "Show Side by Side")) { workspace.showSideBySide(documents[0], documents[1]) }
+            if documents.allSatisfy(\.isTextTab) {
+                add(String(localized: "Compare These Tabs")) {
+                    CompareWindowController.shared.compare(.tab(documents[0].sessionID), with: .tab(documents[1].sessionID))
+                }
+            }
+            menu.addItem(.separator())
+        }
+        let allPinned = documents.allSatisfy(\.isPinned)
+        add(allPinned ? String(localized: "Unpin \(count) Tabs") : String(localized: "Pin \(count) Tabs")) {
+            workspace.setPinned(!allPinned, documents)
+        }
+        let files = documents.compactMap(\.fileURL)
+        if !files.isEmpty {
+            menu.addItem(.separator())
+            add(String(localized: "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting(files) }
+            add(files.count == 1 ? String(localized: "Copy Path") : String(localized: "Copy \(files.count) Paths")) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(files.map(\.path).joined(separator: "\n"), forType: .string)
+            }
+        }
+        menu.addItem(.separator())
+        add(String(localized: "Close \(count) Tabs")) { workspace.closeSelectedTabs(force: true) }
+        add(String(localized: "Close Other Tabs")) { workspace.closeAll(except: documents) }
         return menu
     }
 }

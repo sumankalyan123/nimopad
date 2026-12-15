@@ -5,6 +5,16 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.3.0 — 2026-12-15
+
+Two tabs side by side.
+
+- **Split view.** Press `⌘\` (or the new toolbar button) to open the tab you had before beside the one you're in. Press it again to go back to one side. With a single tab, a new empty tab opens beside it.
+- **Drag a tab onto the editor** to place it: on the right half to open it beside the current tab, or on either side of a split.
+- **Clear focus.** The side you're typing in stays bright and the other is gently dimmed. Click into either side to work there; the status bar and window title follow. `⌥⌘\` moves the focus across, and **Swap Sides** trades their places. Double-click the line between them to make them equal.
+- **Several tabs at once.** **⌘-click** tabs to pick them one by one, **⇧-click** to pick a run. Right-click a picked tab to close, pin, show in Finder or copy the paths of all of them. With two picked, **Show Side by Side** or **Compare These Tabs**. **⌘W** closes the picked tabs.
+- Split view comes back the way you left it the next time you open Nimopad.
+
 ## 0.2.5 — 2026-12-15
 
 - **A welcoming sidebar.** With no folder open, the sidebar shows a clear **Open Folder…** button and a drop zone that lights up when you drag a folder over it. Below it are your recent folders, one click away, and a few tips for working with folders.
