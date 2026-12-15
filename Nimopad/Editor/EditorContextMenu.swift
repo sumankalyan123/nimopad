@@ -52,12 +52,7 @@ extension EditorViewController {
 
         if let kind = previewKind {
             bottom.append(.separator())
-            let name = switch kind {
-            case .markdown: String(localized: "Markdown Preview")
-            case .table: String(localized: "Table Preview")
-            case .tree: String(localized: "JSON Tree")
-            case .picture: String(localized: "SVG Preview")
-            }
+            let name = Self.previewName(kind)
             let title = isShowingPreview ? String(localized: "Hide \(name)") : String(localized: "Show \(name)")
             bottom.append(item(title, #selector(toggleMarkdownPreview(_:)), target: self))
         }
@@ -126,6 +121,26 @@ extension EditorViewController {
         return candidates.lazy.map(\.standardizedFileURL).first { url in
             var isFolder: ObjCBool = false
             return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && !isFolder.boolValue
+        }
+    }
+
+    static func previewName(_ kind: PreviewKind) -> String {
+        switch kind {
+        case .markdown: String(localized: "Markdown Preview")
+        case .table: String(localized: "Table Preview")
+        case .tree: String(localized: "JSON Tree")
+        case .picture: String(localized: "SVG Preview")
+        }
+    }
+
+    /// The preview a file of this name gets (Markdown, CSV, JSON, SVG), judged by its name.
+    static func previewKind(forFileNamed name: String) -> PreviewKind? {
+        if name.lowercased().hasSuffix(".svg") { return .picture }
+        return switch Language.detect(fileName: name, content: "").family {
+        case .markdown: .markdown
+        case .csv: .table
+        case .json: .tree
+        default: nil
         }
     }
 

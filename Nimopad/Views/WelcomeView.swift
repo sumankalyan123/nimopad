@@ -5,6 +5,9 @@ import SwiftUI
 /// Tip: open this file in Xcode and use the canvas (⌥⌘↩) to see it live.
 struct WelcomeView: View {
     var recent: [URL]
+    /// False while the sidebar shows its own "Open a folder" card and recent folders: this
+    /// screen then keeps to files, so nothing is shown twice.
+    var showsFolders = true
     var onNewTab: () -> Void = {}
     var onOpenFile: () -> Void = {}
     var onOpenFolder: () -> Void = {}
@@ -52,7 +55,9 @@ struct WelcomeView: View {
             VStack(alignment: .leading, spacing: 6) {
                 ActionRow(symbol: "square.and.pencil", title: String(localized: "New Tab"), shortcut: "⌘N", action: onNewTab)
                 ActionRow(symbol: "doc", title: String(localized: "Open File…"), shortcut: "⌘O", action: onOpenFile)
-                ActionRow(symbol: "folder", title: String(localized: "Open Folder…"), shortcut: "⇧⌘O", action: onOpenFolder)
+                if showsFolders {
+                    ActionRow(symbol: "folder", title: String(localized: "Open Folder…"), shortcut: "⇧⌘O", action: onOpenFolder)
+                }
                 ActionRow(symbol: "command", title: String(localized: "Command Palette"), shortcut: "⇧⌘P", action: onCommandPalette)
             }
             .padding(.top, 6)
@@ -60,15 +65,17 @@ struct WelcomeView: View {
         .frame(width: 300, alignment: .leading)
     }
 
+    private var shownRecent: [URL] { showsFolders ? recent : recent.filter { !$0.hasDirectoryPath } }
+
     private var recentAndTips: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 8) {
-                SectionTitle("Recent")
-                if recent.isEmpty {
-                    Text("Files and folders you open will show up here.")
+                SectionTitle(showsFolders ? "Recent" : "Recent Files")
+                if shownRecent.isEmpty {
+                    Text(showsFolders ? "Files and folders you open will show up here." : "Files you open will show up here.")
                         .font(.callout).foregroundStyle(.secondary)
                 } else {
-                    ForEach(recent.prefix(7), id: \.self) { url in
+                    ForEach(shownRecent.prefix(7), id: \.self) { url in
                         Button { onOpenRecent(url) } label: {
                             HStack(spacing: 8) {
                                 Image(nsImage: FileIcon.image(for: url, isDirectory: url.hasDirectoryPath, size: 12) ?? NSImage())
@@ -79,7 +86,7 @@ struct WelcomeView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(url.path)
+                        .help(RecentFolderRow.shortPath(url))   // the full path on hover
                     }
                 }
             }
@@ -114,10 +121,9 @@ struct WelcomeView: View {
         .padding(.bottom, 18)
     }
 
+    /// Just the folder it's in ("docs"): the whole path shows on hover.
     private static func shortPath(_ url: URL) -> String {
-        let parent = url.deletingLastPathComponent().path
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return parent.hasPrefix(home) ? "~" + parent.dropFirst(home.count) : parent
+        RecentFolderRow.placeName(of: url)
     }
 }
 
