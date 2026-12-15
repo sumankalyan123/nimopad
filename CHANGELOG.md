@@ -5,6 +5,10 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.3.4 — 2026-12-15
+
+- **Replace is easy to find.** Click the › arrow at the left of the find bar to show the Replace field (or press `⌥⌘F`). Nimopad remembers your choice, so the next `⌘F` opens Find with Replace the same way. The Replace field now lines up under the Find field.
+
 ## 0.3.3 — 2026-12-15
 
 - **Choose what a click in the sidebar does** (Settings ▸ Files ▸ Tabs):
