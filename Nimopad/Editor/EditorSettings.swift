@@ -23,6 +23,7 @@ enum EditorSettings {
         static let opensLogsInViewer = "opensLogsInViewer"
         static let sidebarShowsOpenTabs = "sidebarShowsOpenTabs"
         static let sidebarFollowsActiveFile = "sidebarFollowsActiveFile"
+        static let sidebarClick = "sidebarClick"
     }
 
     static func registerDefaults() {
@@ -41,6 +42,7 @@ enum EditorSettings {
             Key.largeFileMB: 50,
             Key.sidebarShowsOpenTabs: true,
             Key.sidebarFollowsActiveFile: true,
+            Key.sidebarClick: SidebarClick.preview.rawValue,
         ])
     }
 
@@ -105,6 +107,33 @@ enum EditorSettings {
         set { set(newValue, Key.sidebarShowsOpenTabs) }
     }
     /// Switching tabs expands the folder tree to the file and highlights it.
+    /// What clicking a file in the sidebar does.
+    enum SidebarClick: String, CaseIterable {
+        /// A single click shows it in a preview tab (italic) that the next single click
+        /// replaces; a double-click keeps it (VS Code, Sublime Text). The default.
+        case preview
+        /// A single click opens it in a tab of its own.
+        case openTab
+        /// A single click only selects it; a double-click opens it in a tab of its own
+        /// (Notepad++'s Folder as Workspace).
+        case doubleClick
+    }
+
+    static var sidebarClick: SidebarClick {
+        get { SidebarClick(rawValue: UserDefaults.standard.string(forKey: Key.sidebarClick) ?? "") ?? .preview }
+        set {
+            set(newValue.rawValue, Key.sidebarClick)
+            // No more preview tabs: the one open now stays, like any other tab.
+            if newValue != .preview, let workspace = WorkspaceWindowController.sharedIfCreated,
+               let preview = workspace.tabs.first(where: { workspace.isPreview($0) }) {
+                workspace.makePermanent(preview)
+            }
+        }
+    }
+
+    /// Single clicks open preview tabs.
+    static var previewTabs: Bool { sidebarClick == .preview }
+
     static var sidebarFollowsActiveFile: Bool {
         get { UserDefaults.standard.bool(forKey: Key.sidebarFollowsActiveFile) }
         set { set(newValue, Key.sidebarFollowsActiveFile) }

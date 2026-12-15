@@ -388,7 +388,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         guard row >= 0 else { return }
         let item = outlineView.item(atRow: row)
         if let match = item as? FilterMatch {
-            workspace?.openFile(match.url, preview: true)
+            openOnSingleClick(match.url)
         } else if let document = item as? TextDocument {
             workspace?.activate(document)
         } else if item is SidebarSection || (item as? FileNode)?.parent == nil && item is FileNode {
@@ -397,8 +397,18 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             if node.isDirectory {
                 if outlineView.isItemExpanded(node) { outlineView.collapseItem(node) } else { outlineView.expandItem(node) }
             } else {
-                workspace?.openFile(node.url, preview: true)
+                openOnSingleClick(node.url)
             }
+        }
+    }
+
+    /// A single click on a file: a preview tab, a tab of its own, or (when files open on a
+    /// double-click) nothing but the selection — as Settings ▸ Files says.
+    func openOnSingleClick(_ url: URL) {
+        switch EditorSettings.sidebarClick {
+        case .preview: workspace?.openFile(url, preview: true)
+        case .openTab: workspace?.openFile(url, preview: false)
+        case .doubleClick: break
         }
     }
 

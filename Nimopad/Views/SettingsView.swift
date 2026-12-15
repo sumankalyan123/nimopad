@@ -23,7 +23,17 @@ struct SettingsView: View {
     @State private var largeFileMB = EditorSettings.largeFileThresholdMB
     @State private var sidebarShowsOpenTabs = EditorSettings.sidebarShowsOpenTabs
     @State private var sidebarFollowsActiveFile = EditorSettings.sidebarFollowsActiveFile
+    @State private var sidebarClick = EditorSettings.sidebarClick
     private let fonts = EditorSettings.monospacedFontFamilies
+
+    /// The note under "Clicking a file in the sidebar".
+    private static func sidebarClickNote(_ click: EditorSettings.SidebarClick) -> String {
+        switch click {
+        case .preview: String(localized: "A preview tab (its name in italics) is replaced by the next file you click, so browsing doesn't pile up tabs. Double-click a file, or edit it, to keep its tab.")
+        case .openTab: String(localized: "Every file you click gets a tab of its own and stays open.")
+        case .doubleClick: String(localized: "A click only selects a file; double-click it (or press Return) to open it in a tab of its own, as in Notepad++.")
+        }
+    }
 
     var body: some View {
         TabView {
@@ -100,6 +110,20 @@ struct SettingsView: View {
                     Text("Large files and logs")
                 } footer: {
                     Text("Big files open instantly in a fast read-only viewer with Find and Go to Line. Logs also get Follow (new lines as they're written), Filter, Jump to Time and coloured errors and warnings. Click “Open as Text” there to edit one anyway.")
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Picker("Clicking a file in the sidebar", selection: $sidebarClick) {
+                        Text("Shows a preview; double-click keeps it").tag(EditorSettings.SidebarClick.preview)
+                        Text("Opens it in a new tab").tag(EditorSettings.SidebarClick.openTab)
+                        Text("Selects it; double-click opens it").tag(EditorSettings.SidebarClick.doubleClick)
+                    }
+                    .onChange(of: sidebarClick) { _, value in EditorSettings.sidebarClick = value }
+                } header: {
+                    Text("Tabs")
+                } footer: {
+                    Text(Self.sidebarClickNote(sidebarClick))
                         .foregroundStyle(.secondary)
                 }
 
