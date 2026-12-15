@@ -247,6 +247,9 @@
     "Bring All to Front" : {
 
     },
+    "Browse its files here, filter them with ⌥⌘O and search inside them with ⇧⌘F." : {
+
+    },
     "Byte Order Mark" : {
 
     },
@@ -254,6 +257,12 @@
 
     },
     "Change %lld of %lld" : {
+
+    },
+    "Changes the selected text" : {
+
+    },
+    "Changes the whole file" : {
 
     },
     "Check All" : {
@@ -379,10 +388,22 @@
     "Copy (⌘C)" : {
 
     },
+    "Copy %@ Lines" : {
+
+    },
     "Copy Command" : {
 
     },
+    "Copy File Path" : {
+
+    },
     "Copy Image" : {
+
+    },
+    "Copy Line" : {
+
+    },
+    "Copy Link" : {
 
     },
     "Copy Path" : {
@@ -430,9 +451,6 @@
     "Download and install updates in the background" : {
 
     },
-    "Drop a folder here, or" : {
-
-    },
     "e.g. 120 or 120:8" : {
 
     },
@@ -469,6 +487,9 @@
     "Files you open keep their own indentation — Nimopad detects it." : {
 
     },
+    "Files you open will show up here." : {
+
+    },
     "Filter files" : {
 
     },
@@ -488,6 +509,12 @@
 
     },
     "Find" : {
+
+    },
+    "Find %@" : {
+
+    },
+    "Find %@ in Files" : {
 
     },
     "Find and Replace" : {
@@ -593,6 +620,12 @@
 
     },
     "Hexadecimal" : {
+
+    },
+    "Hide %@" : {
+
+    },
+    "Hide Lines Like This" : {
 
     },
     "Hide matching lines" : {
@@ -719,6 +752,12 @@
 
     },
     "Last checked %@. New versions are installed only if they're signed by Nimopad." : {
+
+    },
+    "Leave Out “%@”" : {
+
+    },
+    "Leave Out All .%@ Files" : {
 
     },
     "Left side" : {
@@ -874,9 +913,6 @@
     "No files match “%@”" : {
 
     },
-    "No folder open" : {
-
-    },
     "No matches in %@ file%@" : {
 
     },
@@ -937,10 +973,29 @@
     "Open .log files in the log viewer" : {
 
     },
+    "Open “%@”" : {
+
+    },
     "Open “%@” as text?" : {
 
     },
+    "Open “%@” at Line %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open “%1$@” at Line %2$lld"
+          }
+        }
+      }
+    },
+    "Open %@" : {
+
+    },
     "Open a File or Folder (⌘O)" : {
+
+    },
+    "Open a folder" : {
 
     },
     "Open as Tab" : {
@@ -964,6 +1019,9 @@
     "Open in Nimopad" : {
 
     },
+    "Open Link" : {
+
+    },
     "Open read-only when larger than" : {
 
     },
@@ -974,6 +1032,9 @@
 
     },
     "Open tabs and folders" : {
+
+    },
+    "Open with %@" : {
 
     },
     "Open…" : {
@@ -989,6 +1050,9 @@
 
     },
     "Opens files in Nimopad tabs." : {
+
+    },
+    "or drop a folder here" : {
 
     },
     "Outdent" : {
@@ -1103,6 +1167,9 @@
 
     },
     "Recent" : {
+
+    },
+    "RECENT FOLDERS" : {
 
     },
     "Record a macro (⌃⇧P plays it)" : {
@@ -1317,6 +1384,9 @@
     "Select All" : {
 
     },
+    "Select All %@" : {
+
+    },
     "Select All Occurrences" : {
 
     },
@@ -1344,10 +1414,16 @@
     "Shift Right (⌘])" : {
 
     },
+    "Show %@" : {
+
+    },
     "Show a folder's files in the sidebar (⇧⌘O)" : {
 
     },
     "Show All" : {
+
+    },
+    "Show All Lines" : {
 
     },
     "Show in Finder" : {
@@ -1372,6 +1448,9 @@
 
     },
     "Show Next Tab" : {
+
+    },
+    "Show Only Lines Like This" : {
 
     },
     "Show Open Tabs" : {
@@ -1474,6 +1553,9 @@
 
     },
     "Text encoding" : {
+
+    },
+    "Text Tools" : {
 
     },
     "That's too many files to open as tabs. Files that are open change in their tabs; the others are changed directly on disk. You can put them back with Undo Replace (until you search again)." : {

@@ -187,10 +187,20 @@ final class WorkspaceContentViewController: NSViewController {
         editorHost.layoutSubtreeIfNeeded()
     }
 
+    /// Whether the start screen offers folders (tests).
+    var welcomeShowsFolders: Bool { welcome.rootView.showsFolders }
+
+    /// Redraws the start screen if it's showing (the sidebar came or went, a folder opened…).
+    func refreshWelcomeIfShowing() {
+        if !welcome.isHidden { refreshWelcome() }
+    }
+
     private func refreshWelcome() {
         let workspace = WorkspaceWindowController.shared
         welcome.rootView = WelcomeView(
             recent: NSDocumentController.shared.recentDocumentURLs,
+            // The sidebar's "Open a folder" card already offers folders.
+            showsFolders: !(workspace.isSidebarVisible && workspace.folders.isEmpty),
             onNewTab: { NSDocumentController.shared.newDocument(nil) },
             onOpenFile: { NSDocumentController.shared.openDocument(nil) },
             onOpenFolder: { workspace.openFolderPanel(nil) },
@@ -625,6 +635,14 @@ enum TabMenu {
         let menu = NSMenu()
         func add(_ title: String, _ handler: @escaping () -> Void) {
             menu.addItem(ClosureMenuItem(title: title, handler: handler))
+        }
+        if let editor = document.editor, let kind = editor.previewKind {
+            let name = EditorViewController.previewName(kind)
+            add(editor.isShowingPreview ? String(localized: "Hide \(name)") : String(localized: "Show \(name)")) {
+                workspace.activate(document)
+                editor.setPreviewVisible(!editor.isShowingPreview)
+            }
+            menu.addItem(.separator())
         }
         add(document.isPinned ? String(localized: "Unpin Tab") : String(localized: "Pin Tab")) { workspace.togglePin(document) }
         if workspace.isPreview(document) { add(String(localized: "Keep Open")) { workspace.makePermanent(document) } }

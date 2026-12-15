@@ -5,6 +5,12 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.2.5 — 2026-12-15
+
+- **A welcoming sidebar.** With no folder open, the sidebar shows a clear **Open Folder…** button and a drop zone that lights up when you drag a folder over it. Below it are your recent folders, one click away.
+- **Nothing shown twice:** while the sidebar offers folders, the start screen sticks to files (Recent Files, New Tab, Open File). Hide the sidebar and the start screen offers folders again.
+- **Open with Preview** in the sidebar's right-click menu for Markdown, CSV, JSON and SVG files. A tab's right-click menu can show or hide its preview too.
+
 ## 0.2.4 — 2026-12-15
 
 Right-click menus where you need them.

@@ -73,8 +73,9 @@ final class MacroRecorder {
         guard let action, isRecording(recordingView), !Self.ignoredActions.contains(action),
               let view = recordingView, view.window?.firstResponder === view else { return }
         let selector = NSSelectorFromString(action)
-        let target = NSApp.target(forAction: selector, to: nil, from: nil)
-            ?? (view.responds(to: selector) ? view : (view.delegate as? NSObject).flatMap { $0.responds(to: selector) ? $0 : nil })
+        let fallback: NSObject? = view.responds(to: selector) ? view
+            : (view.delegate as? NSObject).flatMap { $0.responds(to: selector) ? $0 : nil }
+        let target: Any? = NSApp.target(forAction: selector, to: nil, from: nil) ?? fallback
         guard target is EditorTextView || target is EditorViewController else { return }
         current.append(.action(action, tag: tag, object: object))
     }

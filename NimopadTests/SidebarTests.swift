@@ -307,10 +307,56 @@ final class SidebarTests: XCTestCase {
         XCTAssertTrue(text.contains("isn't a valid regular expression"), text)
     }
 
-    func testEmptySidebarOffersToOpenAFolder() {
+    func testEmptySidebarOffersToOpenAFolder() throws {
         for folder in workspace.folders { workspace.closeFolder(folder) }
         let placeholders = (0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) as? SidebarPlaceholder }
         XCTAssertEqual(placeholders.map(\.kind), [.noFolder])
+        let row = outline.row(forItem: try XCTUnwrap(placeholders.first))
+        let empty = try XCTUnwrap(outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? SidebarEmptyState)
+        XCTAssertEqual(empty.openButtonForTesting.title, "Open Folder…")
+    }
+
+    func testEmptySidebarListsRecentFoldersAndOpensThem() throws {
+        for folder in workspace.folders { workspace.closeFolder(folder) }
+        NSDocumentController.shared.noteNewRecentDocumentURL(folder)
+        let empty = SidebarEmptyState(recent: SidebarEmptyState.recentFolders)
+        let rows = empty.recentRowsForTesting
+        XCTAssertEqual(rows.first?.url.standardizedFileURL.path, folder.standardizedFileURL.path, "the newest first")
+        XCTAssertLessThanOrEqual(rows.count, SidebarEmptyState.maxRecent)
+        var opened: [URL] = []
+        empty.onOpen = { opened += $0 }
+        XCTAssertTrue(rows[0].accessibilityPerformPress())
+        XCTAssertEqual(opened.map(\.lastPathComponent), [folder.lastPathComponent])
+        XCTAssertEqual(SidebarEmptyState.height(recentCount: 0), 244)
+        XCTAssertGreaterThan(SidebarEmptyState.height(recentCount: 3), SidebarEmptyState.height(recentCount: 1))
+    }
+
+    func testStartScreenLeavesFoldersToTheSidebar() throws {
+        for case let document as TextDocument in NSDocumentController.shared.documents { document.close() }
+        for open in workspace.folders { workspace.closeFolder(open) }
+        workspace.showWelcome()
+        workspace.showSidebar()
+        XCTAssertTrue(workspace.isSidebarVisible)
+        XCTAssertFalse(workspace.content.welcomeShowsFolders, "the sidebar's card has Open Folder and recent folders")
+        _ = try open()
+        XCTAssertTrue(workspace.content.welcomeShowsFolders, "a folder is open: the card is gone")
+    }
+
+    func testFileMenuOffersToOpenWithPreview() throws {
+        let root = try open().root
+        sidebar.outlineView.expandItem(root)
+        let readme = try XCTUnwrap(root.child(named: "README.md"))
+        let menu = NSMenu()
+        sidebar.menuItemsForTesting(menu, item: readme)
+        let item = try XCTUnwrap(menu.items.first { $0.title == "Open with Markdown Preview" })
+        NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item)
+        let editor = try XCTUnwrap(workspace.activeDocument?.editor)
+        XCTAssertEqual(workspace.activeDocument?.fileURL?.lastPathComponent, "README.md")
+        XCTAssertTrue(editor.isShowingPreview)
+        let app = try XCTUnwrap(node("src/app.py", in: root))
+        let other = NSMenu()
+        sidebar.menuItemsForTesting(other, item: app)
+        XCTAssertFalse(other.items.contains { $0.title.hasPrefix("Open with") }, "no preview for Python")
     }
 
     // MARK: Layout

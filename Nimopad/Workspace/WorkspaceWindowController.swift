@@ -18,6 +18,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     let content = WorkspaceContentViewController()
     private let splitViewController = NSSplitViewController()
     private var sidebarItem: NSSplitViewItem!
+    /// The start screen shows folders only while the sidebar can't (it's hidden).
+    private var sidebarCollapseObservation: NSKeyValueObservation?
 
     private(set) var tabs: [TextDocument] = []
     private(set) weak var activeDocument: TextDocument?
@@ -77,6 +79,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         // Our own split view, so the line between sidebar and editor is the theme's.
         splitViewController.splitView = WorkspaceSplitView()
         sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
+        sidebarCollapseObservation = sidebarItem.observe(\.isCollapsed) { [weak self] _, _ in
+            Task { @MainActor in self?.content.refreshWelcomeIfShowing() }
+        }
         sidebarItem.minimumThickness = 170
         sidebarItem.maximumThickness = 460
         sidebarItem.canCollapse = true
@@ -418,6 +423,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
     }
 
+    /// Opens the file with its preview showing (Markdown, a CSV table, a JSON tree, an SVG).
+    @discardableResult
+    func openWithPreview(_ url: URL) -> TextDocument? {
+        let document = openFile(url, preview: false)
+        if let editor = document?.editor, editor.previewKind != nil, !editor.isShowingPreview { editor.setPreviewVisible(true) }
+        return document
+    }
+
     @discardableResult
     func openFile(_ url: URL, preview: Bool = false, reportErrors: Bool = true) -> TextDocument? {
         if let existing = openDocument(for: url) {
@@ -454,6 +467,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         sidebar.reloadFolders(expanding: folder.root)
         NSDocumentController.shared.noteNewRecentDocumentURL(url)
         updateWindowTitle()
+        content.refreshWelcomeIfShowing()
         SessionManager.shared.stateDidChange()
         return folder
     }
@@ -463,6 +477,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         folder.stopAccessing()
         sidebar.reloadFolders(expanding: nil)
         updateWindowTitle()
+        content.refreshWelcomeIfShowing()
         SessionManager.shared.stateDidChange()
     }
 

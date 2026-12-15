@@ -525,7 +525,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if isHeader(item) { return SidebarMetrics.headerHeight }
         if let placeholder = item as? SidebarPlaceholder {
             switch placeholder.kind {
-            case .noFolder: return 92
+            case .noFolder: return SidebarEmptyState.height(recentCount: SidebarEmptyState.recentFolders.count)
             case .noMatches: return 74          // the message and a hint below it
             default: return 36
             }
@@ -542,8 +542,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if let placeholder = item as? SidebarPlaceholder {
             switch placeholder.kind {
             case .noFolder:
-                return SidebarMessageCell(text: String(localized: "No folder open"), detail: String(localized: "Drop a folder here, or"),
-                                          showsButton: true) { [weak self] in self?.workspace?.openFolderPanel(nil) }
+                let empty = SidebarEmptyState(recent: SidebarEmptyState.recentFolders)
+                empty.onOpenFolder = { [weak self] in self?.workspace?.openFolderPanel(nil) }
+                empty.onOpen = { [weak self] urls in self?.workspace?.open(urls) }
+                return empty
             case .noMatches:
                 let detail = parsedQuery.invalidPattern.map { String(localized: "“\($0)” isn't a valid regular expression yet.") }
                     ?? String(localized: "Try *.swift, .md, two words in any order, ^start, end$, /regex/ or !word to leave files out.")
@@ -748,8 +750,14 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        fillMenu(menu, for: outlineView.item(atRow: outlineView.clickedRow))
+    }
+
+    func menuItemsForTesting(_ menu: NSMenu, item: Any?) { fillMenu(menu, for: item) }
+
+    /// The right-click menu for a row (`item` nil: the empty space below the rows).
+    private func fillMenu(_ menu: NSMenu, for item: Any?) {
         guard let workspace else { return }
-        let item = outlineView.item(atRow: outlineView.clickedRow)
         func add(_ title: String, _ symbol: String? = nil, key: String = "", _ handler: @escaping () -> Void) {
             let entry = ClosureMenuItem(title: title, handler: handler)
             if let symbol { entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
@@ -763,6 +771,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             }
         } else if let match = item as? FilterMatch {
             add("Open") { workspace.openFile(match.url, preview: false) }
+            if let kind = EditorViewController.previewKind(forFileNamed: match.url.lastPathComponent) {
+                add(String(localized: "Open with \(EditorViewController.previewName(kind))"), "eye") { workspace.openWithPreview(match.url) }
+            }
             add("Reveal in Folder") { [weak self] in self?.clearFilter(); self?.reveal(url: match.url) }
             menu.addItem(.separator())
             add("Show in Finder", "folder") { NSWorkspace.shared.activateFileViewerSelecting([match.url]) }
@@ -773,6 +784,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             let root = rootFolder(of: node)
             if !node.isDirectory {
                 add("Open") { workspace.openFile(node.url, preview: false) }
+                if let kind = EditorViewController.previewKind(forFileNamed: node.name) {
+                    add(String(localized: "Open with \(EditorViewController.previewName(kind))"), "eye") { workspace.openWithPreview(node.url) }
+                }
                 menu.addItem(.separator())
             }
             add("New File…", "doc.badge.plus") { [weak self] in self?.newFile(in: folder) }
