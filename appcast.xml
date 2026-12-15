@@ -6,6 +6,22 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.2.4</title>
+      <pubDate>Tue, 15 Dec 2026 02:33:30 GMT</pubDate>
+      <sparkle:version>95</sparkle:version>
+      <sparkle:shortVersionString>0.2.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>Right-click menus where you need them.</p>
+<ul>
+<li><b>In the editor:</b> right-click a file path such as <code>src/app.py:42</code> to open it at that line, or a web link to open or copy it. With text selected, find it in the file or in all files, or select every copy of it. The text tools are in a submenu and work on the selection, or on the whole file when nothing is selected. Also here: Indent, Outdent, Go to Line, the preview for this file type, Copy File Path, Show in Finder and Reveal in Sidebar. Font, Speech and other items meant for documents are gone; Spelling stays in Markdown and plain text.</li>
+<li><b>In the log viewer:</b> Copy Line, and <b>Show Only</b> or <b>Hide Lines Like This</b>. &quot;Like this&quot; means the same message even when its numbers, times or ids differ, so one timeout finds them all.</li>
+<li><b>In Find in Files results:</b> Open, Copy Line, Copy Path, Show in Finder, and <b>Leave Out</b> a file or a whole file type from the search.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.2.4/Nimopad-0.2.4.dmg" type="application/octet-stream" sparkle:edSignature="WYGZwe0r8StY39OGnDWKTpf+mDr61PV7UrluB2Ywk37oaRIog7xQy5bfs1gI4AFj+ptNLEefr06ty3HhEE35CA==" length="4800667" />
+    </item>
+    <item>
       <title>Nimopad 0.2.3</title>
       <pubDate>Tue, 15 Dec 2026 02:15:13 GMT</pubDate>
       <sparkle:version>91</sparkle:version>
