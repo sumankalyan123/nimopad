@@ -5,6 +5,20 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.3.2 — 2026-12-15
+
+Code folding, and richer colours for web pages.
+
+- **Code folding in every language.** Click the arrow beside a line number to collapse a block to its first line and a `⋯`; click the arrow or the `⋯` to open it again. Nimopad knows the blocks of each language:
+  - braces and brackets in code, JSON and CSS;
+  - tags in HTML and XML;
+  - sections under each heading in Markdown, and fenced code;
+  - comments that run over several lines;
+  - indentation in Python, YAML and plain text.
+- **Fold and unfold from the keyboard:** View ▸ Code Folding has Fold (`⌥⌘[`), Unfold (`⌥⌘]`), Fold All and Unfold All. Your text is never changed. Moving the cursor into a folded block, or Find landing there, opens it.
+- **HTML pages in full colour.** CSS inside `<style>` and JavaScript inside `<script>` are coloured as CSS and JavaScript, and so is the CSS in `style="…"` attributes.
+- CSS rules written on one line (`p { color: red; }`) now colour their properties too.
+
 ## 0.3.1 — 2026-12-15
 
 - **`⌘K` opens the command palette.** `⇧⌘P` still works too.

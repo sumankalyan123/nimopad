@@ -139,7 +139,7 @@ struct LexerTests {
         // Inside a comment that spans lines, "name: value;" is still comment text.
         let inComment = lex("/* notes\n  color: red;\n*/\na { color: blue; }", .css)
         #expect(kind(of: "  color: red;", in: inComment) == .comment)
-        #expect(!inComment.contains { $0.1 == .property }, "nothing inside the comment is coloured as a property")
+        #expect(inComment.filter { $0.1 == .property }.count == 1, "only the rule after the comment has a property")
     }
 
     @Test("Markdown: headings, code fences, inline styles, links")
@@ -218,5 +218,59 @@ struct LexerTests {
             _ = cache.state(atLine: 49_999, lexer: Lexer(language: .javascript), text: text, lines: lines)
         }
         #expect(elapsed < budget(.seconds(2)), "took \(elapsed)")
+    }
+
+    @Test("HTML: CSS inside <style> and JavaScript inside <script> are coloured as such")
+    func htmlEmbedsCSSAndJavaScript() throws {
+        let html = try #require(Language.with(id: "html"))
+        let page = """
+        <html><head>
+        <style type="text/css">
+          body { color: #ff0000; }
+          /* a comment
+             over two lines */
+        </style>
+        <script>const answer = 42; // done
+        let s = "</p>";</script>
+        <p class="x">const</p>
+        </head></html>
+        """
+        let t = lex(page, html)
+        #expect(kind(of: "color", in: t) == .property, "CSS property")
+        #expect(kind(of: "#ff0000", in: t) == .number, "CSS colour")
+        #expect(t.contains { $0.0.hasPrefix("/* a comment") && $0.1 == .comment })
+        #expect(t.contains { $0.0.hasSuffix("two lines */") && $0.1 == .comment }, "a comment over lines")
+        #expect(kind(of: "const", in: t) == .keyword, "JavaScript keyword")
+        #expect(kind(of: "42", in: t) == .number)
+        #expect(kind(of: "// done", in: t) == .comment)
+        #expect(kind(of: "\"</p>\"", in: t) == .string)
+        // After </script>, back to HTML: the tag and attribute are coloured, plain text isn't.
+        #expect(t.contains { $0.0 == "</script" && $0.1 == .tag })
+        #expect(kind(of: "class", in: t) == .attribute)
+        #expect(t.filter { $0.0 == "const" }.count == 1, "the word in <p> stays text")
+    }
+
+    @Test("HTML: CSS inside style=\"…\" attributes")
+    func styleAttribute() throws {
+        let html = try #require(Language.with(id: "html"))
+        let t = lex("<div id=\"x\" style=\"width: 1200px; height: 576px\"></div>", html)
+        #expect(kind(of: "width", in: t) == .property)
+        #expect(kind(of: "height", in: t) == .property)
+        #expect(kind(of: "1200px", in: t) == .number)
+        #expect(kind(of: "\"x\"", in: t) == .string, "other attributes stay strings")
+        #expect(t.contains { $0.0 == "></div" || $0.0 == "</div" })
+    }
+
+    @Test("XML has no <style> or <script> magic; <script/> and <STYLE> are handled")
+    func embeddedEdges() throws {
+        let xml = try #require(Language.with(id: "xml"))
+        let x = lex("<script>const a = 1;</script>", xml)
+        #expect(kind(of: "const", in: x) == nil)
+        let html = try #require(Language.with(id: "html"))
+        let selfClosing = lex("<script src=\"a.js\"/><p>let</p>", html)
+        #expect(kind(of: "let", in: selfClosing) == nil, "nothing embedded after <script … />")
+        let upper = lex("<STYLE>a { margin: 0 }</STYLE><b>x</b>", html)
+        #expect(kind(of: "margin", in: upper) == .property)
+        #expect(upper.contains { $0.0 == "<b" && $0.1 == .tag })
     }
 }

@@ -301,7 +301,20 @@ final class EditorTextView: NSTextView {
         }
     }
 
+    /// A fold's ⋯ pill was clicked open.
+    var onFoldsChanged: (() -> Void)?
+
     override func mouseDown(with event: NSEvent) {
+        // A click on a fold's ⋯ pill opens it.
+        if let layout = layoutManager as? EditorLayoutManager {
+            let point = convert(event.locationInWindow, from: nil)
+            let inContainer = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+            if let fold = layout.fold(atMarker: inContainer) {
+                layout.unfoldOutermost(in: fold)
+                onFoldsChanged?()
+                return
+            }
+        }
         let flags = event.modifierFlags
         guard flags.contains(.option), !flags.contains(.command), !flags.contains(.shift), event.clickCount == 1 else {
             super.mouseDown(with: event)

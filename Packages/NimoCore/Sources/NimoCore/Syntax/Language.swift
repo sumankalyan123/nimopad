@@ -22,13 +22,28 @@ public struct Token: Sendable, Equatable, CustomStringConvertible {
 
 /// Lexer state carried from the end of one line to the start of the next
 /// (for things that span lines: block comments, triple-quoted strings, fenced code…).
-public enum LexState: Sendable, Hashable {
+public indirect enum LexState: Sendable, Hashable {
     case normal
     case blockComment(Int)    // index into Language.blockComments
     case string(Int)          // index into Language.strings (multi-line ones)
     case markdownFence
     case markupComment
     case markupTag
+    /// Inside an HTML `<style …` or `<script …` start tag: its content follows the `>`.
+    case markupTagOpening(EmbeddedLanguage)
+    /// CSS inside `<style>`, JavaScript inside `<script>`: the inner lexer's own state.
+    case embedded(EmbeddedLanguage, LexState)
+}
+
+/// A language written inside HTML.
+public enum EmbeddedLanguage: Sendable, Hashable {
+    case css, javaScript
+
+    /// The tag that holds it.
+    var tagName: String { self == .css ? "style" : "script" }
+    var language: Language { self == .css ? Self.cssLanguage : Self.javaScriptLanguage }
+    private static let cssLanguage = Language.with(id: "css") ?? .plain
+    private static let javaScriptLanguage = Language.with(id: "javascript") ?? .plain
 }
 
 /// How the lexer treats a language.
