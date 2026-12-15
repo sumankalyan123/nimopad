@@ -14,7 +14,7 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     # The version people see (major.minor.fix). Raise it for each release — see docs/05-releasing.md.
-    MARKETING_VERSION: "0.3.1"
+    MARKETING_VERSION: "0.3.2"
     # The build number. tools/release.sh sets it to the number of git commits, so it only goes up.
     CURRENT_PROJECT_VERSION: "1"
     # "Sign to Run Locally" for now. tools/release.sh signs with your Developer ID once you have one.

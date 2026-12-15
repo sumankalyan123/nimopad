@@ -188,6 +188,10 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if workspace.activeDocument != nil {
             app(workspace.isSplit ? "Close Split View" : "Split Editor", "View") { workspace.toggleSplitEditor(nil) }
         }
+        if editable {
+            app("Fold All", "Code Folding") { workspace.activeDocument?.editor?.foldAll(nil) }
+            app("Unfold All", "Code Folding") { workspace.activeDocument?.editor?.unfoldAll(nil) }
+        }
         if workspace.isSplit {
             app("Focus Other Side", "View") { workspace.focusOtherSide(nil) }
             app("Swap Sides", "View") { workspace.swapSides() }

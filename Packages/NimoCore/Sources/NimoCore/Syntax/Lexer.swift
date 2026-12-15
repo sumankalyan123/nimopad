@@ -277,7 +277,23 @@ public struct Lexer: Sendable {
         var state = state
         var i = 0
         let n = s.count
+        var lastAttribute = ""
         while i < n {
+            if case .embedded(let embedded, let inner) = state {
+                // CSS / JavaScript up to its closing tag, coloured by its own lexer.
+                let close = closingTag(embedded.tagName, in: s, from: i)
+                let stop = close ?? n
+                if stop > i {
+                    let (innerTokens, innerEnd) = Lexer(language: embedded.language)
+                        .tokenize(s.text, line: NSRange(location: s.base + i, length: stop - i), state: inner)
+                    tokens += innerTokens
+                    state = close == nil ? .embedded(embedded, innerEnd) : .normal
+                } else {
+                    state = .normal
+                }
+                i = stop
+                continue
+            }
             if state == .markupComment {
                 if let end = s.find("-->", from: i) {
                     tokens.append(s.token(i, end + 3, .comment))
@@ -289,18 +305,31 @@ public struct Lexer: Sendable {
                 }
                 continue
             }
-            if state == .markupTag {
+            var opening: EmbeddedLanguage?
+            if case .markupTagOpening(let embedded) = state { opening = embedded }
+            if state == .markupTag || opening != nil {
                 let c = s[i]
                 if c == 0x3E || (c == 0x2F && i + 1 < n && s[i + 1] == 0x3E) || (c == 0x3F && i + 1 < n && s[i + 1] == 0x3E) {
                     let length = c == 0x3E ? 1 : 2
                     tokens.append(s.token(i, i + length, .tag))
                     i += length
-                    state = .normal
+                    // `<style>` / `<script>` (not `<script … />`): their content comes next.
+                    if let opening, length == 1 { state = .embedded(opening, .normal) } else { state = .normal }
                     continue
                 }
                 if c == 0x22 || c == 0x27 {
-                    let end = s.find(String(UnicodeScalar(c)!), from: i + 1).map { $0 + 1 } ?? n
-                    tokens.append(s.token(i, end, .string))
+                    let close = s.find(String(UnicodeScalar(c)!), from: i + 1)
+                    let end = close.map { $0 + 1 } ?? n
+                    if let close, close > i + 1, language.id == "html", lastAttribute == "style" {
+                        // style="width: 10px; color: red": CSS between the quotes.
+                        tokens.append(s.token(i, i + 1, .string))
+                        tokens += Lexer(language: EmbeddedLanguage.css.language)
+                            .tokenize(s.text, line: NSRange(location: s.base + i + 1, length: close - i - 1), state: .normal).tokens
+                        tokens.append(s.token(close, close + 1, .string))
+                    } else {
+                        tokens.append(s.token(i, end, .string))
+                    }
+                    lastAttribute = ""
                     i = end
                     continue
                 }
@@ -308,6 +337,7 @@ public struct Lexer: Sendable {
                     var end = i + 1
                     while end < n, isIdentPart(s[end]) || s[end] == 0x2D || s[end] == 0x3A || s[end] == 0x2E { end += 1 }
                     tokens.append(s.token(i, end, .attribute))
+                    lastAttribute = s.string(i, end).lowercased()
                     i = end
                     continue
                 }
@@ -322,10 +352,18 @@ public struct Lexer: Sendable {
             if s[i] == 0x3C, i + 1 < n, isIdentStart(s[i + 1]) || s[i + 1] == 0x2F || s[i + 1] == 0x21 || s[i + 1] == 0x3F {
                 var end = i + 1
                 if s[end] == 0x2F || s[end] == 0x21 || s[end] == 0x3F { end += 1 }
+                let nameStart = i + 1
                 while end < n, isIdentPart(s[end]) || s[end] == 0x2D || s[end] == 0x3A || s[end] == 0x2E { end += 1 }
                 tokens.append(s.token(i, end, .tag))
-                i = end
                 state = .markupTag
+                if language.id == "html", end > nameStart, s[nameStart] != 0x2F {
+                    switch s.string(nameStart, end).lowercased() {
+                    case "style": state = .markupTagOpening(.css)
+                    case "script": state = .markupTagOpening(.javaScript)
+                    default: break
+                    }
+                }
+                i = end
                 continue
             }
             if s[i] == 0x26, let semi = s.find(";", from: i), semi - i < 12 {                 // &amp;
@@ -338,26 +376,65 @@ public struct Lexer: Sendable {
         return (tokens, state)
     }
 
+    /// Where `</name` starts (any letter case), from `from` on this line.
+    private func closingTag(_ name: String, in s: LineScanner, from: Int) -> Int? {
+        let units = Array(name.utf16)
+        var i = from
+        while i + 1 + units.count < s.count {
+            if s[i] == 0x3C, s[i + 1] == 0x2F {
+                var matched = true
+                for (offset, unit) in units.enumerated() {
+                    var c = s[i + 2 + offset]
+                    if c >= 0x41, c <= 0x5A { c += 0x20 }
+                    if c != unit { matched = false; break }
+                }
+                if matched {
+                    let after = i + 2 + units.count
+                    if after >= s.count || !isIdentPart(s[after]) { return i }
+                }
+            }
+            i += 1
+        }
+        return nil
+    }
+
     // MARK: CSS
 
     private func cssLine(_ s: inout LineScanner, state: LexState) -> ([Token], LexState) {
         var (tokens, end) = codeLine(&s, state: state)
-        // Properties: "name:" followed by a value (not "a:hover" selectors — those have no space/value after ':' within a rule line ending in ';' or '{')
+        // Properties: "name:" followed by a value. At the start of a line only when the line
+        // isn't a selector ("a:hover {"); right after "{" or ";" always ("p { color: red; }").
         let n = s.count
+        let line = s.string(0, n)
+        let lineIsDeclaration = line.contains(";") || !line.contains("{")
+        func inCommentOrString(_ at: Int) -> Bool {
+            let location = s.base + at
+            return tokens.contains { ($0.kind == .comment || $0.kind == .string)
+                                     && $0.location <= location && location < $0.location + $0.length }
+        }
         var i = 0
-        while i < n, isSpace(s[i]) { i += 1 }
-        var keyEnd = i
-        while keyEnd < n, isIdentPart(s[keyEnd]) || s[keyEnd] == 0x2D { keyEnd += 1 }
-        // …but not inside a comment or string (e.g. the middle of a multi-line /* … */).
-        let start = s.base + i
-        if keyEnd > i, keyEnd < n, s[keyEnd] == 0x3A, keyEnd + 1 < n, s[keyEnd + 1] != 0x3A,
-           !tokens.contains(where: { ($0.kind == .comment || $0.kind == .string)
-                                     && $0.location <= start && start < $0.location + $0.length }) {
-            let line = s.string(0, n)
-            if line.contains(";") || !line.contains("{") {
-                tokens.removeAll { $0.location >= s.base + i && $0.location < s.base + keyEnd }
-                tokens.append(s.token(i, keyEnd, .property))
+        var afterBrace = false   // the previous non-space character was "{" or ";"
+        var atLineStart = true
+        while i < n {
+            let c = s[i]
+            if isSpace(c) { i += 1; continue }
+            if (isIdentStart(c) || c == 0x2D), atLineStart ? lineIsDeclaration : afterBrace {
+                var keyEnd = i
+                while keyEnd < n, isIdentPart(s[keyEnd]) || s[keyEnd] == 0x2D { keyEnd += 1 }
+                var colon = keyEnd
+                while colon < n, isSpace(s[colon]) { colon += 1 }
+                if keyEnd > i, colon < n, s[colon] == 0x3A, !(colon + 1 < n && s[colon + 1] == 0x3A), !inCommentOrString(i) {
+                    tokens.removeAll { $0.location >= s.base + i && $0.location < s.base + keyEnd }
+                    tokens.append(s.token(i, keyEnd, .property))
+                }
+                i = max(keyEnd, i + 1)
+                afterBrace = false
+                atLineStart = false
+                continue
             }
+            afterBrace = (c == 0x7B || c == 0x3B) && !inCommentOrString(i)
+            atLineStart = false
+            i += 1
         }
         // Hex colours.
         var j = 0

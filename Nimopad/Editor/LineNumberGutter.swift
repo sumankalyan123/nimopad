@@ -11,6 +11,14 @@ final class LineNumberGutter: NSRulerView {
     var theme: Theme = .paper { didSet { needsDisplay = true } }
     /// Vertical centre (gutter coordinates) of each line number drawn last time — used by tests.
     private(set) var lastDrawnLabels: [Int: CGFloat] = [:]
+    /// Folding: whether a line starts a block, and whether it's folded (an arrow is drawn).
+    var foldMark: ((Int) -> EditorViewController.FoldMark)?
+    /// An arrow was clicked.
+    var onToggleFold: ((Int) -> Void)?
+    /// The arrows drawn last time, by line (tests).
+    private(set) var lastDrawnFoldMarks: [Int: EditorViewController.FoldMark] = [:]
+    /// Room on the right for the arrows.
+    static let foldColumnWidth: CGFloat = 14
 
     init(scrollView: NSScrollView, textView: NSTextView, lineIndex: @escaping () -> LineIndex) {
         self.textView = textView
@@ -38,7 +46,7 @@ final class LineNumberGutter: NSRulerView {
     func updateThickness() {
         let digits = max(3, String(lineIndex().lineCount).count)
         let digitWidth = ("8" as NSString).size(withAttributes: [.font: numberFont]).width
-        let thickness = (CGFloat(digits) * digitWidth + 26).rounded()
+        let thickness = (CGFloat(digits) * digitWidth + 26 + Self.foldColumnWidth - 6).rounded()
         if abs(thickness - ruleThickness) > 0.5 {
             let old = ruleThickness
             ruleThickness = thickness
@@ -56,6 +64,67 @@ final class LineNumberGutter: NSRulerView {
         theme.separator.setFill()
         NSRect(x: bounds.maxX - 1, y: area.minY, width: 1, height: area.height).fill()
         drawHashMarksAndLabels(in: area)
+    }
+
+    private func layoutLineHeight(_ layoutManager: NSLayoutManager) -> CGFloat {
+        (layoutManager as? EditorLayoutManager)?.lineHeight ?? 18
+    }
+
+    private static func arrow(_ name: String, colour: NSColor) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [colour])))
+    }
+
+    /// ⌄ for a block that can fold, › (in the accent colour) for one that's folded.
+    private func drawFoldArrow(_ mark: EditorViewController.FoldMark, centreY: CGFloat) {
+        let folded = mark == .folded
+        let colour = folded ? theme.accent : (isHovered ? theme.gutterCurrentText : theme.gutterText.withAlphaComponent(0.7))
+        guard let image = Self.arrow(folded ? "chevron.right" : "chevron.down", colour: colour) else { return }
+        let size = image.size
+        let x = ruleThickness - Self.foldColumnWidth + (Self.foldColumnWidth - size.width) / 2 - 3
+        image.draw(in: NSRect(x: x, y: centreY - size.height / 2, width: size.width, height: size.height))
+    }
+
+    // MARK: Clicks and hover
+
+    private var isHovered = false { didSet { if oldValue != isHovered { needsDisplay = true } } }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
+    /// The line at a point in the gutter.
+    func line(at point: NSPoint) -> Int? {
+        guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer else { return nil }
+        let inText = textView.convert(point, from: self)
+        let inContainer = NSPoint(x: 0, y: inText.y - textView.textContainerOrigin.y)
+        let length = (textView.string as NSString).length
+        guard length > 0 else { return 1 }
+        let glyph = layoutManager.glyphIndex(for: inContainer, in: container)
+        let character = layoutManager.characterIndexForGlyph(at: glyph)
+        // The start of that line (a fold's line: its first, visible line).
+        let fragmentGlyphs = NSRange(location: glyph, length: 0)
+        var effective = NSRange()
+        _ = layoutManager.lineFragmentRect(forGlyphAt: fragmentGlyphs.location, effectiveRange: &effective)
+        let lineStart = layoutManager.characterIndexForGlyph(at: effective.location)
+        return lineIndex().lineNumber(at: min(lineStart, character))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let line = line(at: point), let mark = foldMark?(line), mark != .none {
+            onToggleFold?(line)
+            needsDisplay = true
+            return
+        }
+        super.mouseDown(with: event)
     }
 
     override func drawHashMarksAndLabels(in rect: NSRect) {
@@ -78,10 +147,17 @@ final class LineNumberGutter: NSRulerView {
         let numberHeight = numberFont.ascender - numberFont.descender
 
         lastDrawnLabels = [:]
+        lastDrawnFoldMarks = [:]
+        let editorLayout = layoutManager as? EditorLayoutManager
         var line = index.lineNumber(at: characters.location)
         while line <= index.lineCount {
             let start = index.startOffset(ofLine: line)
             if start > NSMaxRange(characters) { break }
+            // Lines folded away have no number: carry on after the fold.
+            if let hidden = editorLayout?.hiddenRange(containing: start), start > hidden.location {
+                line = index.lineNumber(at: NSMaxRange(hidden)) + 1
+                continue
+            }
 
             let fragment: NSRect
             if start >= length {
@@ -101,7 +177,11 @@ final class LineNumberGutter: NSRulerView {
                 let label = String(line) as NSString
                 let size = label.size(withAttributes: attributes)
                 let y = offsetY + origin.y + fragment.minY + (fragment.height - numberHeight) / 2
-                label.draw(at: NSPoint(x: ruleThickness - size.width - 14, y: y), withAttributes: attributes)
+                label.draw(at: NSPoint(x: ruleThickness - size.width - Self.foldColumnWidth - 4, y: y), withAttributes: attributes)
+                if let mark = foldMark?(line), mark != .none {
+                    lastDrawnFoldMarks[line] = mark
+                    drawFoldArrow(mark, centreY: offsetY + origin.y + fragment.minY + min(fragment.height, layoutLineHeight(layoutManager)) / 2)
+                }
             }
             line += 1
         }

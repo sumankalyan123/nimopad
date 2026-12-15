@@ -7,9 +7,14 @@ import NimoCore
 final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuItemValidation {
     let textView: EditorTextView
     let highlighter: SyntaxHighlighter
-    private let layoutManager = EditorLayoutManager()
+    let layoutManager = EditorLayoutManager()
+    // Folding (EditorFolding.swift): the blocks found, by first line, and for which text.
+    var foldStarts: [Int: FoldRegion] = [:]
+    var foldScanTask: Task<Void, Never>?
+    var textVersion = 0
+    var foldScannedVersion = -1
     private let scrollView = NSScrollView()
-    private let gutter: LineNumberGutter
+    let gutter: LineNumberGutter
     /// Made the first time it's needed (most tabs never show a preview).
     private(set) lazy var preview = MarkdownPreviewView()
     private(set) weak var textDocument: TextDocument?
@@ -166,6 +171,10 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         scrollView.verticalRulerView = gutter
         scrollView.hasVerticalRuler = true
         gutter.clientView = textView
+        gutter.foldMark = { [weak self] line in self?.foldMark(forLine: line) ?? .none }
+        gutter.onToggleFold = { [weak self] line in self?.toggleFold(atLine: line) }
+        layoutManager.onFoldsOpenedByEdit = { [weak self] in self?.gutter.needsDisplay = true }
+        textView.onFoldsChanged = { [weak self] in self?.gutter.needsDisplay = true }
         gutter.onThicknessChange = { [weak self] old in
             guard let self else { return }
             self.fitTextBesideGutter(oldInset: self.scrollView.rulersVisible ? old : 0)
@@ -259,6 +268,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         textView.currentLineColor = theme.currentLine
         layoutManager.invisiblesColor = theme.invisibles
         gutter.theme = theme
+        layoutManager.foldMarkerColor = theme.gutterCurrentText
+        layoutManager.foldMarkerBackground = theme.isDark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.08)
         highlighter.theme = theme
         preview.apply(theme: theme)
         if isShowingPreview { renderPreview() }
@@ -354,6 +365,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     @objc private func documentStateDidChange() {
         if let document = textDocument, highlighter.language != document.language {
             highlighter.language = document.language
+            foldScannedVersion = -1
+            scheduleFoldScan(after: .zero)
             // A preview only for Markdown, CSV and JSON (and the right one for the language).
             if isShowingPreview { setPreviewVisible(previewKind != nil) }
         }
@@ -363,6 +376,8 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     /// Called by the document for every text edit.
     func textStorageDidEdit(at location: Int) {
         highlighter.textDidChange(at: location)
+        textVersion += 1
+        scheduleFoldScan()
     }
 
     func textDidChange(_ notification: Notification) {
@@ -439,6 +454,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
+        revealFoldedSelection()
         gutter.needsDisplay = true
         updateStatus()
         SessionManager.shared.selectionDidChange()   // remember the cursor (a few seconds later)
@@ -459,6 +475,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         if EditorSettings.wrapLines { applyWrap(true) }
         gutter.updateThickness()
         highlighter.setNeedsHighlight()
+        if foldScannedVersion != textVersion { scheduleFoldScan(after: .zero) }
     }
 
     private func configureStatusMenus() {
