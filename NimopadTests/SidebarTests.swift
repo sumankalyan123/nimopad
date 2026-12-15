@@ -286,6 +286,27 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(placeholders.map(\.kind), [.noMatches], "says nothing matched")
     }
 
+    func testFilterUnderstandsWordsWildcardsRegexAndExclusions() throws {
+        _ = try open()
+        func names(_ query: String) -> Set<String> {
+            sidebar.applyFilter(query, waitForScan: true)
+            return Set(sidebar.visibleFilterItems.compactMap { ($0 as? FilterMatch)?.url.lastPathComponent })
+        }
+        XCTAssertEqual(names("*.md"), ["README.md", "guide.md"])
+        XCTAssertEqual(names(".md !docs/"), ["README.md"])
+        XCTAssertEqual(names("util help"), ["helpers.js"], "words in any order; a folder counts")
+        XCTAssertEqual(names("/^(app|helpers)\\./"), ["app.py", "helpers.js"])
+        XCTAssertEqual(names("^read"), ["README.md"])
+        // A regular expression that isn't finished says so instead of just "no files".
+        sidebar.applyFilter("/[a-", waitForScan: true)
+        let placeholders = (0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) as? SidebarPlaceholder }
+        XCTAssertEqual(placeholders.map(\.kind), [.noMatches])
+        let row = outline.row(forItem: try XCTUnwrap(placeholders.first))
+        let cell = try XCTUnwrap(outline.view(atColumn: 0, row: row, makeIfNecessary: true))
+        let text = cell.subviews.compactMap { ($0 as? NSTextField)?.stringValue }.joined()
+        XCTAssertTrue(text.contains("isn't a valid regular expression"), text)
+    }
+
     func testEmptySidebarOffersToOpenAFolder() {
         for folder in workspace.folders { workspace.closeFolder(folder) }
         let placeholders = (0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) as? SidebarPlaceholder }
