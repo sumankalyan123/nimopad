@@ -6,6 +6,21 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.3.1</title>
+      <pubDate>Tue, 15 Dec 2026 05:26:27 GMT</pubDate>
+      <sparkle:version>108</sparkle:version>
+      <sparkle:shortVersionString>0.3.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<ul>
+<li><b><code>⌘K</code> opens the command palette.</b> <code>⇧⌘P</code> still works too.</li>
+<li><b>Format and Minify XML</b> (Tools ▸ XML, or the command palette). Only the spacing between tags changes; attributes, comments, CDATA and text mixed in with tags stay exactly as written. Broken XML is refused with the line that&#x27;s wrong.</li>
+<li><b>Files moved behind Nimopad&#x27;s back are followed.</b> If a file is moved or renamed in Terminal, by git or by another app, its tab now goes with it and keeps any unsaved changes. Before, the tab was marked deleted. A file moved to the Trash still counts as deleted.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.3.1/Nimopad-0.3.1.dmg" type="application/octet-stream" sparkle:edSignature="hz1FYErRNpEXtUZ3SpLwHN93P9gETPWC6bd6Z+KRFqYF5Nv2cog7PvWIq7xhG9hUzQv7a1OhOgIy/UMg9EtiDQ==" length="4956930" />
+    </item>
+    <item>
       <title>Nimopad 0.3.0</title>
       <pubDate>Tue, 15 Dec 2026 05:01:31 GMT</pubDate>
       <sparkle:version>104</sparkle:version>
