@@ -6,6 +6,28 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.3.2</title>
+      <pubDate>Tue, 15 Dec 2026 05:54:29 GMT</pubDate>
+      <sparkle:version>112</sparkle:version>
+      <sparkle:shortVersionString>0.3.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>Code folding, and richer colours for web pages.</p>
+<ul>
+<li><b>Code folding in every language.</b> Click the arrow beside a line number to collapse a block to its first line and a <code>⋯</code>; click the arrow or the <code>⋯</code> to open it again. Nimopad knows the blocks of each language:</li>
+<li>braces and brackets in code, JSON and CSS;</li>
+<li>tags in HTML and XML;</li>
+<li>sections under each heading in Markdown, and fenced code;</li>
+<li>comments that run over several lines;</li>
+<li>indentation in Python, YAML and plain text.</li>
+<li><b>Fold and unfold from the keyboard:</b> View ▸ Code Folding has Fold (<code>⌥⌘[</code>), Unfold (<code>⌥⌘]</code>), Fold All and Unfold All. Your text is never changed. Moving the cursor into a folded block, or Find landing there, opens it.</li>
+<li><b>HTML pages in full colour.</b> CSS inside <code>&lt;style&gt;</code> and JavaScript inside <code>&lt;script&gt;</code> are coloured as CSS and JavaScript, and so is the CSS in <code>style=&quot;…&quot;</code> attributes.</li>
+<li>CSS rules written on one line (<code>p { color: red; }</code>) now colour their properties too.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.3.2/Nimopad-0.3.2.dmg" type="application/octet-stream" sparkle:edSignature="9h4fx1qfSh+VUZAh4HLVFLOqgSPKluG6P8Zws6nXqv6TfjGkMMvI5TfJjzeIuJieVHJ4145LptOu4BbMD2IwAA==" length="5064202" />
+    </item>
+    <item>
       <title>Nimopad 0.3.1</title>
       <pubDate>Tue, 15 Dec 2026 05:26:27 GMT</pubDate>
       <sparkle:version>108</sparkle:version>
