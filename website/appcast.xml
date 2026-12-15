@@ -6,6 +6,24 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.3.0</title>
+      <pubDate>Tue, 15 Dec 2026 05:01:31 GMT</pubDate>
+      <sparkle:version>104</sparkle:version>
+      <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>Two tabs side by side.</p>
+<ul>
+<li><b>Split view.</b> Press <code>⌘\</code> (or the new toolbar button) to open the tab you had before beside the one you&#x27;re in. Press it again to go back to one side. With a single tab, a new empty tab opens beside it.</li>
+<li><b>Drag a tab onto the editor</b> to place it: on the right half to open it beside the current tab, or on either side of a split.</li>
+<li><b>Clear focus.</b> The side you&#x27;re typing in stays bright and the other is gently dimmed. Click into either side to work there; the status bar and window title follow. <code>⌥⌘\</code> moves the focus across, and <b>Swap Sides</b> trades their places. Double-click the line between them to make them equal.</li>
+<li><b>Several tabs at once.</b> <b>⌘-click</b> tabs to pick them one by one, <b>⇧-click</b> to pick a run. Right-click a picked tab to close, pin, show in Finder or copy the paths of all of them. With two picked, <b>Show Side by Side</b> or <b>Compare These Tabs</b>. <b>⌘W</b> closes the picked tabs.</li>
+<li>Split view comes back the way you left it the next time you open Nimopad.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.3.0/Nimopad-0.3.0.dmg" type="application/octet-stream" sparkle:edSignature="+Lbxu/v8TtBD3hflKcYNZSgn8+xBAEzJ15PI8YrzaBXADcdY1/b5ApUIxpPnZP1hr3hz1VQoHY1fNh5GhsUkBA==" length="4929092" />
+    </item>
+    <item>
       <title>Nimopad 0.2.5</title>
       <pubDate>Tue, 15 Dec 2026 02:53:57 GMT</pubDate>
       <sparkle:version>100</sparkle:version>
