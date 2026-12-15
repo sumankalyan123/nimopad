@@ -22,6 +22,57 @@ final class EditorTextView: NSTextView {
         if item.action == #selector(performTextFinderAction(_:)), onFindAction != nil { return true }
         return super.validateUserInterfaceItem(item)
     }
+
+    // MARK: Right-click menu
+
+    /// Nimopad's own items for the right-click menu at a text offset (set by the editor):
+    /// `top` goes first (open the link or file clicked), `bottom` after Cut/Copy/Paste.
+    var contextMenuItems: ((_ index: Int) -> (top: [NSMenuItem], bottom: [NSMenuItem]))?
+    /// Spelling and grammar belong with prose (Markdown, plain text), not code.
+    var offersSpelling: () -> Bool = { true }
+
+    /// AppKit's menu items that don't suit a code editor (by an action in the item or its submenu).
+    private static let unwantedMenuActions: Set<String> = [
+        "orderFrontFontPanel:", "changeLayoutOrientation:", "startSpeaking:", "orderFrontSubstitutionsPanel:",
+        "uppercaseWord:", "toggleAutomaticQuoteSubstitution:",
+        "pasteAsPlainText:",          // "Paste and Match Style": the same as Paste in plain text
+    ]
+    private static let spellingMenuActions: Set<String> = ["showGuessPanel:", "checkSpelling:", "toggleContinuousSpellChecking:"]
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        return arrangeContextMenu(super.menu(for: event) ?? NSMenu(), at: index)
+    }
+
+    /// The text menu AppKit made, tidied up, with Nimopad's commands added.
+    func arrangeContextMenu(_ menu: NSMenu, at index: Int) -> NSMenu {
+        var unwanted = Self.unwantedMenuActions
+        if !offersSpelling() { unwanted.formUnion(Self.spellingMenuActions) }
+        for item in menu.items.reversed() {
+            let actions = ([item] + (item.submenu?.items ?? [])).compactMap { $0.action.map(NSStringFromSelector) }
+            if actions.contains(where: unwanted.contains) { menu.removeItem(item) }
+        }
+        if let (top, bottom) = contextMenuItems?(index) {
+            let pasteIndex = menu.items.lastIndex { [#selector(paste(_:)), #selector(pasteAsPlainText(_:))].contains($0.action) }
+            var position = pasteIndex.map { $0 + 1 } ?? menu.items.count
+            for item in bottom { menu.insertItem(item, at: position); position += 1 }
+            if !top.isEmpty {
+                menu.insertItem(.separator(), at: 0)
+                for item in top.reversed() { menu.insertItem(item, at: 0) }
+            }
+        }
+        Self.tidySeparators(menu)
+        return menu
+    }
+
+    /// No separator first, last or twice in a row.
+    static func tidySeparators(_ menu: NSMenu) {
+        var previousWasSeparator = true
+        for item in menu.items {
+            if item.isSeparatorItem && previousWasSeparator { menu.removeItem(item) } else { previousWasSeparator = item.isSeparatorItem }
+        }
+        while menu.items.last?.isSeparatorItem == true { menu.removeItem(menu.items.last!) }
+    }
     /// More cursors than this (Select All Occurrences) would make every keystroke crawl.
     static let maxCursors = 10_000
     var indentation: () -> Indentation = { Indentation(usesTabs: false, width: 4) }

@@ -25,6 +25,9 @@
     "“%@” is too large to open in %@." : {
 
     },
+    "“%@” isn't a valid regular expression yet." : {
+
+    },
     "“%@” looks like a binary file." : {
 
     },
@@ -1557,13 +1560,16 @@
     "Tools" : {
 
     },
+    "Try *.swift, .md, two words in any order, ^start, end$, /regex/ or !word to leave files out." : {
+
+    },
     "Try a different encoding." : {
 
     },
     "Type a command or text tool…" : {
 
     },
-    "Type part of a file name (⌥⌘O). ↓ moves into the list, Return opens the first match." : {
+    "Type part of a file name (⌥⌘O). ↓ moves into the list, Return opens the first match.\nWords match together, in any order: tests image\n*.swift or a?c: wildcards · .md: a file type · docs/: a folder\n^Image: name starts with · Tests.swift$: ends with · \"two words\": exactly\n/Release\\d+/: a regular expression · !test: leave those files out" : {
 
     },
     "Uncheck All" : {
