@@ -270,7 +270,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
               let text = HistoryManager.shared.text(of: version, key: key) else { NSSound.beep(); return }
         HistoryManager.shared.willRestore(document)
         editor.replaceAllText(with: text, actionName: String(localized: "Restore Version"))
-        WorkspaceWindowController.shared.activate(document)
+        document.workspace?.activate(document)
         messageLabel.stringValue = String(localized: "Restored. Edit ▸ Undo (⌘Z) in the tab brings the text back.")
     }
 
@@ -279,11 +279,14 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         let copy = TextDocument()
         copy.restoredTitle = (target?.displayName ?? "Untitled") + " (" + Self.dateText(version.date) + ")"
         NSDocumentController.shared.addDocument(copy)
-        copy.makeWindowControllers()
-        copy.showWindows()
+        // Next to the tab it came from.
+        WorkspaceWindowController.opening(into: target?.workspace ?? WorkspaceWindowController.shared) {
+            copy.makeWindowControllers()
+            copy.showWindows()
+        }
         copy.setText(text)
         copy.updateChangeCount(.changeDone)      // an unsaved tab, kept like any other
-        WorkspaceWindowController.shared.activate(copy)
+        copy.workspace?.activate(copy)
     }
 
     func windowWillClose(_ notification: Notification) {

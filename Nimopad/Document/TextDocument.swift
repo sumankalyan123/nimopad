@@ -164,7 +164,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         fileURL = url
         cachedBookmark = nil
         _ = sessionBookmark()
-        WorkspaceWindowController.shared.documentStateDidChange(self)
+        workspace?.documentStateDidChange(self)
         SessionManager.shared.stateDidChange()
     }
 
@@ -211,7 +211,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         fileURL = nil
         restoredTitle = "\(name) (deleted)"
         updateChangeCount(.changeDone)
-        WorkspaceWindowController.shared.documentStateDidChange(self)
+        workspace?.documentStateDidChange(self)
     }
 
     /// Reads the file again into a new document that takes this tab's place (same position,
@@ -241,7 +241,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         }
         replacement.securityScopedURL = securityScopedURL   // a restored file's access goes with it
         securityScopedURL = nil
-        WorkspaceWindowController.shared.replaceTab(self, with: replacement)
+        (workspace ?? WorkspaceWindowController.shared).replaceTab(self, with: replacement)
         return replacement
     }
 
@@ -311,26 +311,29 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
         securityScopedURL = nil
         SessionManager.shared.documentWillClose(self)
         HistoryManager.shared.documentWillClose(self)
-        WorkspaceWindowController.shared.remove(self)
-        if !WorkspaceWindowController.shared.isTerminating { CommandLineBridge.shared.documentClosed(self) }
+        workspace?.remove(self)
+        if !WorkspaceWindowController.isTerminating { CommandLineBridge.shared.documentClosed(self) }
         super.close()
     }
 
-    // MARK: Workspace (one window, Nimopad's own tabs)
+    // MARK: Workspace (Nimopad's own tabs, in one window or more)
+
+    /// The window this document is a tab in.
+    var workspace: WorkspaceWindowController? { WorkspaceWindowController.owner(of: self) }
 
     override func makeWindowControllers() {
         if editor == nil { editor = EditorViewController(document: self) }
         // Remember where the file is, so the tab can find it if it's moved behind our back.
         if fileURL != nil { _ = sessionBookmark() }
-        WorkspaceWindowController.shared.add(self)
+        if workspace == nil { WorkspaceWindowController.targetForNewTab.add(self) }
     }
 
     override func showWindows() {
-        WorkspaceWindowController.shared.show(self)
+        (workspace ?? WorkspaceWindowController.targetForNewTab).show(self)
     }
 
-    /// Save panels and alerts attach to the workspace window.
-    override var windowForSheet: NSWindow? { WorkspaceWindowController.shared.window }
+    /// Save panels and alerts attach to the tab's window.
+    override var windowForSheet: NSWindow? { (workspace ?? WorkspaceWindowController.shared).window }
 
     /// The file's path with links resolved, to find its tab quickly (cached per file URL:
     /// resolving links asks the file system).
@@ -627,7 +630,7 @@ final class TextDocument: NSDocument, NSTextStorageDelegate {
 
     private func notifyStateChange() {
         NotificationCenter.default.post(name: Self.stateDidChange, object: self)
-        if editor != nil { WorkspaceWindowController.shared.documentStateDidChange(self) }
+        if editor != nil { workspace?.documentStateDidChange(self) }
         SessionManager.shared.stateDidChange()
     }
 

@@ -224,7 +224,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
     // MARK: Sources
 
     private func document(_ id: UUID) -> TextDocument? {
-        WorkspaceWindowController.shared.tabs.first { $0.sessionID == id }
+        WorkspaceWindowController.allTabs.first { $0.sessionID == id }
     }
 
     func title(of source: Source) -> String {
@@ -276,10 +276,10 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         for (popUp, selected) in [(leftPopUp, left), (rightPopUp, right)] {
             popUp.removeAllItems()
             var sources: [Source] = []
-            for tab in WorkspaceWindowController.shared.tabs where tab.isTextTab { sources.append(.tab(tab.sessionID)) }
+            for tab in WorkspaceWindowController.allTabs where tab.isTextTab { sources.append(.tab(tab.sessionID)) }
             for url in extraFiles { sources.append(.file(url)) }
             sources.append(.clipboard)
-            for tab in WorkspaceWindowController.shared.tabs where tab.fileURL != nil && tab.isTextTab {
+            for tab in WorkspaceWindowController.allTabs where tab.fileURL != nil && tab.isTextTab {
                 sources.append(.savedVersion(tab.sessionID))
             }
             if let selected, !sources.contains(selected) { sources.insert(selected, at: 0) }
@@ -538,7 +538,7 @@ final class CompareWindowController: NSWindowController, NSWindowDelegate, NSTab
         let source = onRight ? right : left
         guard let line = onRight ? entry.right ?? entry.left : entry.left ?? entry.right,
               case .tab(let id) = source, let document = document(id) else { return }
-        let workspace = WorkspaceWindowController.shared
+        let workspace = document.workspace ?? WorkspaceWindowController.shared
         workspace.activate(document)
         workspace.window?.makeKeyAndOrderFront(nil)
         document.editor?.jump(toLine: line + 1, column: nil)

@@ -30,7 +30,7 @@ enum DiskChanges {
         guard !isAsking else { return }
         var edited: [TextDocument] = []
         var missing: [TextDocument] = []
-        for document in documents ?? WorkspaceWindowController.shared.tabs where document.fileURL != nil {
+        for document in documents ?? WorkspaceWindowController.allTabs where document.fileURL != nil {
             if document.isMissingOnDisk {
                 missing.append(document)
             } else if document.isImage {
@@ -67,7 +67,7 @@ enum DiskChanges {
     private static func confirmMissing(_ documents: [TextDocument]) {
         Task { @MainActor in
             if missingFileGrace > .zero { try? await Task.sleep(for: missingFileGrace) }
-            for document in documents where document.isMissingOnDisk && WorkspaceWindowController.shared.tabs.contains(where: { $0 === document }) {
+            for document in documents where document.isMissingOnDisk && document.workspace != nil {
                 // Moved, not deleted: the tab goes with it.
                 if let moved = document.movedLocation() { document.followMove(to: moved); continue }
                 if !document.isTextTab { document.close() } else { document.markDeletedOnDisk() }

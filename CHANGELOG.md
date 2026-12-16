@@ -5,6 +5,16 @@ Every version of Nimopad, newest first. The notes under each heading are shown i
 
 Write headings as `## 1.2.0 — YYYY-MM-DD`. Keep notes short and about what people notice.
 
+## 0.3.5 — 2026-12-16
+
+More than one window.
+
+- **New Window** (File ▸ New Window, `⇧⌘N`) opens another Nimopad window. Each window has its own tabs, split view and sidebar.
+- **Move a tab to its own window.** Right-click a tab and choose **Move to New Window**, or drag the tab out of the window and let go. **Move to Window** sends it to a window you already have, and you can also drag a tab onto another window's tabs.
+- **Open in New Window:** right-click a file in the sidebar.
+- **Window ▸ Merge All Windows** brings every tab back into one window.
+- Nimopad remembers your windows: after a restart, each one comes back with its tabs. Closing a window closes its tabs, and asks first about unsaved changes. The last window only hides, as before.
+
 ## 0.3.4 — 2026-12-15
 
 - **Replace is easy to find.** Click the › arrow at the left of the find bar to show the Replace field (or press `⌥⌘F`). Nimopad remembers your choice, so the next `⌘F` opens Find with Replace the same way. The Replace field now lines up under the Find field.

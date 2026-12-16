@@ -246,7 +246,8 @@ final class WorkspaceContentViewController: NSViewController {
     }
 
     private func refreshWelcome() {
-        let workspace = WorkspaceWindowController.shared
+        // (Its own window's: the start screen of a new window may be built before it's in front.)
+        guard let workspace = tabBar.workspace ?? WorkspaceWindowController.sharedIfCreated else { return }
         welcome.rootView = WelcomeView(
             recent: NSDocumentController.shared.recentDocumentURLs,
             // The sidebar's "Open a folder" card already offers folders.
@@ -487,10 +488,17 @@ final class TabBarView: NSView {
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .move }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let id = sender.draggingPasteboard.string(forType: TabItemView.dragType),
-              let dragged = tabViews.first(where: { $0.document?.sessionID.uuidString == id })?.document else { return false }
+        guard let id = sender.draggingPasteboard.string(forType: TabItemView.dragType) else { return false }
         let point = stack.convert(sender.draggingLocation, from: nil)
         let index = tabViews.firstIndex { point.x < $0.frame.midX } ?? tabViews.count
+        guard let dragged = tabViews.first(where: { $0.document?.sessionID.uuidString == id })?.document else {
+            // A tab from another window: it moves here, where it was dropped.
+            guard let workspace, let document = WorkspaceWindowController.allTabs.first(where: { $0.sessionID.uuidString == id }),
+                  let owner = WorkspaceWindowController.owner(of: document), owner !== workspace else { return false }
+            owner.move([document], to: workspace, at: index)
+            workspace.window?.makeKeyAndOrderFront(nil)
+            return true
+        }
         let current = tabViews.firstIndex { $0.document === dragged } ?? 0
         workspace?.move(dragged, to: index > current ? index - 1 : index)
         return true
@@ -698,6 +706,15 @@ final class TabItemView: NSView, NSDraggingSource {
         context == .withinApplication ? .move : []
     }
 
+    /// Let go outside every Nimopad window: the tab gets a window of its own, there.
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        guard operation == [], let document, let workspace = bar?.workspace, workspace.tabs.count > 1,
+              !NSApp.windows.contains(where: { $0.isVisible && $0.frame.contains(screenPoint) }),
+              let window = workspace.moveToNewWindow([document])?.window else { return }
+        // The tab bar's top left where the tab was let go.
+        window.setFrameTopLeftPoint(NSPoint(x: screenPoint.x - 120, y: screenPoint.y + 14))
+    }
+
     override func otherMouseDown(with event: NSEvent) {
         // Middle-click closes, like in browsers.
         if event.buttonNumber == 2, let document { bar?.workspace?.close(document) }
@@ -766,6 +783,7 @@ enum TabMenu {
             add(String(localized: "Open to the Side")) { workspace.showOnOtherSide(document) }
             menu.addItem(.separator())
         }
+        if addWindowItems(to: menu, for: [document], workspace: workspace) { menu.addItem(.separator()) }
         add("Close Tab") { workspace.close(document, force: true) }
         add("Close Other Tabs") { workspace.closeOthers(than: document) }
         add("Close Tabs to the Right") { workspace.closeToTheRight(of: document) }
@@ -811,9 +829,43 @@ enum TabMenu {
             }
         }
         menu.addItem(.separator())
+        if addWindowItems(to: menu, for: documents, workspace: workspace) { menu.addItem(.separator()) }
         add(String(localized: "Close \(count) Tabs")) { workspace.closeSelectedTabs(force: true) }
         add(String(localized: "Close Other Tabs")) { workspace.closeAll(except: documents) }
         return menu
+    }
+}
+
+extension TabMenu {
+    /// Move to New Window, and Move to Window ▸ (the other windows). Returns whether it added any.
+    @discardableResult
+    static func addWindowItems(to menu: NSMenu, for documents: [TextDocument], workspace: WorkspaceWindowController) -> Bool {
+        var added = false
+        // (Not every tab of a window: that window would just be left empty.)
+        if documents.count < workspace.tabs.count {
+            let title = documents.count == 1 ? String(localized: "Move to New Window") : String(localized: "Move \(documents.count) Tabs to New Window")
+            menu.addItem(ClosureMenuItem(title: title) { workspace.moveToNewWindow(documents) })
+            added = true
+        }
+        let others = WorkspaceWindowController.windowsInOrder.filter { $0 !== workspace }
+        if !others.isEmpty {
+            let submenu = NSMenu()
+            for other in others {
+                let name = other.activeDocument?.displayName ?? String(localized: "Empty Window")
+                let count = other.tabs.count
+                let title = count == 1 ? name : String(localized: "\(name) and \(count - 1) More")
+                submenu.addItem(ClosureMenuItem(title: title) { [weak other] in
+                    guard let other else { return }
+                    workspace.move(documents, to: other)
+                    other.window?.makeKeyAndOrderFront(nil)
+                })
+            }
+            let item = NSMenuItem(title: String(localized: "Move to Window"), action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            menu.addItem(item)
+            added = true
+        }
+        return added
     }
 }
 

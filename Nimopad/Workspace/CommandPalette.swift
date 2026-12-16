@@ -180,6 +180,9 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
             list.append(PaletteCommand(title: title, group: group, run: run))
         }
         app("New Tab", "File") { NSDocumentController.shared.newDocument(nil) }
+        app("New Window", "File") { workspace.newWindow(nil) }
+        if workspace.tabs.count > 1 { app("Move Tab to New Window", "Window") { workspace.moveTabToNewWindow(nil) } }
+        if WorkspaceWindowController.all.count > 1 { app("Merge All Windows", "Window") { workspace.mergeAllWindows(nil) } }
         app("Open…", "File") { NSDocumentController.shared.openDocument(nil) }
         app("Open Folder…", "File") { workspace.openFolderPanel(nil) }
         app("Save", "File") { workspace.activeDocument?.save(nil) }

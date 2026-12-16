@@ -1,18 +1,49 @@
 import AppKit
 import NimoCore
 
-/// Nimopad's single window: sidebar (Open Tabs + folders) on the left, a horizontal tab
-/// bar on top, the editor, and the status bar. Nimopad manages its own tabs here.
+/// A Nimopad window: sidebar (Open Tabs + folders) on the left, a horizontal tab bar on
+/// top, the editor, and the status bar. Nimopad manages its own tabs here. There is one
+/// window at first; File ▸ New Window and Move to New Window make more, each with its own
+/// tabs, split view and sidebar.
 ///
 /// Tabs: pinned tabs first (they survive ⌘W and "Close Other Tabs"); at most one
 /// *preview* tab (opened by a single click in the folder tree, shown in italics) that the
 /// next single click replaces — editing it or double-clicking makes it a normal tab.
 @MainActor
 final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
-    static let shared = WorkspaceWindowController()
-    /// `.shared` once it exists (nil while it's being built — code that may run during
-    /// its creation must use this, or it deadlocks).
-    private(set) static weak var sharedIfCreated: WorkspaceWindowController?
+    /// Every Nimopad window, most recently used last.
+    private(set) static var all: [WorkspaceWindowController] = []
+    /// The window in front (the last one used), made if there is none. Commands that aren't
+    /// about one tab (New Tab, Open…, Find in Files) go here.
+    static var shared: WorkspaceWindowController {
+        if let front = all.last { return front }
+        let first = WorkspaceWindowController()
+        all.append(first)
+        return first
+    }
+    /// The window in front, without making one (nil before the first window exists, and
+    /// while it's being built — code that may run during its creation must use this).
+    static var sharedIfCreated: WorkspaceWindowController? { all.last }
+    /// The window whose tabs include `document`.
+    static func owner(of document: TextDocument) -> WorkspaceWindowController? {
+        all.first { workspace in workspace.tabs.contains { $0 === document } }
+    }
+    /// The first window made (the session's main window), made if there is none.
+    static var firstWindow: WorkspaceWindowController { windowsInOrder.first ?? shared }
+    /// Every tab of every window, window by window (the first window's first).
+    static var allTabs: [TextDocument] { windowsInOrder.flatMap(\.tabs) }
+    /// The windows in the order they were made (the session keeps them in this order).
+    static var windowsInOrder: [WorkspaceWindowController] { all.sorted { $0.serial < $1.serial } }
+    /// New documents go into this window instead of the front one (while a window opens a
+    /// file into itself).
+    static var openingTarget: WorkspaceWindowController?
+    /// Where a document that's being made gets its tab.
+    static var targetForNewTab: WorkspaceWindowController { openingTarget ?? shared }
+    private static var nextSerial = 0
+    /// Creation order: the window with the lowest number is the main one in the session.
+    let serial: Int
+    /// While the app quits, closing documents must not create a fresh empty tab.
+    static var isTerminating = false
 
     let sidebar = SidebarViewController()
     let content = WorkspaceContentViewController()
@@ -38,7 +69,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// The next document added becomes the preview tab (set by single-click opens).
     private var openNextAsPreview = false
     /// While the app quits, closing documents must not create a fresh empty tab.
-    var isTerminating = false
+    var isTerminating: Bool {
+        get { Self.isTerminating }
+        set { Self.isTerminating = newValue }
+    }
 
     // Batches: opening, restoring or closing many tabs updates the tab bar and sidebar once
     // at the end, and only the tab that ends up in front is shown (and laid out).
@@ -71,7 +105,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         body()
     }
 
-    private init() {
+    /// `isFirst`: the window keeps its size and sidebar width for the next launch (the
+    /// first window only; others are placed by the session).
+    private init(isFirst: Bool = true) {
+        serial = Self.nextSerial
+        Self.nextSerial += 1
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
@@ -102,10 +140,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         contentItem.titlebarSeparatorStyle = .none
         splitViewController.addSplitViewItem(sidebarItem)
         splitViewController.addSplitViewItem(contentItem)
-        splitViewController.splitView.autosaveName = "NimopadWorkspaceSplit"
+        if isFirst { splitViewController.splitView.autosaveName = "NimopadWorkspaceSplit" }
         window.contentViewController = splitViewController
         window.setContentSize(NSSize(width: 1180, height: 760))
-        window.setFrameAutosaveName("NimopadWorkspace")
+        if isFirst { window.setFrameAutosaveName("NimopadWorkspace") }
         if window.frame.origin == .zero { window.center() }
 
         sidebar.workspace = self
@@ -115,15 +153,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             self?.sidebar.alignWithTabBar(bottom: bottom, height: height, inTitleBar: inTitleBar)
         }
         content.editorArea.onDropTab = { [weak self] id, side in
-            guard let self, let document = self.tabs.first(where: { $0.sessionID.uuidString == id }) else { return }
+            guard let self, let document = Self.allTabs.first(where: { $0.sessionID.uuidString == id }) else { return }
+            // A tab from another window comes over first.
+            if let owner = Self.owner(of: document), owner !== self { owner.move([document], to: self) }
             self.show(document, onSide: side)
         }
         // Clicking into the other side of a split view makes its tab the active one.
         firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] window, _ in
             MainActor.assumeIsolated { self?.firstResponderDidChange(window.firstResponder) }
         }
-
-        Self.sharedIfCreated = self
     }
 
     /// Toolbar buttons that depend on the focused view (Save, Undo…) are re-checked as
@@ -168,6 +206,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         if preview { previewDocument = document }
         reloadTabs()
+        guard !movingTab else { return }   // a tab from another window: already open
         HistoryManager.shared.documentOpened(document)
         CommandLineBridge.shared.documentOpened(document)
     }
@@ -183,6 +222,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     private(set) var recentlyClosed: [ClosedTab] = []
     func forgetClosedTabs() { recentlyClosed = [] }
     private var replacingTab = false
+    /// A tab leaves for another window: not a closed tab.
+    private var movingTab = false
 
     /// File ▸ Reopen Closed Tab: the last closed file comes back where its tab was. (A file
     /// that's gone since is skipped.)
@@ -207,7 +248,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     func replaceTab(_ old: TextDocument, with new: TextDocument) {
         new.isPinned = old.isPinned
         NSDocumentController.shared.addDocument(new)
-        new.makeWindowControllers()
+        Self.opening(into: self) { new.makeWindowControllers() }
         if let newIndex = tabs.firstIndex(where: { $0 === new }), let oldIndex = tabs.firstIndex(where: { $0 === old }) {
             tabs.remove(at: newIndex)
             tabs.insert(new, at: min(oldIndex, tabs.count))
@@ -225,8 +266,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         updateWindowTitle()
     }
 
-    /// Shows the window and makes `document` the visible tab.
+    /// Shows the window and makes `document` the visible tab. (A tab of another window is
+    /// shown there.)
     func show(_ document: TextDocument) {
+        if let owner = Self.owner(of: document), owner !== self { owner.show(document); return }
         if !tabs.contains(where: { $0 === document }) { add(document) }
         showWindow(nil)
         if openingBeside, let active = activeDocument, active !== document, !isBatching {
@@ -278,7 +321,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// Removes a closed document's tab (called from TextDocument.close).
     func remove(_ document: TextDocument) {
         guard let index = tabs.firstIndex(where: { $0 === document }) else { return }
-        if !isTerminating, !replacingTab, let url = document.fileURL {
+        if !isTerminating, !replacingTab, !movingTab, let url = document.fileURL {
             recentlyClosed.append(ClosedTab(url: url, index: index, isPinned: document.isPinned))
             if recentlyClosed.count > 30 { recentlyClosed.removeFirst() }
         }
@@ -337,21 +380,22 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     /// Unedited tabs close at once (one batch); edited ones then ask, one at a time.
-    private func closeMany(_ documents: [TextDocument]) {
+    /// `then` runs once all of them are closed (not when one is kept with Cancel).
+    private func closeMany(_ documents: [TextDocument], then done: (() -> Void)? = nil) {
         performTabUpdates {
             for document in documents where !document.isDocumentEdited { document.close() }
         }
-        closeInTurn(documents.filter(\.isDocumentEdited))
+        closeInTurn(documents.filter(\.isDocumentEdited), then: done)
     }
 
     /// Closes tabs one after another: an edited one asks first, and the next waits for the
     /// answer (one sheet at a time). Cancel stops there and keeps the rest open.
-    private func closeInTurn(_ documents: [TextDocument]) {
-        guard let document = documents.first else { return }
+    private func closeInTurn(_ documents: [TextDocument], then done: (() -> Void)? = nil) {
+        guard let document = documents.first else { done?(); return }
         let rest = Array(documents.dropFirst())
-        guard tabs.contains(where: { $0 === document }) else { closeInTurn(rest); return }
+        guard tabs.contains(where: { $0 === document }) else { closeInTurn(rest, then: done); return }
         let continuation = Continuation { [weak self] closed in
-            if closed { self?.closeInTurn(rest) }
+            if closed { self?.closeInTurn(rest, then: done) }
         }
         document.canClose(withDelegate: self, shouldClose: #selector(document(_:shouldCloseInTurn:contextInfo:)),
                           contextInfo: Unmanaged.passRetained(continuation).toOpaque())
@@ -688,8 +732,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             guard let text = document as? TextDocument else { return nil }
             openNextAsPreview = preview
             NSDocumentController.shared.addDocument(text)
-            text.makeWindowControllers()
-            text.showWindows()
+            Self.opening(into: self) {
+                text.makeWindowControllers()
+                text.showWindows()
+            }
             NSDocumentController.shared.noteNewRecentDocument(text)
             return text
         } catch {
@@ -751,7 +797,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// quits Nimopad); the window's close button still quits.
     @objc func closeTab(_ sender: Any?) {
         if selectedTabs.count > 1 { closeSelectedTabs(force: false); return }
-        guard let document = activeDocument else { return }
+        guard let document = activeDocument else {
+            // An empty window that isn't the last one: ⌘W closes it.
+            if Self.all.count > 1 { window?.performClose(sender) }
+            return
+        }
         close(document)
     }
 
@@ -848,7 +898,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// File ▸ Save All (⌥⌘S): saves every tab that has a file and unsaved changes.
     /// (Untitled tabs stay safe in the session, as always.)
     @objc func saveAllDocuments(_ sender: Any?) {
-        saveInTurn(tabs.filter { $0.isDocumentEdited && $0.fileURL != nil && $0.isTextTab })
+        // Every window's tabs.
+        saveInTurn(Self.allTabs.filter { $0.isDocumentEdited && $0.fileURL != nil && $0.isTextTab })
     }
 
     /// Saves one after another, so a problem (no permission, changed on disk…) shows one
@@ -867,7 +918,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         DispatchQueue.main.async { continuation.run(didSave) }
     }
 
-    var hasUnsavedFiles: Bool { tabs.contains { $0.isDocumentEdited && $0.fileURL != nil } }
+    var hasUnsavedFiles: Bool { Self.allTabs.contains { $0.isDocumentEdited && $0.fileURL != nil } }
 
     /// View ▸ Filter Files… (⌥⌘O): jump to the sidebar's filter box.
     @objc func focusSidebarFilter(_ sender: Any?) {
@@ -894,6 +945,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     func showSidebar() { if sidebarItem.isCollapsed { sidebarItem.animator().isCollapsed = false } }
 
+    func setSidebarVisible(_ visible: Bool, animated: Bool) {
+        guard sidebarItem.isCollapsed == visible else { return }
+        if animated { sidebarItem.animator().isCollapsed = !visible } else { sidebarItem.isCollapsed = !visible }
+    }
+
     @objc func revealActiveInSidebar(_ sender: Any?) {
         guard let url = activeDocument?.fileURL else { return }
         showSidebar()
@@ -905,7 +961,11 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         case #selector(closeTab(_:)):
             let picked = selectedTabs.count
             item.title = picked > 1 ? String(localized: "Close \(picked) Tabs") : String(localized: "Close Tab")
-            return activeDocument != nil
+            return activeDocument != nil || Self.all.count > 1
+        case #selector(moveTabToNewWindow(_:)):
+            return tabs.count > 1
+        case #selector(mergeAllWindows(_:)):
+            return Self.all.count > 1
         case #selector(toggleSplitEditor(_:)):
             item.title = isSplit ? String(localized: "Close Split View") : String(localized: "Split Editor")
             return activeDocument != nil
@@ -957,12 +1017,143 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         activeDocument?.undoManager
     }
 
-    /// The red close button hides the window, as on any Mac app: Nimopad keeps running with
-    /// every tab, and the Dock icon (or ⌘N, or opening a file) brings the window back. ⌘Q quits.
+    /// The red close button on the last window hides it, as on any Mac app: Nimopad keeps
+    /// running with every tab, and the Dock icon (or ⌘N, or opening a file) brings the window
+    /// back. ⌘Q quits. With other windows open, the window closes with its tabs (edited ones
+    /// ask first; Cancel keeps the window).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        sender.orderOut(nil)
-        SessionManager.shared.stateDidChange()
+        guard Self.all.count > 1 else {
+            sender.orderOut(nil)
+            SessionManager.shared.stateDidChange()
+            return false
+        }
+        closeMany(tabs.filter { !$0.isDocumentEdited } + tabs.filter(\.isDocumentEdited)) { [weak self] in
+            guard let self, self.tabs.isEmpty else { return }
+            self.closeWindowForGood()
+        }
         return false
+    }
+
+    /// The window in front is the one new tabs and commands go to.
+    func windowDidBecomeMain(_ notification: Notification) {
+        guard let index = Self.all.firstIndex(where: { $0 === self }), index != Self.all.count - 1 else { return }
+        Self.all.append(Self.all.remove(at: index))
+    }
+
+    /// Takes the (empty) window away for good. The last window is never taken away.
+    private func closeWindowForGood() {
+        guard Self.all.count > 1, tabs.isEmpty else { return }
+        Self.all.removeAll { $0 === self }
+        for folder in folders { folder.stopAccessing() }
+        folders = []
+        if Self.openingTarget === self { Self.openingTarget = nil }
+        window?.orderOut(nil)
+        window?.close()
+        SessionManager.shared.stateDidChange()
+    }
+
+    // MARK: More windows
+
+    /// Runs `body` with new documents going into `workspace`.
+    static func opening(into workspace: WorkspaceWindowController, _ body: () -> Void) {
+        let previous = openingTarget
+        openingTarget = workspace
+        defer { openingTarget = previous }
+        body()
+    }
+
+    /// A new, empty window a little below and to the right of this one (or of the front one).
+    static func makeWindow(near reference: WorkspaceWindowController? = sharedIfCreated) -> WorkspaceWindowController {
+        let workspace = WorkspaceWindowController(isFirst: all.isEmpty)
+        // A new window starts with the sidebar hidden: just its tabs (its own folders can be
+        // opened as usual).
+        if !all.isEmpty { workspace.sidebarItem.isCollapsed = true }
+        if let window = workspace.window, let frame = reference?.window?.frame {
+            window.setFrame(frame, display: false)
+            window.setFrameTopLeftPoint(window.cascadeTopLeft(from: NSPoint(x: frame.minX, y: frame.maxY)))
+        }
+        all.append(workspace)
+        return workspace
+    }
+
+    /// File ▸ New Window (⇧⌘N): a new window with an empty tab.
+    @objc func newWindow(_ sender: Any?) {
+        let workspace = Self.makeWindow(near: self)
+        workspace.showWindow(nil)
+        Self.opening(into: workspace) { NSDocumentController.shared.newDocument(nil) }
+        workspace.window?.makeKeyAndOrderFront(nil)
+        SessionManager.shared.stateDidChange()
+    }
+
+    /// Tab menu ▸ Move to New Window (the active tab from the Window menu).
+    @objc func moveTabToNewWindow(_ sender: Any?) {
+        let picked = selectedTabs
+        if picked.count > 1 { moveToNewWindow(picked) } else if let active = activeDocument { moveToNewWindow([active]) }
+    }
+
+    /// The tabs leave this window for a new one (the first of them is shown there).
+    @discardableResult
+    func moveToNewWindow(_ documents: [TextDocument]) -> WorkspaceWindowController? {
+        let moving = documents.filter { document in tabs.contains { $0 === document } }
+        // Every tab of the only window: there's nothing to gain from a second window.
+        guard !moving.isEmpty, moving.count < tabs.count || Self.all.count > 1 else { NSSound.beep(); return nil }
+        let workspace = Self.makeWindow(near: self)
+        move(moving, to: workspace)
+        workspace.window?.makeKeyAndOrderFront(nil)
+        return workspace
+    }
+
+    /// Sidebar ▸ Open in New Window: the file in a window of its own (an open tab moves there).
+    @discardableResult
+    func openInNewWindow(_ url: URL) -> TextDocument? {
+        if let existing = openDocument(for: url), let owner = Self.owner(of: existing) {
+            if owner.tabs.count == 1 { owner.show(existing); return existing }   // already alone in a window
+            makePermanent(existing)
+            owner.moveToNewWindow([existing])
+            return existing
+        }
+        let workspace = Self.makeWindow(near: self)
+        workspace.showWindow(nil)
+        let document = workspace.openFile(url, preview: false)
+        if document == nil, workspace.tabs.isEmpty {
+            workspace.closeWindowForGood()
+            return nil
+        }
+        workspace.window?.makeKeyAndOrderFront(nil)
+        return document
+    }
+
+    /// Moves tabs to another window (Move to Window ▸, Merge All Windows, a tab dropped on
+    /// another window's tab bar). Their text, undo and edited state go along. A window left
+    /// without tabs closes, unless it's the last one.
+    func move(_ documents: [TextDocument], to target: WorkspaceWindowController, at index: Int? = nil) {
+        guard target !== self else { return }
+        let moving = tabs.filter { tab in documents.contains { $0 === tab } }
+        guard !moving.isEmpty else { return }
+        movingTab = true
+        performTabUpdates { for document in moving { remove(document) } }
+        movingTab = false
+        target.movingTab = true
+        defer { target.movingTab = false }
+        target.performTabUpdates {
+            for document in moving { target.add(document) }
+            if let index, let first = moving.first { target.move(first, to: index) }
+        }
+        if let first = moving.first { target.show(first) }
+        if tabs.isEmpty, Self.all.count > 1 { closeWindowForGood() }
+        SessionManager.shared.stateDidChange()
+    }
+
+    /// Window ▸ Merge All Windows: every tab comes into this window.
+    @objc func mergeAllWindows(_ sender: Any?) {
+        let others = Self.windowsInOrder.filter { $0 !== self }
+        let active = activeDocument
+        for other in others {
+            other.move(other.tabs, to: self)
+            if other.tabs.isEmpty { other.closeWindowForGood() }
+        }
+        if let active { activate(active) }
+        window?.makeKeyAndOrderFront(nil)
     }
 }
 
