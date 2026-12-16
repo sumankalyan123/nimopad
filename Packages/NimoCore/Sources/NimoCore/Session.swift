@@ -81,15 +81,44 @@ public struct SessionState: Codable, Sendable, Equatable {
     public var splitTabID: UUID?
     /// Split view: the selected tab is on the right side (nil = left).
     public var selectedTabOnRight: Bool?
+    /// Windows besides the first, with the tabs that are in them. `tabs` still lists every
+    /// tab, so a version without more windows brings them all back in one.
+    public var windows: [SessionWindow]?
 
     public init(tabs: [SessionTab] = [], selectedTabID: UUID? = nil, folderBookmarks: [Data]? = nil,
-                sidebarWidth: Double? = nil, splitTabID: UUID? = nil, selectedTabOnRight: Bool? = nil) {
+                sidebarWidth: Double? = nil, splitTabID: UUID? = nil, selectedTabOnRight: Bool? = nil,
+                windows: [SessionWindow]? = nil) {
         self.tabs = tabs
         self.selectedTabID = selectedTabID
         self.folderBookmarks = folderBookmarks
         self.sidebarWidth = sidebarWidth
         self.splitTabID = splitTabID
         self.selectedTabOnRight = selectedTabOnRight
+        self.windows = windows
+    }
+}
+
+/// A window besides the first: which tabs are in it, and how it looked.
+public struct SessionWindow: Codable, Sendable, Equatable {
+    /// Its tabs, in order (ids of entries in `SessionState.tabs`).
+    public var tabIDs: [UUID]
+    public var selectedTabID: UUID?
+    public var splitTabID: UUID?
+    public var selectedTabOnRight: Bool?
+    public var folderBookmarks: [Data]?
+    /// The window's frame (`NSStringFromRect`), nil = placed beside the first window.
+    public var frame: String?
+    public var sidebarVisible: Bool?
+
+    public init(tabIDs: [UUID], selectedTabID: UUID? = nil, splitTabID: UUID? = nil, selectedTabOnRight: Bool? = nil,
+                folderBookmarks: [Data]? = nil, frame: String? = nil, sidebarVisible: Bool? = nil) {
+        self.tabIDs = tabIDs
+        self.selectedTabID = selectedTabID
+        self.splitTabID = splitTabID
+        self.selectedTabOnRight = selectedTabOnRight
+        self.folderBookmarks = folderBookmarks
+        self.frame = frame
+        self.sidebarVisible = sidebarVisible
     }
 }
 

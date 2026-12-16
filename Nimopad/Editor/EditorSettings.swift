@@ -124,9 +124,10 @@ enum EditorSettings {
         set {
             set(newValue.rawValue, Key.sidebarClick)
             // No more preview tabs: the one open now stays, like any other tab.
-            if newValue != .preview, let workspace = WorkspaceWindowController.sharedIfCreated,
-               let preview = workspace.tabs.first(where: { workspace.isPreview($0) }) {
-                workspace.makePermanent(preview)
+            if newValue != .preview {
+                for workspace in WorkspaceWindowController.all {
+                    if let preview = workspace.tabs.first(where: { workspace.isPreview($0) }) { workspace.makePermanent(preview) }
+                }
             }
         }
     }

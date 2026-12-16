@@ -99,8 +99,8 @@ final class QuickCapture: NSObject {
     /// Adds `text` at the end of the last captured note (a new note if it's gone).
     @discardableResult
     func addToNote(_ text: String) -> TextDocument? {
-        let workspace = WorkspaceWindowController.shared
-        guard let id = lastNoteID, let note = workspace.tabs.first(where: { $0.sessionID == id }), let editor = note.editor else {
+        guard let id = lastNoteID, let note = WorkspaceWindowController.allTabs.first(where: { $0.sessionID == id }),
+              let editor = note.editor, let workspace = note.workspace else {
             return newNote(with: text)
         }
         NSApp.activate()

@@ -356,7 +356,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
             dataPreviewStorage?.isHidden = true
         }
         if kind == .picture { picturePreview.showFadingIn() } else { picturePreviewStorage?.isHidden = true }
-        WorkspaceWindowController.shared.content.toolStrip.refresh()
+        textDocument?.workspace?.content.toolStrip.refresh()
         if kind == .markdown { preview.apply(theme: theme) }
         if kind != nil { renderPreview() }
         if EditorSettings.wrapLines { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.applyWrap(true) } } }
@@ -394,7 +394,7 @@ final class EditorViewController: NSViewController, NSTextViewDelegate, NSMenuIt
         gutter.updateThickness()
         gutter.needsDisplay = true
         updateStatus()
-        if let document = textDocument { WorkspaceWindowController.shared.documentDidEdit(document) }
+        if let document = textDocument { document.workspace?.documentDidEdit(document) }
         scheduleSecretScan()
     }
 

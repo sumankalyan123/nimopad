@@ -781,6 +781,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             }
         } else if let match = item as? FilterMatch {
             add("Open") { workspace.openFile(match.url, preview: false) }
+            add(String(localized: "Open in New Window"), "macwindow.badge.plus") { workspace.openInNewWindow(match.url) }
             if let kind = EditorViewController.previewKind(forFileNamed: match.url.lastPathComponent) {
                 add(String(localized: "Open with \(EditorViewController.previewName(kind))"), "eye") { workspace.openWithPreview(match.url) }
             }
@@ -794,6 +795,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             let root = rootFolder(of: node)
             if !node.isDirectory {
                 add("Open") { workspace.openFile(node.url, preview: false) }
+                add(String(localized: "Open in New Window"), "macwindow.badge.plus") { workspace.openInNewWindow(node.url) }
                 if let kind = EditorViewController.previewKind(forFileNamed: node.name) {
                     add(String(localized: "Open with \(EditorViewController.previewName(kind))"), "eye") { workspace.openWithPreview(node.url) }
                 }

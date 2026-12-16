@@ -49,11 +49,11 @@ final class CommandLineBridge {
 
     private func openDocument(_ path: String) -> TextDocument? {
         let key = Self.key(path)
-        return WorkspaceWindowController.shared.tabs.first { $0.fileURL.map(Self.key) == key }
+        return WorkspaceWindowController.allTabs.first { $0.fileURL.map(Self.key) == key }
     }
 
     private func go(_ document: TextDocument, to target: (line: Int, column: Int?)) {
-        WorkspaceWindowController.shared.activate(document)
+        (document.workspace ?? WorkspaceWindowController.shared).show(document)
         if let viewer = document.largeViewer {
             viewer.goTo(line: target.line - 1)
         } else {

@@ -165,13 +165,26 @@ final class SessionManager {
         unavailableTabs.removeAll { tab in tab.filePath.map { openPaths.contains(URL(fileURLWithPath: $0).standardizedFileURL.path) } ?? false }
         tabs += unavailableTabs
 
-        let workspace = WorkspaceWindowController.shared
-        let folderBookmarks = workspace.folders.compactMap(\.bookmark)
-        let state = SessionState(tabs: tabs, selectedTabID: workspace.activeDocument?.sessionID,
+        let windows = WorkspaceWindowController.windowsInOrder
+        let workspace = windows.first
+        let folderBookmarks = workspace?.folders.compactMap(\.bookmark) ?? []
+        // Windows besides the first: which tabs are in each.
+        let extraWindows = windows.dropFirst().map { window in
+            let bookmarks = window.folders.compactMap(\.bookmark)
+            return SessionWindow(tabIDs: window.tabs.map(\.sessionID),
+                                 selectedTabID: window.activeDocument?.sessionID,
+                                 splitTabID: window.otherSideDocument?.sessionID,
+                                 selectedTabOnRight: window.isActiveOnRight ? true : nil,
+                                 folderBookmarks: bookmarks.isEmpty ? nil : bookmarks,
+                                 frame: window.window.map { NSStringFromRect($0.frame) },
+                                 sidebarVisible: window.isSidebarVisible ? true : nil)
+        }
+        let state = SessionState(tabs: tabs, selectedTabID: workspace?.activeDocument?.sessionID,
                                  folderBookmarks: folderBookmarks.isEmpty ? nil : folderBookmarks,
-                                 sidebarWidth: Double(workspace.sidebarWidth),
-                                 splitTabID: workspace.otherSideDocument?.sessionID,
-                                 selectedTabOnRight: workspace.isActiveOnRight ? true : nil)
+                                 sidebarWidth: workspace.map { Double($0.sidebarWidth) },
+                                 splitTabID: workspace?.otherSideDocument?.sessionID,
+                                 selectedTabOnRight: workspace?.isActiveOnRight == true ? true : nil,
+                                 windows: extraWindows.isEmpty ? nil : extraWindows)
         let keep = Set(tabs.filter(\.hasSnapshot).map(\.id))
         let writes = snapshotWrites   // immutable copy for the background queue
         stateWrites += 1
@@ -247,7 +260,7 @@ final class SessionManager {
 
     /// Documents in tab order (documents not yet in a tab come last).
     private func orderedDocuments() -> [TextDocument] {
-        var result = WorkspaceWindowController.shared.tabs
+        var result = WorkspaceWindowController.allTabs
         var seen = Set(result.map(ObjectIdentifier.init))
         for case let document as TextDocument in NSDocumentController.shared.documents
         where seen.insert(ObjectIdentifier(document)).inserted {
@@ -280,7 +293,9 @@ final class SessionManager {
         report.recoveredFromCorruption = loaded.recoveredFromCorruption
         report.restoredFromBackup = loaded.restoredFromBackup
         unavailableTabs = []
-        let workspace = WorkspaceWindowController.shared
+        // Every tab opens in the first window; tabs of other windows move there afterwards.
+        let workspace = WorkspaceWindowController.firstWindow
+        WorkspaceWindowController.openingTarget = workspace
         for bookmark in state.folderBookmarks ?? [] {
             // An out-of-date ("stale") bookmark still opens the folder; a fresh one is made for next time.
             if let (url, stale) = Self.resolveWithStaleness(bookmark) {
@@ -308,13 +323,42 @@ final class SessionManager {
             workspace.activate(document)
         }
         workspace.endTabUpdates()
+        WorkspaceWindowController.openingTarget = nil
         if let id = state.splitTabID, let other = restored[id] {
             workspace.restoreSplit(other: other, activeOnRight: state.selectedTabOnRight == true)
+        }
+        if let windows = state.windows, !windows.isEmpty {
+            restoreWindows(windows, from: workspace, restored: restored)
         }
         writeNow(synchronously: false)
         report.restoredCount = restored.count
         Log.session.info("Restored \(restored.count) of \(state.tabs.count) tabs; unavailable \(report.unavailable.count); damaged list \(report.recoveredFromCorruption), from backup \(report.restoredFromBackup)")
         return report
+    }
+
+    /// Brings back the windows besides the first, each with its tabs (which were reopened in
+    /// the first window).
+    private func restoreWindows(_ windows: [SessionWindow], from first: WorkspaceWindowController,
+                                restored: [UUID: TextDocument]) {
+        for saved in windows {
+            let documents = saved.tabIDs.compactMap { restored[$0] }.filter { document in first.tabs.contains { $0 === document } }
+            guard !documents.isEmpty else { continue }
+            let window = WorkspaceWindowController.makeWindow(near: first)
+            if let frame = saved.frame.map(NSRectFromString), frame.width > 100, frame.height > 100 {
+                window.window?.setFrame(frame, display: false)
+            }
+            for bookmark in saved.folderBookmarks ?? [] {
+                if let (url, stale) = Self.resolveWithStaleness(bookmark) { window.openFolder(url, bookmark: stale ? nil : bookmark) }
+            }
+            if saved.sidebarVisible == true { window.setSidebarVisible(true, animated: false) }
+            first.move(documents, to: window)
+            if let id = saved.selectedTabID, let selected = restored[id] { window.activate(selected) }
+            if let id = saved.splitTabID, let other = restored[id] {
+                window.restoreSplit(other: other, activeOnRight: saved.selectedTabOnRight == true)
+            }
+        }
+        // The first window ends up in front, as it was the one the session was opened in.
+        if first.window?.isVisible == true { first.window?.makeKeyAndOrderFront(nil) }
     }
 
     /// Stops remembering the files that couldn't be reopened.
@@ -363,7 +407,7 @@ final class SessionManager {
         if let bookmark = tab.fileBookmark, let url = Self.resolve(bookmark) {
             let accessing = url.startAccessingSecurityScopedResource()
             if FileManager.default.fileExists(atPath: url.path),
-               let document = WorkspaceWindowController.shared.openFile(url, preview: false, reportErrors: false) {
+               let document = WorkspaceWindowController.firstWindow.openFile(url, preview: false, reportErrors: false) {
                 // (A stale file bookmark needs nothing more: the next session write makes a
                 // fresh one from the document's URL.)
                 if accessing { document.securityScopedURL = url }

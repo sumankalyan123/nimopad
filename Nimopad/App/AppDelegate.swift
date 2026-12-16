@@ -79,12 +79,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Keep every tab, saved or not…
         if SessionManager.shared.prepareForTermination() {
-            WorkspaceWindowController.shared.isTerminating = true
+            WorkspaceWindowController.isTerminating = true
             return .terminateNow
         }
         // …unless that can't be written right now: then ask about unsaved changes, like any Mac app.
         guard NSDocumentController.shared.documents.contains(where: \.isDocumentEdited) else {
-            WorkspaceWindowController.shared.isTerminating = true
+            WorkspaceWindowController.isTerminating = true
             return .terminateNow
         }
         (NSDocumentController.shared as? NimoDocumentController)?.sessionAlreadyFailed = true
@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func documentController(_ controller: NSDocumentController, didReviewAll: Bool,
                                           contextInfo: UnsafeMutableRawPointer?) {
-        if didReviewAll { WorkspaceWindowController.shared.isTerminating = true }
+        if didReviewAll { WorkspaceWindowController.isTerminating = true }
         NSApp.reply(toApplicationShouldTerminate: didReviewAll)
     }
 
@@ -143,6 +143,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showFindInFiles(_ sender: Any?) { frontWorkspace().showFindInFiles(sender) }
     @objc func showCommandPalette(_ sender: Any?) { frontWorkspace().showCommandPalette(sender) }
     @objc func saveAllDocuments(_ sender: Any?) { WorkspaceWindowController.shared.saveAllDocuments(sender) }
+    /// File ▸ New Window with no Nimopad window in front: a new window (or, if the only one
+    /// is hidden, that one comes back with a new tab).
+    @objc func newWindow(_ sender: Any?) {
+        let workspace = WorkspaceWindowController.shared
+        if workspace.window?.isVisible == true {
+            workspace.newWindow(sender)
+        } else {
+            workspace.showWindow(nil)
+            WorkspaceWindowController.opening(into: workspace) { NSDocumentController.shared.newDocument(nil) }
+        }
+    }
 
     private func frontWorkspace() -> WorkspaceWindowController {
         let workspace = WorkspaceWindowController.shared

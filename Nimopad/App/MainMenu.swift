@@ -68,6 +68,7 @@ enum MainMenu {
     private static func fileMenu() -> NSMenu {
         let menu = NSMenu(title: String(localized: "File"))
         menu.addItem(item(String(localized: "New Tab"), #selector(NSDocumentController.newDocument(_:)), "n"))
+        menu.addItem(item(String(localized: "New Window"), #selector(WorkspaceWindowController.newWindow(_:)), "N"))
         menu.addItem(item(String(localized: "Open…"), #selector(NSDocumentController.openDocument(_:)), "o"))
         menu.addItem(item(String(localized: "Open Folder…"), #selector(WorkspaceWindowController.openFolderPanel(_:)), "O"))
         // NSDocumentController fills this submenu because it contains "Clear Menu".
@@ -242,7 +243,10 @@ enum MainMenu {
         menu.addItem(item(String(localized: "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m"))
         menu.addItem(item(String(localized: "Zoom"), #selector(NSWindow.performZoom(_:))))
         menu.addItem(.separator())
-        // The red close button hides the workspace window; this (or the Dock icon) brings it back.
+        menu.addItem(item(String(localized: "Move Tab to New Window"), #selector(WorkspaceWindowController.moveTabToNewWindow(_:))))
+        menu.addItem(item(String(localized: "Merge All Windows"), #selector(WorkspaceWindowController.mergeAllWindows(_:))))
+        menu.addItem(.separator())
+        // The red close button hides the last window; this (or the Dock icon) brings it back.
         menu.addItem(item(String(localized: "Nimopad"), #selector(AppDelegate.showWorkspace(_:)), "0"))
         menu.addItem(item(String(localized: "Bring All to Front"), #selector(NSApplication.arrangeInFront(_:))))
         return menu
