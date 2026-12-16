@@ -6,6 +6,24 @@
     <description>Updates for Nimopad</description>
     <language>en</language>
     <item>
+      <title>Nimopad 0.3.5</title>
+      <pubDate>Wed, 16 Dec 2026 07:56:56 GMT</pubDate>
+      <sparkle:version>124</sparkle:version>
+      <sparkle:shortVersionString>0.3.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<p>More than one window.</p>
+<ul>
+<li><b>New Window</b> (File ▸ New Window, <code>⇧⌘N</code>) opens another Nimopad window. Each window has its own tabs, split view and sidebar.</li>
+<li><b>Move a tab to its own window.</b> Right-click a tab and choose <b>Move to New Window</b>, or drag the tab out of the window and let go. <b>Move to Window</b> sends it to a window you already have, and you can also drag a tab onto another window&#x27;s tabs.</li>
+<li><b>Open in New Window:</b> right-click a file in the sidebar.</li>
+<li><b>Window ▸ Merge All Windows</b> brings every tab back into one window.</li>
+<li>Nimopad remembers your windows: after a restart, each one comes back with its tabs. Closing a window closes its tabs, and asks first about unsaved changes. The last window only hides, as before.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/sumankalyan123/nimopad/releases/download/v0.3.5/Nimopad-0.3.5.dmg" type="application/octet-stream" sparkle:edSignature="syqHnnczRxPgy2FMabb03q87sx2ZXK+GVrUzvE9s3bMNANOnIQP2YsIRvO1Mlot7qFmPLM/0Ryk15a4l0qPLBA==" length="5144804" />
+    </item>
+    <item>
       <title>Nimopad 0.3.4</title>
       <pubDate>Tue, 15 Dec 2026 10:40:21 GMT</pubDate>
       <sparkle:version>120</sparkle:version>
